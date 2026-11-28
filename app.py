@@ -40351,6 +40351,16 @@ def download_restaurant_windows():
         as_attachment=True
     )
 
+
+
+@app.get("/app")
+def ruchigo_app_page():
+    location = request.args.get("location", "").strip()
+
+    return render_template(
+        "ruchigo_app.html",
+        location=location
+    )
 # ==========================================================
 # RIDER APPLICATION ROUTE REGISTRATION
 # ==========================================================
