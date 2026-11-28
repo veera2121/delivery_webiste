@@ -47,35 +47,93 @@
     gtag('config', 'G-HXFDJY7X7E');
   </script>
   <!-- ✅ RUCHIGO FOUNDER SEO -->
+<!-- =====================================================
+     RUCHIGO ORGANIZATION + FOUNDER SEO
+====================================================== -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "Organization",
-  "name": "Ruchigo",
-  "url": "https://ruchigo.in",
-  "logo": "https://ruchigo.in/static/images/logo4.png",
-  "founder": {
-    "@type": "Person",
-    "name": "KOPPADI VEERA MANIKANTA"
-  }
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://ruchigo.in",
+      "name": "Ruchigo",
+      "url": "https://ruchigo.in/",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://ruchigo.in"
+      },
+      "foundingDate": "2025",
+      "description": "Ruchigo is an online delivery platform connecting customers with local restaurants and businesses.",
+      "sameAs": [
+        "https://play.google.com/store/apps/details?id=com.ruchigo.customer"
+      ],
+      "founder": {
+        "@id": "https://ruchigo.in"
+      }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://ruchigo.in",
+      "name": "Koppadi Veera Manikanta",
+      "alternateName": [
+        "KOPPADI VEERA MANIKANTA",
+        "Koppadi Manikanta",
+        "Veera Manikanta"
+      ],
+      "url": "https://ruchigo.in",
+      "jobTitle": "Founder & CEO",
+      "description": "Koppadi Veera Manikanta is the Founder and CEO of Ruchigo, an online delivery platform founded in 2025 in Andhra Pradesh, India.",
+      "worksFor": {
+        "@id": "https://ruchigo.in"
+      }
+    },
+    {
+      "@type": "MobileApplication",
+      "@id": "https://ruchigo.in",
+      "name": "RucHiGo",
+      "operatingSystem": "ANDROID",
+      "applicationCategory": "ShoppingApplication",
+      "installUrl": "https://play.google.com/store/apps/details?id=com.ruchigo.customer",
+      "downloadUrl": "https://play.google.com/store/apps/details?id=com.ruchigo.customer",
+      "author": {
+        "@id": "https://ruchigo.in"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "INR"
+      }
+    }
+  ]
 }
 </script>
+
 {% block extra_css %}
 {% endblock %}
 </head>
 
 
   <style>
-html {
-  scroll-behavior: smooth;
-}
-         body {
+body {
     font-family: 'Poppins', sans-serif;
     margin: 0;
 
-    /* Background behind glass */
-    background: linear-gradient(90deg, #02d3c8,#ffffffde);
-    min-height: 100vh;
+    /* =========================================
+       OLD RUCHIGO BACKGROUND
+       Enable again after Independence Day
+    ========================================== */
+
+    /* background: linear-gradient(90deg, #02d3c8, #ffffffde); */
+
+
+    /* =========================================
+       🇮🇳 INDEPENDENCE DAY BACKGROUND
+    ========================================== */
+/* OLD RUCHIGO BACKGROUND */
+background: linear-gradient(90deg, #02d3c8, #ffffffde);
+
+min-height: 100vh;
 }
 
 /* Glass container */
@@ -851,18 +909,24 @@ html {
     0% { background-position: -400px 0; }
     100% { background-position: 400px 0; }
 }
+
+/* ============================================================
+   🇮🇳 INDEPENDENCE DAY - BOTTOM NAV BUTTON TRICOLOR SHADOW
+============================================================ */
+
+
 </style> 
 
 </head>
 <body>
-
-  <!-- 🔹 Install App Button -->
-  {% block install_button %}
-  <button id="installApp" class="install-fab">
-    📲 Install App
-  </button>
-  {% endblock %}
-
+{% block install_button %}
+<a class="install-fab"
+   href="https://play.google.com/store/apps/details?id=com.ruchigo.customer"
+   target="_blank"
+   rel="noopener">
+  📲 Get RucHiGo on Google Play
+</a>
+{% endblock %}
   <!-- 🔹 City Selector / Navigation -->
   
 
@@ -906,20 +970,34 @@ html {
 <nav class="bottom-nav">
   <div class="button-container">
 
-    <a href="{{ url_for('home') }}" class="nav-btn {% if request.endpoint == 'home' %}active{% endif %}">
-      <i class="icon fa fa-home"></i>
-      <span>Home</span>
-    </a>
+<a
+  href="{{ url_for(
+      'home',
+      location=session.get(
+          'selected_location',
+          ''
+      )
+  ) }}"
+  class="nav-btn {% if request.endpoint == 'home' %}active{% endif %}"
+>
+  <i class="icon fa fa-home"></i>
+  <span>Home</span>
+</a>
 
 <a
-  href="{{ url_for('global_search_page') }}"
+  href="{{ url_for(
+      'global_search_page',
+      location=session.get(
+          'selected_location',
+          ''
+      )
+  ) }}"
   class="nav-btn {% if request.endpoint == 'global_search_page' %}active{% endif %}"
   id="searchBtn"
 >
   <i class="icon fa fa-search"></i>
   <span>Search</span>
 </a>
-
     <a href="javascript:void(0);" class="nav-btn cart" id="cart-button">
       <i class="icon fa fa-shopping-cart"></i>
       <span class="cart-count" id="cart-count-display">0</span>
@@ -1498,95 +1576,95 @@ function setLocation(location) {
     window.location.href = '/?location=' + encodeURIComponent(location);
 }
 </script> 
-
 <script>
 document.addEventListener("DOMContentLoaded", () => {
+
     const skeleton = document.getElementById("pageSkeleton");
     const appContent = document.getElementById("appContent");
-    const pageCache = new Map();
-    let currentController = null;
 
-    function renderPage(html, url) {
-        const doc = new DOMParser().parseFromString(html, "text/html");
-        const newContent = doc.getElementById("appContent");
-        if (!newContent) {
-            window.location.href = url;
-            return;
-        }
-        appContent.innerHTML = newContent.innerHTML;
-        appContent.style.opacity = "1";
-        skeleton.classList.add("hidden");
-        window.scrollTo(0, 0);
-        attachLinkHandlers();
-    }
+    document.querySelectorAll(".shop-link").forEach(link => {
 
-    function navigate(url) {
-        if (currentController) currentController.abort();
-        currentController = new AbortController();
+        link.addEventListener("click", function () {
 
-        window.history.pushState({ url }, "", url);
+            // Show skeleton immediately
+            if (skeleton) {
+                skeleton.classList.remove("hidden");
+                skeleton.style.display = "block";
+            }
 
-        // Show skeleton + hide content BEFORE fetch
-        skeleton.style.display = "block";
-        appContent.style.opacity = "0";
-        appContent.style.pointerEvents = "none";
+            // Hide current content
+            if (appContent) {
+                appContent.style.opacity = "0";
+                appContent.style.pointerEvents = "none";
+            }
 
-        const fetchPromise = pageCache.has(url)
-            ? Promise.resolve(pageCache.get(url))
-            : fetch(url, { signal: currentController.signal })
-                .then(res => res.text());
-
-        fetchPromise
-            .then(html => {
-                pageCache.set(url, html);
-                renderPage(html, url);
-            })
-            .catch(err => {
-                if (err.name === "AbortError") return;
-                window.location.href = url;
-            });
-    }
-
-    function attachLinkHandlers() {
-        document.querySelectorAll(".shop-link").forEach(link => {
-            if (link.dataset.bound) return;
-            link.dataset.bound = "true";
-            const url = link.href;
-
-            link.addEventListener("mouseenter", () => {
-                if (!pageCache.has(url)) {
-                    fetch(url).then(r => r.text())
-                        .then(html => pageCache.set(url, html))
-                        .catch(() => {});
-                }
-            });
-
-            link.addEventListener("click", (e) => {
-                e.preventDefault();
-                navigate(url);
-            });
+            // IMPORTANT:
+            // No preventDefault()
+            // Browser automatically opens href immediately
         });
-    }
 
-    window.addEventListener("popstate", (e) => {
-        const url = e.state?.url || window.location.href;
-        skeleton.style.display = "block";
-        appContent.style.opacity = "0";
-        appContent.style.pointerEvents = "none";
-
-        if (pageCache.has(url)) {
-            renderPage(pageCache.get(url), url);
-            return;
-        }
-        fetch(url).then(res => res.text()).then(html => {
-            pageCache.set(url, html);
-            renderPage(html, url);
-        });
     });
 
-    attachLinkHandlers();
 });
+</script>
 
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+    const searchBtn =
+        document.getElementById("searchBtn");
+
+    if (!searchBtn) return;
+
+
+    const SEARCH_BASE_URL =
+        "{{ url_for('global_search_page') }}";
+
+
+    function updateGlobalSearchLink() {
+
+        const activeTab =
+            localStorage.getItem("activeTab") || "food";
+
+        const location =
+            localStorage.getItem("selectedLocation") ||
+            localStorage.getItem("selected_location") ||
+            "";
+
+        const mode =
+            activeTab === "grocery"
+                ? "grocery"
+                : "food";
+
+
+        const params =
+            new URLSearchParams();
+
+        params.set("mode", mode);
+
+        if (location) {
+            params.set("location", location);
+        }
+
+
+        searchBtn.href =
+            `${SEARCH_BASE_URL}?${params.toString()}`;
+    }
+
+
+    // Update when page loads
+    updateGlobalSearchLink();
+
+
+    // Update again right before Search click
+    searchBtn.addEventListener(
+        "click",
+        function () {
+            updateGlobalSearchLink();
+        }
+    );
+
+});
 </script>
 <!-- Flash Toast -->
 {% with messages = get_flashed_messages(with_categories=true) %}
