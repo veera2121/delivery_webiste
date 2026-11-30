@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Restaurant orders · RucHiGo Admin</title>
+<style>
+:root{color-scheme:light;--ink:#192e38;--muted:#4d6470;--line:#d8e3e4;--teal:#096658;--paper:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:#f0f5f4;color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main,.bar{max-width:1460px;margin:auto;padding-inline:clamp(14px,3vw,48px)}
+header{background:#103b3a;color:white}.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:62px}
+.brand{font-size:22px;font-weight:800;letter-spacing:-1px}.brand span{color:#8ce1be}.bar a{color:white}
+main{padding-bottom:40px}h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,4vw,46px);letter-spacing:-.045em;line-height:1.15}h2{font-size:21px;letter-spacing:-.025em}h3{font-size:15px}
+.intro{padding:28px 0 20px}.intro p,small,.sub{color:var(--muted)}small,.sub{display:block;font-size:13px}.intro p{margin-top:5px}
+a,summary{color:var(--teal)}a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #297aa2;outline-offset:3px}
+.filters,.group,.counts a{background:var(--paper);border:1px solid var(--line);border-radius:14px}
+.filters{padding:16px 18px;display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+label{display:grid;gap:5px;font-weight:650;font-size:13px;flex:1 1 145px;min-width:0}.search{flex:2 1 220px}
+input,select,button{font:inherit}input,select{width:100%;min-width:0;height:40px;border:1px solid #a9bdc1;border-radius:7px;padding:7px;background:white;color:var(--ink)}
+button,.page-link{border-radius:8px;padding:9px 13px;font-weight:650}button{background:var(--teal);color:white;border:0;cursor:pointer}.clear{align-self:end;padding:8px}
+.counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:12px;margin:18px 0}
+.counts a{padding:12px 16px;text-decoration:none;color:var(--ink);border-top:3px solid #6daca0;display:flex;align-items:center;justify-content:space-between;gap:8px}.counts a:hover{background:#eaf6f1}.counts strong{font-size:25px;font-variant-numeric:tabular-nums}
+.group{overflow:hidden;margin-bottom:18px;scroll-margin-top:12px}.group-head,nav.pages{padding:14px 18px;background:#f8fbfa;display:flex;gap:12px;align-items:center;justify-content:space-between}.group-head{border-bottom:1px solid var(--line)}
+.order,.columns{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.5fr) minmax(0,1.25fr) minmax(100px,.65fr);gap:6px 22px;padding:15px 18px}
+.columns{font-size:12px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--line);padding-block:8px}.order+.order{border-top:1px solid var(--line)}
+.order{overflow-wrap:anywhere}.cell{min-width:0}.label-mobile{display:none}.ref{font-weight:750;color:#134e50;font-size:16px}.shop{margin-block:3px;font-weight:600}.summary-items{margin-top:5px;font-size:13px;color:var(--muted)}
+.bill,.columns span:last-child{text-align:right}.bill strong{font-size:19px;font-variant-numeric:tabular-nums}
+.status{display:inline-flex;gap:6px;align-items:center;font-weight:700;font-size:13px;padding:3px 9px;border-radius:20px;background:#e8eef1;color:#344b59}.status:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.new{background:#fff0cc;color:#805200}.cooking{background:#e7efff;color:#244992}.ready{background:#e3f6ea;color:#17603a}.road{background:#efe9ff;color:#584484}.done{background:#e0f2f0;color:#245b51}.closed{background:#fce8e7;color:#8d3033}
+.rider{margin-top:5px}.details{grid-column:1/-1}summary{cursor:pointer;width:fit-content;font-weight:650;font-size:13px;padding:4px 0}
+.detail-grid{margin-top:8px;padding:14px 16px;background:#f4f8f7;border-radius:9px;display:grid;grid-template-columns:1.45fr 1fr 1fr;gap:20px}
+.detail-grid h3{margin-bottom:6px}.lines{list-style:none;margin:0;padding:0}.lines li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 10px}.lines li+li{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}.detail-grid p{margin:4px 0;font-size:14px}
+.empty{padding:18px;color:var(--muted)}.pages{border-top:1px solid var(--line);flex-wrap:wrap}.page-links{display:flex;gap:5px;flex-wrap:wrap}.page-link{font-size:13px;border:1px solid var(--line);background:white;text-decoration:none}
+@media(max-width:790px){.columns{display:none}.order{grid-template-columns:1fr 1fr;gap:12px 16px}.label-mobile{display:block;color:var(--muted);font-size:12px}.bill{text-align:left}.detail-grid{grid-template-columns:1fr 1fr}.detail-grid>div:first-child{grid-column:1/-1}}
+@media(max-width:520px){.counts{gap:6px}.counts a{display:block;padding:9px}.counts strong{display:block}.filters,.order,.group-head{padding:13px}.detail-grid{grid-template-columns:1fr;gap:12px}.detail-grid>div:first-child{grid-column:auto}.bar a{font-size:13px}}
+</style>
+</head><body>
+{% macro rupees(value) %}₹{{ '%.2f'|format(value|default(0,true)|float) }}{% endmacro %}
+{% set tones={'pending':'new','placed':'new','new':'new','accepted':'cooking','confirmed':'cooking','preparing':'cooking','ready':'ready','assignment pending':'ready','assigned':'road','started':'road','picked up':'road','out for delivery':'road','delivered':'done','completed':'done','cancelled':'closed','rejected':'closed','refunded':'closed','customer not available':'closed'} %}
+<header><div class="bar"><strong class="brand">RucHi<span>Go</span></strong><a href="{{ url_for('admin_dashboard') }}">← Admin dashboard</a></div></header>
+<main>
+<div class="intro"><h1>Restaurant orders</h1><p>{{ names[selected] if selected is not none else 'All restaurants' }}</p></div>
+<form class="filters" method="get" action="{{ url_for('.index') }}">
+<label>Restaurant<select name="restaurant_id" onchange="this.form.requestSubmit()"><option value="">All restaurants</option>{% for r in stores %}<option value="{{ r.id }}" {% if r.id == selected %}selected{% endif %}>{{ r.name }} · #{{ r.id }}</option>{% endfor %}</select></label>
+<label class="search">Find an order<input name="q" type="search" placeholder="Order ID, customer or phone" value="{{ filters.q }}"></label>
+<label>Status<select name="status"><option value="">All statuses</option>{% for s in statuses %}<option {% if filters.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}{% if filters.status and filters.status not in statuses %}<option selected>{{ filters.status }}</option>{% endif %}</select></label>
+<label>From (IST)<input type="date" name="from_date" value="{{ filters.from_date }}"></label>
+<label>To (IST)<input type="date" name="to_date" value="{{ filters.to_date }}"></label>
+<button type="submit">Apply filters</button><a class="clear" href="{{ url_for('.index', restaurant_id=selected) }}">Clear filters</a>
+</form>
+<nav class="counts" aria-label="Jump to order group">{% for key,title,page in groups %}<a href="#{{ key }}">{{ title }}<strong>{{ page.total }}</strong></a>{% endfor %}</nav>
+{% for key,title,page in groups %}
+<section class="group" id="{{ key }}">
+<div class="group-head"><h2>{{ title }} orders</h2><span class="sub">{{ page.total }} {{ 'order' if page.total == 1 else 'orders' }}</span></div>
+{% if page.items %}
+<div class="columns" aria-hidden="true"><span>Order / restaurant</span><span>Customer / items</span><span>Status / rider</span><span>Order total</span></div>
+{% for o in page.items %}
+{% set rider=riders.get(o.delivery_person_id) if o.delivery_person_id is not none else none %}
+{% set phone=(rider.phone|default(none,true) or rider.mobile|default(none,true) or rider.phone_number|default(none,true)) if rider else none %}
+{% set status=o.status or 'Unknown' %}
+<article class="order" data-order-id="{{ o.id }}" aria-label="Order {{ o.order_id }}">
+<div class="cell"><div class="ref">{{ o.order_id }}</div><div class="shop">{{ names.get(o.restaurant_id,'Store #' ~ o.restaurant_id) }}</div><small>{{ india_time(o.created_at) }} IST</small></div>
+<div class="cell"><span class="label-mobile">Customer / items</span><strong>{{ o.customer_name or 'Customer' }}</strong>{% if o.phone %}<small><a href="tel:{{ o.phone }}">{{ o.phone }}</a></small>{% endif %}
+<div class="summary-items">{% for i in o.items[:2] %}{{ i.quantity }} × {{ i.item_name }}{% if not loop.last %}, {% endif %}{% else %}No current items{% endfor %}{% if o.items|length > 2 %} · +{{ o.items|length - 2 }} more{% endif %}</div></div>
+<div class="cell"><span class="status {{ tones.get(status|lower|replace('_',' '),'') }}">{{ status }}</span><small class="rider">{% if rider %}Rider · {{ rider.name or ('#' ~ o.delivery_person_id) }}{% elif o.delivery_person_id is not none %}Rider #{{ o.delivery_person_id }}{% else %}Rider unassigned{% endif %}</small></div>
+<div class="cell bill"><span class="label-mobile">Order total</span><strong>{{ rupees(o.get_final_total()) }}</strong><small>{{ o.payment_type or '—' }}</small></div>
+<details class="details"><summary>Items &amp; delivery details</summary><div class="detail-grid">
+<div><h3>Item breakdown</h3><ul class="lines">{% for i in o.items %}<li><span>{{ i.item_name }}{% if i.weight %} · {{ i.weight }}{% endif %}<small>{{ i.quantity }} × {{ rupees(i.price) }}</small></span>{% if i.price is not none and i.quantity is not none %}<b>{{ rupees((i.quantity|float)*(i.price|float)) }}</b>{% endif %}</li>{% else %}<li>No current items</li>{% endfor %}</ul></div>
+<div><h3>Delivery partner</h3>{% if o.delivery_person_id is not none %}<p>{{ rider.name|default('Name unavailable',true) }} · #{{ o.delivery_person_id }}</p><p>{% if phone %}<a href="tel:{{ phone }}">{{ phone }}</a>{% else %}Phone unavailable{% endif %}</p>{% else %}<p>Rider unassigned</p>{% endif %}
+<p>Distance · {% if o.distance_km is defined and o.distance_km is not none %}{{ '%.2f'|format(o.distance_km|float) }} km{% else %}Not recorded{% endif %}</p></div>
+<div><h3>Delivery details</h3>{% set address=[o.house_no,o.landmark,o.city,o.state,o.pincode]|select|join(', ') %}<p>{{ address or 'Address unavailable' }}</p><p>Delivery charge · {{ rupees(o.delivery_charge) }}</p>{% if o.restaurant_offer_discount %}<p>Restaurant offer · {{ rupees(o.restaurant_offer_discount) }}</p>{% endif %}{% if o.cancel_reason %}<p>Cancellation · {{ o.cancel_reason }}</p>{% endif %}</div>
+</div></details></article>
+{% endfor %}
+{% else %}<p class="empty">No matching orders on this page.</p>{% endif %}
+{% if page.pages > 1 or page.page > 1 %}<nav class="pages" aria-label="{{ title }} pages"><span>Page {{ page.page }} of {{ page.pages }}</span><div class="page-links">
+{% if page.page > 1 %}<a class="page-link" href="{{ page_link(key,1) }}">First</a><a class="page-link" href="{{ page_link(key,page.page-1) }}">Previous</a>{% endif %}
+{% if page.has_next %}<a class="page-link" href="{{ page_link(key,page.next_num) }}">Next</a><a class="page-link" href="{{ page_link(key,page.pages) }}">Last</a>{% endif %}
+</div></nav>{% endif %}
+</section>{% endfor %}</main></body></html>
