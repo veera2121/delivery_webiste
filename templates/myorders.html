@@ -1,781 +1,86 @@
 {% extends "base.html" %}
-
-{% block title %}Track My Orders{% endblock %}
-
+{% block title %}My orders · RucHiGo{% endblock %}
 {% block content %}
-
 <style>
-/* ===== RESET & BASE ===== */
-* {
-  box-sizing: border-box;
-}
-
-body {
-  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  background: linear-gradient(180deg, #f9fafb, #eef1f5);
-  margin: 0;
-  padding: 0;
-  color: #1f2937;
-}
-
-.container {
-  max-width: 900px;
-  margin: 16px auto;
-  padding: 12px;
-}
-
-/* ===== HEADINGS ===== */
-h1, h2 {
-  text-align: center;
-  font-weight: 700;
-  color: #111827;
-  margin-bottom: 14px;
-}
-
-/* ===== SEARCH FORM ===== */
-form {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin-bottom: 18px;
-}
-
-form input {
-  flex: 1;
-  min-width: 220px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  border: 1px solid #e5e7eb;
-  font-size: 15px;
-  background: #fff;
-}
-
-form input:focus {
-  outline: none;
-  border-color: #ff5722;
-  box-shadow: 0 0 0 3px rgba(255,87,34,0.15);
-}
-
-form button {
-  padding: 14px 26px;
-  background: linear-gradient(135deg, #ff7043, #ff5722);
-  color: #fff;
-  border: none;
-  border-radius: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 6px 14px rgba(255,87,34,0.35);
-}
-
-form button:active {
-  transform: scale(0.97);
-}
-
-/* ===== ORDER CARD ===== */
-.order-card {
-  background: #ffffff;
-  border-radius: 18px;
-  padding: 18px;
-  margin: 16px 0;
-  box-shadow: 0 12px 30px rgba(0,0,0,0.08);
-  position: relative;
-  overflow: hidden;
-}
-
-.order-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 5px;
-  background: linear-gradient(90deg, #ff5722, #ff9800);
-}
-
-.order-card h3 {
-  margin: 0 0 10px;
-  font-size: 18px;
-  font-weight: 700;
-  color: #ff5722;
-}
-
-.order-card p {
-  margin: 6px 0;
-  font-size: 14px;
-  line-height: 1.5;
-}
-/* ===== ORDER HEADER ===== */
-.order-header {
-  display: flex;
-  flex-direction: column; /* stack items vertically */
-  align-items: flex-start; /* left-align everything */
-  margin-bottom: 8px;
-}
-
-.order-id {
-  font-size: 18px;
-  font-weight: 700;
-  color: #ff5722;
-}
-
-.restaurant-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: #374151;
-  margin-top: 4px; /* small space below order ID */
-}
-
-
-/* ===== STATUS BADGE ===== */
-.status-badge {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  color: #fff;
-  text-transform: uppercase;
-}
-
-/* Status colors */
-.status-Pending { background: #ff9800; } 
-.status-Accepted {
-    background: #1effce;   /* blue */
-    color: white;
-}
-
-.status-Preparing { background: #2196f3; }
-.status-Ready { background: #673ab7; }
-.status-Out-for-Delivery { background: #ffeb3b; color: #333; }
-.status-Started { background: #8a0b96; }
-.status-Delivered { background: #4caf50; }
-.status-Cancelled { background: #f44336; }
-
-/* ===== ITEM LIST ===== */
-.item-list {
-  list-style: none;
-  padding: 0;
-  margin-top: 10px;
-}
-
-.item-list li {
-  background: #f9fafb;
-  padding: 10px 12px;
-  border-radius: 12px;
-  margin-bottom: 8px;
-  font-size: 14px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border: 1px solid #eef0f4;
-}
-
-/* ===== INFO BOXES ===== */
-.info-box {
-  margin-top: 14px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.address-box {
-  background: #f6ffed;
-  border-left: 5px solid #52c41a;
-}
-
-.delivery-box {
-  background: #e6f7ff;
-  border-left: 5px solid #1890ff;
-}
-
-.pending-box {
-  background: #fff7e6;
-  border-left: 5px solid #faad14;
-}
-
-/* ===== MOBILE OPTIMIZATION ===== */
-@media (max-width: 600px) {
-  .container {
-    padding: 10px;
-  }
-
-  h1, h2 {
-    font-size: 20px;
-  }
-
-  form input {
-    min-width: 100%;
-  }
-
-  form button {
-    width: 100%;
-  }
-
-  .order-card {
-    padding: 16px;
-    margin: 14px 0;
-  }
-
-  .order-card h3 {
-    font-size: 16px;
-  }
-
-  .status-badge {
-    font-size: 10px;
-    padding: 5px 12px;
-  }
-}
-.container {
-    max-width: 500px;
-    margin: 20px auto;
-    padding: 0 15px;
-    text-align: center;
-}
-
-.order-buttons {
-    display: flex;
-    justify-content: center;
-    gap: 15px;
-    margin: 20px 0;
-}
-
-.order-buttons .btn {
-    padding: 10px 18px;
-    background: linear-gradient(135deg, #ff2b2b, #ff6b6b);
-    color: #fff;
-    border-radius: 8px;
-    text-decoration: none;
-    font-weight: 600;
-    transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.order-buttons .btn:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 18px rgba(0,0,0,0.2);
-}
-
-form input {
-    width: 100%;
-    padding: 14px;
-    margin: 8px 0;
-    border-radius: 8px;
-    border: 1px solid #ccc;
-}
-
-form button {
-    width: 100%;
-    padding: 14px;
-    background: #4f7cff;
-    color: white;
-    border: none;
-    border-radius: 8px;
-    font-weight: 600;
-    cursor: pointer;
-    margin-top: 10px;
-}
-
-form button:hover {
-    background: #3a5edb;
-} 
-/* ===== STICKY NAVIGATION ===== */
-.sticky-nav {
-    position: sticky;
-    top: 0;
-    background: #fff;
-    z-index: 100;
-    display: flex;
-    justify-content: center;
-    gap: 12px;
-    padding: 12px 0;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-}
-
-.sticky-nav .btn {
-    padding: 10px 18px;
-    background: linear-gradient(135deg, #ff2b2b, #ff6b6b);
-    color: #fff;
-    border-radius: 8px;
-    text-decoration: none;
-    font-weight: 600;
-    transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.sticky-nav .btn:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 18px rgba(0,0,0,0.2);
-}
-
-/* MOBILE OPTIMIZATION */
-@media (max-width: 600px) {
-    .sticky-nav {
-        flex-wrap: wrap;
-        gap: 8px;
-        padding: 10px 0;
-    }
-
-    .sticky-nav .btn {
-        flex: 1;
-        text-align: center;
-    }
-}
-/* =====================
-   HISTORY CARD STYLES
-===================== */
-
-.not-available-card {
-  background: #fff7ed;
-  border-left: 5px solid #f97316;
-}
-
-.cancelled-card {
-  background: #fef2f2;
-  border-left: 5px solid #ef4444;
-}
-
-.delivered-card {
-  background: #ecfdf5;
-  border-left: 5px solid #10b981;
-}
-
-.reason-text {
-  font-size: 14px;
-  color: #7c2d12;
-  margin: 6px 0;
-}
-
-.status-warning {
-  color: #f97316;
-  font-weight: 700;
-}
-
-.status-cancelled {
-  color: #ef4444;
-  font-weight: 700;
-}
-
-.status-success {
-  color: #10b981;
-  font-weight: 700;
-}
-.order-header {
-  position: relative;
-}
-
-.refresh-alert {
-  position: absolute;
-  top: 0;
-  left: 0;
-
-  background: #ff9800;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-
-  padding: 4px 8px;
-  border-radius: 12px;
-
-  animation: pulse 1.5s infinite;
-}
-
-/* Subtle attention animation */
-@keyframes pulse {
-  0%   { transform: scale(1); opacity: 1; }
-  50%  { transform: scale(1.05); opacity: 0.85; }
-  100% { transform: scale(1); opacity: 1; }
-}
-
-.track-login-info {
-    margin: 20px auto;
-    padding: 16px 18px;
-    max-width: 420px;
-    background: #fff8e1;
-    border: 1px solid #ffe082;
-    border-radius: 12px;
-    text-align: center;
-}
-
-.track-login-info h3 {
-    margin: 0 0 8px;
-    font-size: 18px;
-    color: #ff8f00;
-}
-
-.track-login-info p {
-    margin: 0;
-    font-size: 14px;
-    color: #5f5f5f;
-    line-height: 1.5;
-}
-
-/* Optional: form spacing */
-.track-form {
-    max-width: 420px;
-    margin: auto;
-}
-.alert-success {
-    background: #e6fffa;
-    color: #065f46;
-    padding: 12px 16px;
-    border-radius: 10px;
-    font-weight: 600;
-    margin: 14px 0;
-}
-.pay-section{
-margin-top:12px;
-}
-
-.pay-btn{
-background:linear-gradient(45deg,#22c55e,#16a34a);
-color:white;
-border:none;
-padding:12px 22px;
-font-size:15px;
-border-radius:8px;
-cursor:pointer;
-font-weight:600;
-box-shadow:0 4px 10px rgba(0,0,0,0.15);
-}
-
-.pay-btn:hover{
-transform:scale(1.05);
-}
-
-.delivery-otp{
-font-size:18px;
-font-weight:800;
-color:#ff5722;
-}
-
-/* Customer order edit details link */
-.edit-details-btn { display:inline-block; margin:12px 0; padding:11px 16px; border-radius:10px; background:#fff3e8; color:#a43c0b; border:1px solid #ffb58b; text-decoration:none; font-weight:700; font-size:14px; }
-.edit-details-btn:hover { background:#ffe4d2; }
+.rg-orders{--ink:#24283c;--muted:#596476;--brand:#334592;--line:#dce2ef;box-sizing:border-box;max-width:1000px;margin:18px auto;padding:clamp(14px,3vw,30px);border-radius:24px;background:#f4f6fc;color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+.rg-orders *{box-sizing:border-box}.rg-orders :is(h1,h2,h3,p,ul,dl,dd){margin:0}.rg-orders a{color:var(--brand)}.rg-orders :is(a,button,input,summary):focus-visible{outline:3px solid #7189ef;outline-offset:3px}
+.rg-top,.rg-head,.rg-row,.rg-actions,.rg-jump{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.rg-top{background:#27366d;color:white;border-radius:18px;padding:20px 24px}.rg-top h1{font-size:clamp(25px,4vw,35px);font-weight:750;letter-spacing:-.035em;color:white}
+.rg-top nav{display:flex;gap:12px}.rg-top a{color:white;text-decoration:underline;text-underline-offset:4px}
+.rg-search,.rg-card,.rg-empty{background:white;border:1px solid var(--line);border-radius:17px;padding:18px}.rg-search{margin-top:14px;display:flex;gap:10px;align-items:end;flex-wrap:wrap}.rg-search label{display:grid;gap:6px;font-size:14px;font-weight:650;flex:1 1 210px}.rg-search input{border:1px solid #a6b2c9;padding:11px 12px;border-radius:10px;font:inherit;width:100%}
+.rg-orders .rg-button{display:inline-flex;justify-content:center;align-items:center;background:var(--brand);color:white;padding:11px 16px;border:0;border-radius:11px;text-decoration:none;font:inherit;font-weight:650;cursor:pointer}
+.rg-jump{justify-content:start;margin:18px 0}.rg-jump a{background:#e5eafb;padding:8px 13px;border-radius:20px;text-decoration:none;font-weight:650}
+.rg-orders section{scroll-margin-top:16px}.rg-orders h2{font-size:21px;margin:20px 0 10px}.rg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px;align-items:start}
+.rg-card{display:grid;gap:13px;overflow-wrap:anywhere;box-shadow:0 3px 12px #25377609}.rg-card h3{font-size:19px}.rg-meta,.rg-card small{color:var(--muted);font-size:13px}
+.rg-pill{background:#e9edfa;color:#364980;border-radius:20px;padding:5px 10px;font-size:13px;font-weight:700}.rg-pill[data-state="Delivered"],.rg-pill[data-state="Ready"]{color:#145735;background:#e3f4e9}.rg-pill[data-state="Out for Delivery"]{color:#514197;background:#eeeafe}.rg-pill[data-state="Pending"],.rg-pill[data-state="Preparing"]{color:#784e0f;background:#fff0cd}.rg-pill[data-state="Cancelled"],.rg-pill[data-state="Customer Not Available"]{color:#903c38;background:#fce9e8}
+.rg-delivery{background:#eef3fb;border-radius:12px;padding:12px 14px;display:grid;gap:4px}.rg-otp{font-size:18px;letter-spacing:.12em}.rg-card summary{cursor:pointer;color:var(--brand);font-weight:650;padding:4px 0}.rg-card ul{list-style:none;padding:0}.rg-receipt{display:grid;gap:7px;padding-top:10px}.rg-row{flex-wrap:nowrap;align-items:baseline}.rg-row>:last-child{text-align:right}.rg-total{border-top:1px solid var(--line);padding-top:10px;font-weight:700}.rg-actions{justify-content:start}.rg-flash,.rg-empty{padding:12px 16px;margin:10px 0;color:var(--muted)}.rg-flash{border-left:4px solid var(--brand);background:white}
+@media(max-width:520px){.rg-orders{margin:0;padding:12px;border-radius:0}.rg-top,.rg-card{padding:15px}.rg-search .rg-button{flex:1 1 auto}.rg-head{align-items:start}}
 </style>
-
-
-
-
-<div class="container">
-
-<h1>Track Your Orders</h1> 
-
-<div class="sticky-nav">
-    <!--<a href="javascript:history.back()" class="btn"></a>-->
-    <a href="{{ url_for('home') }}" class="btn">🏠 Home</a>
-
-    {% if restaurant_id %}
-        <a href="{{ url_for('menu', restaurant_id=restaurant_id) }}" class="btn">🍽 Menu</a>
-    {% endif %}
+{% macro edited(o) %}{% if o.id in edited_order_ids %}<a href="{{ url_for('customer_order_edit_details',order_id=o.id) }}">View updated details</a>{% endif %}{% endmacro %}
+{% macro heading(o) %}
+<div class="rg-head"><div><h3>{{ o.restaurant.name if o.restaurant else 'Restaurant' }}</h3><p class="rg-meta">Order {{ o.order_id }}</p></div>
+<span class="rg-pill" id="orderStatus-{{ o.id }}" data-state="{{ o.status }}" aria-live="polite">{{ o.status }}</span></div>
+{% endmacro %}
+<div class="rg-orders">
+<div class="rg-top"><h1>My orders</h1><nav aria-label="Customer navigation"><a href="{{ url_for('home') }}">Home</a>{% if restaurant_id %}<a href="{{ url_for('menu',restaurant_id=restaurant_id) }}">Menu</a>{% endif %}</nav></div>
+<form method="POST" class="rg-search"><label>Phone number used for your order<input name="phone" type="tel" autocomplete="tel" value="{{ phone or '' }}" required></label><button class="rg-button" type="submit">Find my orders</button></form>
+{% for category,msg in get_flashed_messages(with_categories=true) %}<p class="rg-flash" role="status">{{ msg }}</p>{% endfor %}
+<nav class="rg-jump" aria-label="Order sections"><a href="#rg-active">Ongoing · {{ active_orders|length if active_orders else 0 }}</a><a href="#rg-history">History · {{ history_orders|length if history_orders else 0 }}</a></nav>
+<section id="rg-active"><h2>Ongoing orders</h2><div class="rg-grid">
+{% for o in active_orders or [] %}
+<article class="rg-card" data-active-order="{{ o.id }}">
+{{ heading(o) }}
+<p class="rg-meta">Placed {{ o.created_at_str }}</p>
+<div class="rg-delivery">
+{% if o.estimated_time %}<strong>Expected delivery · {{ o.estimated_time }}</strong>{% endif %}
+{% if o.delivery_person %}<div>Delivery partner · <strong>{{ o.delivery_person.name }}</strong></div>
+{% if o.delivery_person.phone %}<a href="tel:{{ o.delivery_person.phone }}">Call {{ o.delivery_person.phone }}</a>{% endif %}
+{% if o.otp %}<div>Delivery OTP · <strong class="rg-otp">{{ o.otp }}</strong></div>{% endif %}
+{% elif o.delivery_person_id %}<span>Delivery partner assigned</span>{% else %}<span>Waiting for a delivery partner</span>{% endif %}
 </div>
-<!-- Login Info Message -->
-<div class="track-login-info">
-    <h3>🔐 Login to Track Your Order</h3>
-    <p>
-        Please login with your <strong>phone number</strong>  
-        to get <strong>live order status updates</strong>.
-    </p>
-</div>
-<form method="POST">
-  <input 
-      type="text" 
-      name="phone" 
-      placeholder="Enter phone number"
-      value="{{ phone or '' }}"
-      required
-  >
-  
-  <button type="submit">Track Order</button>
-</form>
-<h1>Track Your Orders</h1>
-
-{% with messages = get_flashed_messages(with_categories=true) %}
-  {% if messages %}
-    {% for category, message in messages %}
-      <div class="flash flash-{{ category }}">
-        {{ message }}
-      </div>
-    {% endfor %}
-  {% endif %}
-{% endwith %}
-
-<!-- =========================
-     ONGOING ORDERS
-========================= -->
-<h2>🕒 Ongoing Orders</h2>
-
-{% if active_orders %}
-  {% for order in active_orders %}
-  <div class="order-card">
-      <!-- 🔔 REFRESH ALERT -->
-  <span class="refresh-alert">
-    🔄 Refresh for updates
-  </span>
-    <div class="order-header">
-      <h3 class="order-id">Order ID: {{ order.order_id }}</h3>
-      <p class="restaurant-name">🍽 {{ order.restaurant.name }}</p>
-    </div>
-
-    <p><strong>Customer:</strong> {{ order.customer_name }}</p>
-    <p><strong>Phone:</strong> {{ order.phone }} | <strong>Email:</strong> {{ order.email }}</p>
-
-    <div id="orderStatus-{{ order.id }}"
-
-         class="status-badge status-{{ order.status | replace(' ', '-') }}">
-      {{ order.status }}
-    </div>
-
-      <p><strong>Order Placed:</strong> {{ order.created_at_str }}</p>
-
-
-    <div class="info-box address-box">
-      <strong>Delivery Address</strong><br>
-      {{ order.house_no }},
-      {{ order.landmark }},
-      {{ order.city }},
-      {{ order.state }} - {{ order.pincode }}
-    </div>
-
-    {% if order.estimated_time %}
-      <p><strong>Expected Delivery:</strong> {{ order.estimated_time }}</p>
-    {% endif %}
-
-    <h4>Items Ordered</h4>
-    <ul class="item-list">
-      {% for item in order.items %}
-        <li>{{ item.item_name }} × {{ item.quantity }} — ₹{{ item.price }}</li>
-      {% endfor %}
-    </ul>
-
-    <p><strong>Items Total:</strong> ₹{{ order.items_total or 0 }}</p>
-    <p><strong>Delivery Charge:</strong> ₹{{ order.delivery_charge or 0 }}</p>
-
-    {% if order.restaurant_offer_discount %}
-      <p class="discount">
-        <strong>Restaurant Offer Discount:</strong>
-        - ₹{{ order.restaurant_offer_discount }}
-      </p>
-    {% endif %}
-
-    {% if order.discount %}
-      <p class="discount">
-        <strong>Coupon Discount:</strong>
-        - ₹{{ order.discount }}
-      </p>
-    {% endif %}
-
-    <hr>
-
-    <p class="final-amount">
-      <strong>Final Total:</strong> ₹{{ order.final_total or 0 }}
-    </p>
-
-
-    {% if order.id in edited_order_ids %}
-      <a class="edit-details-btn" href="{{ url_for('customer_order_edit_details', order_id=order.id) }}">📝 View Updated Details</a>
-    {% endif %}
-
-    {% if order.delivery_person_id %}
-        <a href="{{ url_for('track_order', order_id=order.id) }}"
-           class="track-btn">
-            📍 Track Order
-        </a>
-    {% else %}
-        <span style="color:gray;">Waiting for delivery boy</span>
-    {% endif %}
-        <!-- DELIVERY PERSON & OTP -->
-{% if order.delivery_person %}
-  <div class="info-box delivery-box">
-    <strong>Delivery Person</strong><br>
-    {{ order.delivery_person.name }}<br>
-    📞 <a href="tel:{{ order.delivery_person.phone }}">
-        {{ order.delivery_person.phone }}
-    </a><br>
-
-    {% if order.status != "Delivered" %}
-      Status: On the way 🚴
-    {% else %}
-      Status: Delivered ✅
-    {% endif %}
-
-    {% if order.otp %}
-      <br><strong>Delivery OTP:</strong>
-      <span style="font-size:18px;font-weight:800;color:#ff5722;">
-        {{ order.otp }}
-      </span>
-    {% endif %} 
-      <!-- PAY ONLINE BUTTON -->
-  {% if order.status != "Delivered" %}
-
-  {% endif %}
-  </div>
-{% else %}
-  <div class="info-box pending-box">
-    <strong>Delivery Person:</strong> Not Assigned Yet<br>
-    Your order is being prepared by the restaurant.
-  </div>
-{% endif %}
-
-  </div>
-  {% endfor %} 
-
-
-{% else %}
-  <p>No active orders</p>
-{% endif %}
-
-<hr>
-<!-- =========================
-     ORDER HISTORY
-========================= -->
-{% if history_orders %}
-  {% for order in history_orders %}
-
-    {% if order.status == "Customer Not Available" %}
-      <div class="order-card history-card not-available-card">
-        <div class="order-header">
-          <h3 class="order-id">Order ID: {{ order.order_id }}</h3>
-          <p class="restaurant-name">🍽 {{ order.restaurant.name }}</p>
-        </div>
-    {% if order.id in edited_order_ids %}
-      <a class="edit-details-btn" href="{{ url_for('customer_order_edit_details', order_id=order.id) }}">📝 View Updated Details</a>
-    {% endif %}
-
-
-        <p class="reason-text">
-          ❌ Customer was not available at delivery location
-        </p>
-
-        <p class="final-amount">
-          <strong>Order Amount:</strong> ₹{{ order.final_total or 0 }}
-        </p>
-
-        <span class="status-warning">⚠ Order Failed</span>
-      </div>
-
-    {% elif order.status == "Cancelled" %}
-      <div class="order-card history-card cancelled-card">
-        <div class="order-header">
-          <h3 class="order-id">Order ID: {{ order.order_id }}</h3>
-          <p class="restaurant-name">🍽 {{ order.restaurant.name }}</p>
-        </div>
-    {% if order.id in edited_order_ids %}
-      <a class="edit-details-btn" href="{{ url_for('customer_order_edit_details', order_id=order.id) }}">📝 View Updated Details</a>
-    {% endif %}
-
-
-        <p class="reason-text">❌ Order was cancelled</p>
-
-        {% if order.cancel_reason %}
-          <p class="reason-text">
-            <strong>Reason:</strong> {{ order.cancel_reason }}
-          </p>
-        {% else %}
-          <p class="reason-text">
-            <strong>Reason:</strong> Not specified
-          </p>
-        {% endif %}
-
-        <p class="final-amount">
-          <strong>Amount:</strong> ₹{{ order.final_total or 0 }}
-        </p>
-
-        <span class="status-cancelled">❌ Cancelled</span>
-      </div>
-
-    {% else %}
-      <div class="order-card history-card delivered-card">
-        <div class="order-header">
-          <h3 class="order-id">Order ID: {{ order.order_id }}</h3>
-          <p class="restaurant-name">🍽 {{ order.restaurant.name }}</p>
-        </div>
-    {% if order.id in edited_order_ids %}
-      <a class="edit-details-btn" href="{{ url_for('customer_order_edit_details', order_id=order.id) }}">📝 View Updated Details</a>
-    {% endif %}
-
-
-        <p>
-          <strong>Delivered At:</strong>
-          {{ order.delivered_time.strftime('%d-%m-%Y %I:%M %p') if order.delivered_time }}
-        </p>
-
-        <p class="final-amount">
-          <strong>Total Paid:</strong> ₹{{ order.final_total or 0 }}
-        </p>
-
-        <span class="status-success">✔ Delivered</span>
-      </div>
-    {% endif %}
-
-  {% endfor %}
-{% else %}
-  <p>No past orders</p>
-{% endif %}
-
-<script>
-(function () {
-    // Clear cart if redirected after placing order
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.has("restaurant_id")) {
-        localStorage.removeItem("carts");
-        console.log("Cart cleared after order placement");
-    }
-})();
-</script>
-
-</div>
-
-
-
-</script>
+<details><summary>Items and bill</summary><div class="rg-receipt"><ul>
+{% for item in o.items %}<li class="rg-row"><span>{{ item.quantity }} × {{ item.item_name }}{% if item.weight %} · {{ item.weight }}{% endif %}</span><small>₹{{ item.price }} each</small></li>{% endfor %}</ul>
+<div class="rg-row"><span>Items total</span><span>₹{{ o.items_total or 0 }}</span></div>
+<div class="rg-row"><span>Delivery charge</span><span>₹{{ o.delivery_charge or 0 }}</span></div>
+{% if o.restaurant_offer_discount %}<div class="rg-row"><span>Restaurant offer</span><span>−₹{{ o.restaurant_offer_discount }}</span></div>{% endif %}
+{% if o.discount %}<div class="rg-row"><span>Coupon discount</span><span>−₹{{ o.discount }}</span></div>{% endif %}
+</div></details>
+<details><summary>Delivery address and contact</summary><div class="rg-receipt"><p>{{ [o.house_no,o.landmark,o.city,o.state,o.pincode]|select|join(', ') }}</p><p>{{ o.customer_name }} · {{ o.phone }}{% if o.email %}<br>{{ o.email }}{% endif %}</p></div></details>
+<div class="rg-row rg-total"><span>Order total</span><span>₹{{ o.final_total or 0 }}</span></div>
+{% if o.delivery_person_id or o.id in edited_order_ids %}<div class="rg-actions">{% if o.delivery_person_id %}<a class="rg-button" href="{{ url_for('track_order',order_id=o.id) }}">Track order</a>{% endif %}{{ edited(o) }}</div>{% endif %}
+</article>
+{% else %}<p class="rg-empty">No ongoing orders.</p>{% endfor %}
+</div></section>
+<section id="rg-history"><h2>Order history</h2><div class="rg-grid">
+{% for o in history_orders or [] %}
+<article class="rg-card">{{ heading(o) }}
+{% if o.status=='Cancelled' %}<p>Cancellation reason · {{ o.cancel_reason or 'Not specified' }}</p>
+{% elif o.status=='Customer Not Available' %}<p>Delivery failed because the customer was unavailable.</p>
+{% elif o.status=='Delivered' and o.delivered_time %}<p class="rg-meta">Delivered {{ o.delivered_time.strftime('%d %b %Y, %I:%M %p') }}</p>{% endif %}
+<div class="rg-row rg-total"><span>Order total</span><span>₹{{ o.final_total or 0 }}</span></div>{{ edited(o) }}
+</article>{% else %}<p class="rg-empty">No past orders.</p>{% endfor %}</div></section></div>
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
-
 <script>
-const socket = io();
-
-// 🔥 ADD DEBUG LISTENER HERE
-socket.onAny((event, data) => {
-    console.log("🔥 EVENT:", event, data);
-});
-
-// join rooms
-socket.on("connect", function () {
-    console.log("🟢 Socket Connected");
-
-    {% for order in active_orders %}
-        socket.emit("join_order_room", {
-            order_id: "{{ order.id }}"
-        });
-    {% endfor %}
-});
-socket.on("order_status_update", function (data) {
-    console.log("📥 UPDATE:", data);
-
-    const el = document.getElementById("orderStatus-" + data.order_id);
-
-    if (el) {
-
-        // Change text
-        el.innerText = data.status;
-
-        // Change CSS class
-        el.className =
-            "status-badge status-" +
-            data.status.replaceAll(" ", "-");
+(() => {
+  if(new URLSearchParams(location.search).has('restaurant_id')){
+    try{localStorage.removeItem('carts')}catch{}
+  }
+  if(typeof io!=='function')return;
+  const socket=io();
+  socket.on('connect',()=>{
+    document.querySelectorAll('.rg-orders [data-active-order]').forEach(card=>{
+      socket.emit('join_order_room',{order_id:card.dataset.activeOrder});
+    });
+  });
+  socket.on('order_status_update',data=>{
+    const badge=document.getElementById('orderStatus-'+data?.order_id);
+    if(badge && typeof data.status==='string'){
+      badge.textContent=data.status;
+      badge.dataset.state=data.status;
     }
-});
-</script>
-<script>
-socket.on("delivery_assigned", function(data) {
-
-    console.log("🚴 Delivery assigned:", data);
-
-    location.reload();
-
-});
+  });
+  socket.on('delivery_assigned',()=>location.reload());
+})();
 </script>
 <script>
 function payUPI(orderId) {
@@ -791,9 +96,3 @@ function payUPI(orderId) {
 }
 </script>
 {% endblock %}
-
-
-
-
-
-

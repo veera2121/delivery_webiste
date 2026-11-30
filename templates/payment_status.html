@@ -25,6 +25,15 @@
 </head>
 
 <body>
+{% macro refund_action(order) -%}
+    {% if order.payment_status == 'Paid' and order.payment_id and order.order_id %}
+        <a class="order-refund-action"
+           href="{{ url_for('admin_order_refund', order_ref=order.order_id) }}">
+            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Issue refund
+        </a>
+    {% endif %}
+{%- endmacro %}
+
 <style>
     /* ===========================================================
    PAYMENT DASHBOARD
@@ -1645,6 +1654,13 @@ box-shadow:0 10px 25px rgba(37,99,235,.35);
 transform:translateY(0);
 
 }
+.order-refund-action {
+    display:inline-flex; align-items:center; gap:6px; padding:8px 12px;
+    border-radius:8px; background:#165a49; color:white; text-decoration:none;
+    font-weight:600; white-space:nowrap;
+}
+.order-refund-action:hover,.order-refund-action:focus-visible {background:#103f34;color:white}
+.details-refund-actions {display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px}
 </style>
 
 
@@ -2134,6 +2150,8 @@ transform:translateY(0);
 
                     </button>
 
+                    {{ refund_action(order) }}
+
                     <div class="hidden-details" style="display:none;">
 
                         <table class="details-table">
@@ -2208,6 +2226,12 @@ transform:translateY(0);
                             </tr>
 
                         </table>
+                        {% if order.payment_status == 'Paid' and order.payment_id and order.order_id %}
+                        <div class="details-refund-actions">
+                            {{ refund_action(order) }}
+                            <a href="{{ url_for('admin_refunds', order_id=order.order_id) }}">View refund history</a>
+                        </div>
+                        {% endif %}
 
                     </div>
 

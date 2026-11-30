@@ -1,318 +1,68 @@
 {% extends "base.html" %}
 {% block title %}My Profile{% endblock %}
-
-{% block content %} 
+{% block content %}
 <style>
-/* Global Fix */ 
-* {
-    box-sizing: border-box;
-}
-
-/* Background */
-.profile-wrapper {
-    min-height: 90vh;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 20px;
-    background: linear-gradient(135deg, #667eea, #764ba2);
-}
-
-/* Glass Card */
-.profile-card {
-    width: 100%;
-    max-width: 420px;
-    padding: 30px;
-    border-radius: 22px;
-    backdrop-filter: blur(18px);
-    background: rgba(255, 255, 255, 0.15);
-    border: 1px solid rgba(255,255,255,0.25);
-    box-shadow: 0 20px 40px rgba(0,0,0,0.25);
-    color: #fff;
-    overflow: hidden;
-}
-
-/* Header */
-.profile-header {
-    text-align: center;
-    margin-bottom: 25px;
-}
-
-.profile-avatar {
-    width: 95px;
-    height: 95px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #ff7a18, #ffb347);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 38px;
-    font-weight: bold;
-    margin: 0 auto 15px;
-    box-shadow: 0 10px 25px rgba(0,0,0,0.3);
-    color: #fff;
-}
-
-.profile-header h2 {
-    margin: 0;
-    font-size: 22px;
-}
-
-.profile-header span {
-    font-size: 14px;
-    opacity: 0.85;
-}
-
-/* Info Section */
-.profile-info {
-    margin-top: 20px;
-}
-
-.info-row {
-    display: flex;
-    justify-content: space-between;
-    padding: 14px 0;
-    border-bottom: 1px solid rgba(255,255,255,0.2);
-    font-size: 14px;
-}
-
-/* Buttons Section */
-.profile-actions {
-    margin-top: 28px;
-}
-
-/* Base Button */
-.profile-btn {
-    display: block;
-    width: 100%;
-    padding: 14px;
-    border-radius: 12px;
-    text-align: center;
-    text-decoration: none;
-    font-weight: 600;
-    margin-bottom: 14px;
-    transition: all 0.25s ease;
-    box-sizing: border-box;
-}
-
-/* Track Orders - Premium Blue */
-.btn-track {
-    background: linear-gradient(135deg, #4facfe, #00f2fe);
-    color: #ffffff;
-    border: none;
-}
-
-.btn-track:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 10px 25px rgba(0,0,0,0.25);
-}
-
-/* Logout - Soft Red */
-.btn-logout {
-    background: rgba(255, 255, 255, 0.192);
-    border: 1px solid #000000;
-    color: #4dffd8;
-}
-
-.btn-logout:hover {
-    background: #ff4df6;
-    color: #ffffff;
-}
-
-/* Mobile Optimization */
-@media(max-width:480px){
-    .profile-card {
-        padding: 24px;
-    }
-} 
-
-/* Modal background */
-.modal {
-  display: none; /* hidden by default */
-  position: fixed;
-  z-index: 10000;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  background-color: rgba(0,0,0,0.35); /* semi-transparent */
-  backdrop-filter: blur(2px);
-  justify-content: center;
-  align-items: center;
-}
-
-/* Modal box */
-.modal-content {
-  background: #fff;
-  color: #333;
-  padding: 18px 24px;
-  border-radius: 10px;
-  max-width: 300px;
-  width: 90%;
-  text-align: center;
-  box-shadow: 0 4px 15px rgba(0,0,0,0.2);
-  font-family: Arial, sans-serif;
-  font-size: 14px;
-}
-
-/* Actions */
-.modal-actions {
-  margin-top: 15px;
-  display: flex;
-  justify-content: space-between;
-}
-
-.btn-cancel, .btn-confirm {
-  padding: 6px 14px;
-  border-radius: 6px;
-  border: none;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.btn-cancel {
-  background: #eee;
-  color: #333;
-}
-
-.btn-cancel:hover {
-  background: #ddd;
-}
-
-.btn-confirm {
-  background: #ff4d4d;
-  color: #fff;
-}
-
-.btn-confirm:hover {
-  background: #e03e3e;
-}
-
-.btn-history{
-    background:linear-gradient(135deg,#7c3aed,#5b21b6);
-    color:#fff;
-    border:none;
-}
-
-.btn-history:hover{
-    transform:translateY(-2px);
-    box-shadow:0 10px 25px rgba(91,33,182,.35);
-}
+.rg-account {--ink:#132e3f;--line:#dce6e9;background:#f2f6f6;color:var(--ink);padding:clamp(16px,4vw,44px) 14px;min-height:78vh;font:16px/1.5 "DM Sans",system-ui,sans-serif}
+.rg-account *{box-sizing:border-box}
+.rg-account .rg-wrap{max-width:620px;margin:auto}
+.rg-account h1,.rg-account h2,.rg-account p{margin:0;color:inherit}
+.rg-account .rg-hero{background:linear-gradient(115deg,#10364a,#07594f);color:white;border-radius:22px;padding:24px;display:flex;align-items:center;gap:16px}
+.rg-account .rg-avatar{flex:none;background:#d2f2dc;color:#124b44;border-radius:18px;width:60px;height:60px;display:grid;place-items:center;font-size:28px;font-weight:750}
+.rg-account h1{font-size:clamp(21px,5vw,30px);line-height:1.2;overflow-wrap:anywhere}
+.rg-account .rg-hero p{font-size:13px;color:#c7e6df;margin-bottom:4px}
+.rg-account h2{font-size:16px;margin:20px 4px 8px}
+.rg-account .rg-list{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.rg-account .rg-row{display:flex;align-items:center;gap:14px;padding:14px 16px;text-decoration:none;color:var(--ink);min-height:54px;font-weight:600}
+.rg-account .rg-row + .rg-row{border-top:1px solid var(--line)}
+.rg-account .rg-row:hover,.rg-account .rg-row:focus-visible{background:#eef7f4}
+.rg-account .rg-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:#e6f2ef;color:#12604e;font-size:18px}
+.rg-account .rg-refund .rg-icon{background:#eae7fb;color:#58428a}
+.rg-account .rg-arrow{margin-left:auto;color:#607579}
+.rg-account dl{margin:0;padding:6px 16px}
+.rg-account dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0}
+.rg-account dl div+div{border-top:1px solid var(--line)}
+.rg-account dt{color:#526a74}.rg-account dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0}
+.rg-account .rg-logout,.rg-account .rg-login{font:inherit;display:inline-block;margin:16px 0 0;padding:10px 16px;border:1px solid var(--line);border-radius:12px;background:white;color:#893036;cursor:pointer;text-decoration:none}
+.rg-account .rg-login{color:#115c4e}
+.rg-account dialog{border:0;border-radius:16px;padding:20px;color:var(--ink);max-width:90vw}
+.rg-account dialog::backdrop{background:#0b213799}
+.rg-account dialog form{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.rg-account dialog button,.rg-account dialog a{font:inherit;border:0;border-radius:8px;padding:8px 14px;text-decoration:none;cursor:pointer}
+.rg-account dialog a{background:#92383c;color:#fff}
 </style>
-
-
-<div class="profile-wrapper">
-
-{% if not logged_in %}
-
-<div class="profile-card">
-
-    <div class="profile-header">
-        <div class="profile-avatar">?</div>
-        <h2>You are not logged in</h2>
-        <span>Please login to continue</span>
-    </div>
-
-    <a href="{{ url_for('users.login') }}" class="profile-btn btn-track">
-        Login
-    </a>
-
-</div>
-
-{% else %}
-
-<div class="profile-card">
-
-    <!-- HEADER -->
-    <div class="profile-header">
-        <div class="profile-avatar">
-            {{ customer.name[0] }}
-        </div>
-        <h2>{{ customer.name }}</h2>
-        <span>Customer Account</span>
-    </div>
-
-    <!-- INFO -->
-    <div class="profile-info">
-        <div class="info-row">
-            <span>Email</span>
-            <span>{{ customer.email }}</span>
-        </div>
-        <div class="info-row">
-            <span>Phone</span>
-            <span>{{ customer.mobile }}</span>
-        </div>
-    </div>
-
-    <!-- ACTIONS -->
-    <div class="profile-actions">
-<a href="{{ url_for('edit_profile') }}" class="profile-btn btn-track">
-    ✏️ Edit Profile
-</a>
-<a href="{{ url_for('order_history') }}" class="profile-btn btn-track">
-    📜 Order History
-</a>
-<a href="{{ url_for('wallet') }}" class="profile-btn btn-track">
-    Wallet & Rewards
-</a>
-        <a href="{{ url_for('myorders') }}" class="profile-btn btn-track">
-            📦 Track My Orders
-        </a>
-
-   
-
-        <div class="action-divider"></div>
-
-    <a href="{{ url_for('logout') }}" 
-   class="profile-btn btn-logout" 
-   id="logoutBtn">
-    🚪 Logout
-</a>
-    </div>
-
-</div>
-
-{% endif %}
-
-</div>
-<!-- Logout Confirmation Modal -->
-<div id="logoutModal" class="modal">
-  <div class="modal-content">
-    <p>Are you sure you want to logout?</p>
-    <div class="modal-actions">
-      <button id="cancelLogout" class="btn-cancel">Cancel</button>
-      <button id="confirmLogout" class="btn-confirm">Logout</button>
-    </div>
+{% macro action(endpoint,label,icon,cls='') %}
+<a href="{{ url_for(endpoint) }}" class="rg-row {{ cls }}"><span class="rg-icon" aria-hidden="true">{{ icon }}</span>{{ label }}<span class="rg-arrow" aria-hidden="true">›</span></a>
+{% endmacro %}
+<div class="rg-account"><div class="rg-wrap">
+{% if logged_in %}
+  {% set name = (customer.name or '')|trim %}
+  <header class="rg-hero"><span class="rg-avatar" aria-hidden="true">{{ name[:1]|upper or 'R' }}</span><div><p>RucHiGo account</p><h1>{{ name or 'My profile' }}</h1></div></header>
+  <h2>Orders &amp; payments</h2>
+  <nav class="rg-list" aria-label="Orders and payments">
+    {{ action('myorders','Track My Orders','⌖') }}
+    {{ action('order_history','Order History','☷') }}
+    {{ action('customer_refunds_page','My Refunds','₹','rg-refund') }}
+    {{ action('wallet','Wallet & Rewards','☆') }}
+  </nav>
+  <h2>Account details</h2>
+  <div class="rg-list"><dl><div><dt>Email</dt><dd>{{ customer.email or '—' }}</dd></div><div><dt>Phone</dt><dd>{{ customer.mobile or '—' }}</dd></div></dl>
+    {{ action('edit_profile','Edit Profile','✎') }}
   </div>
-</div>
-<script>
-const logoutBtn = document.querySelector(".btn-logout");
-const modal = document.getElementById("logoutModal");
-const cancelBtn = document.getElementById("cancelLogout");
-const confirmBtn = document.getElementById("confirmLogout");
-
-// Show modal when logout clicked
-logoutBtn.addEventListener("click", function(e){
-    e.preventDefault(); // stop default link
-    modal.style.display = "flex";
-});
-
-// Cancel button
-cancelBtn.addEventListener("click", function(){
-    modal.style.display = "none";
-});
-
-// Confirm logout
-confirmBtn.addEventListener("click", function(){
-    window.location.href = logoutBtn.href; // proceed to logout
-});
-
-// Close modal if user clicks outside the box
-window.addEventListener("click", function(e){
-    if(e.target == modal){
-        modal.style.display = "none";
-    }
-});
-</script>
+  <button type="button" id="rg-logout" class="rg-logout">Log out</button>
+  <dialog id="rg-confirm" aria-labelledby="rg-question"><strong id="rg-question">Log out of RucHiGo?</strong>
+    <form method="dialog"><button autofocus>Cancel</button><a href="{{ url_for('logout') }}">Log out</a></form>
+  </dialog>
+  <script>
+  (() => {
+    const dialog = document.getElementById('rg-confirm');
+    document.getElementById('rg-logout').addEventListener('click', () => dialog.showModal());
+    dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  })();
+  </script>
+{% else %}
+  <header class="rg-hero"><span class="rg-avatar" aria-hidden="true">R</span><div><p>RucHiGo account</p><h1>My profile</h1></div></header>
+  <h2>Log in to see your orders and refunds</h2>
+  <a class="rg-login" href="{{ url_for('users.login') }}">Log in</a>
+{% endif %}
+</div></div>
 {% endblock %}

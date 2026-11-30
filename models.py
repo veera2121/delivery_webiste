@@ -3218,3 +3218,32 @@ class AndroidAppUpdate(db.Model):
     minimum_version = db.Column(db.String(32), nullable=False, default='1.0.0')
     update_message = db.Column(db.Text, nullable=False, default='A new RucHiGo version is available.')
     updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+class OrderRefund(db.Model):
+    __tablename__ = "ruchigo_order_refund"
+
+    refund_id = db.Column(db.String(80), primary_key=True)
+    order_pk = db.Column(db.Integer, nullable=False)
+    payment_id = db.Column(db.String(80), nullable=False)
+
+    captured_paise = db.Column(db.BigInteger, nullable=False)
+    amount_paise = db.Column(db.BigInteger, nullable=False)
+
+    status = db.Column(db.String(16), nullable=False)
+    reason = db.Column(db.String(250), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "captured_paise > 0",
+            name="ck_ruchigo_refund_captured_positive",
+        ),
+        db.CheckConstraint(
+            "amount_paise > 0 AND amount_paise <= captured_paise",
+            name="ck_ruchigo_refund_amount_valid",
+        ),
+        db.CheckConstraint(
+            "status IN ('pending', 'processed', 'failed')",
+            name="ck_ruchigo_refund_status_valid",
+        ),
+        db.Index("ix_ruchigo_refund_order", "order_pk", "created_at"),
+    )

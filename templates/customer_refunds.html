@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}My Refunds{% endblock %}
+{% macro money(paise) %}₹{{ '{:,}.{:02d}'.format(paise // 100, paise % 100) }}{% endmacro %}
+{% block content %}
+<style>
+.rg-refunds{padding:clamp(18px,4vw,44px) 14px;background:#f2f6f6;min-height:78vh;color:#132e3f;font:16px/1.5 "DM Sans",system-ui,sans-serif}
+.rg-refunds *{box-sizing:border-box}
+.rg-refunds .rg-wrap{max-width:620px;margin:auto}
+.rg-refunds h1,.rg-refunds h2,.rg-refunds p{margin:0;color:inherit}
+.rg-refunds .rg-head{background:linear-gradient(115deg,#10364a,#07594f);color:white;border-radius:22px;padding:22px}
+.rg-refunds h1{font-size:26px}.rg-refunds h2{font-size:17px;overflow-wrap:anywhere}
+.rg-refunds article,.rg-refunds .rg-empty{border:1px solid #dce6e9;border-radius:16px;background:white;margin-top:14px;padding:18px}
+.rg-refunds .rg-total{color:#255b4c;font-weight:650;margin-top:6px}
+.rg-refunds .rg-entry{border-top:1px solid #e2ebec;margin-top:14px;padding-top:14px}
+.rg-refunds .rg-line{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.rg-refunds .rg-status{font-size:13px;font-weight:650;padding:3px 10px;border-radius:99px;background:#eef1f4;color:#354657}
+.rg-refunds .processed{background:#e1f4e8;color:#205738}.rg-refunds .pending{background:#fff1cc;color:#75500e}.rg-refunds .failed{background:#fbe6e3;color:#8c342c}
+.rg-refunds .rg-reason{margin:6px 0;overflow-wrap:anywhere}
+.rg-refunds .rg-detail{color:#4f646e;font-size:13px;overflow-wrap:anywhere}
+.rg-refunds .rg-back{display:inline-block;color:#185749;margin-top:16px}
+</style>
+<div class="rg-refunds"><div class="rg-wrap">
+<header class="rg-head"><h1>My Refunds</h1></header>
+{% for order in orders %}
+<article>
+  <h2>Order {{ order.order_id }}</h2>
+  <p>Originally paid {{ money(order.captured_paise) }}</p>
+  {% if order.processed_paise > 0 %}<p class="rg-total">{{ order.refund_type }} · {{ money(order.processed_paise) }} processed</p>{% endif %}
+  {% for refund in order.refunds %}
+  <section class="rg-entry" aria-label="Refund details">
+    <div class="rg-line"><strong>{{ money(refund.amount_paise) }}</strong><span class="rg-status {{ refund.status }}">{{ {'processed':'Processed','pending':'Processing','failed':'Failed'}.get(refund.status, refund.status) }}</span></div>
+    <p class="rg-reason">{{ refund.reason or 'Reason not provided' }}</p>
+    <p class="rg-detail">Requested <time datetime="{{ refund.created_at }}">{{ refund.created_at[:10] }}</time></p>
+    <p class="rg-detail">Refund ID · {{ refund.refund_id }}</p>
+  </section>
+  {% endfor %}
+</article>
+{% else %}
+<section class="rg-empty"><h2>No refunds yet</h2><p>Your refunds will appear here when one is issued for an order.</p></section>
+{% endfor %}
+<a class="rg-back" href="{{ url_for('order_history') }}">View order history</a>
+</div></div>
+<script>
+(() => {
+  const format = new Intl.DateTimeFormat('en-IN', {dateStyle:'medium', timeStyle:'short', timeZone:'Asia/Kolkata'});
+  document.querySelectorAll('.rg-refunds time').forEach(el => {
+    const stamp = new Date(el.dateTime);
+    if (!Number.isNaN(stamp.getTime())) el.textContent = format.format(stamp) + ' IST';
+  });
+})();
+</script>
+{% endblock %}

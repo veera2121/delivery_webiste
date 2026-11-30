@@ -226,6 +226,16 @@ app.register_blueprint(version_policy_bp)
 from app_update_manager import app_updates_bp
 
 app.register_blueprint(app_updates_bp)
+
+
+from admin_restaurant_orders import admin_orders_bp
+
+app.register_blueprint(admin_orders_bp)
+
+
+from ruchigo_refunds import register_refunds
+
+
 # ================= RESTAURANT PARTNERS FLUTTER API =================
 
 from restaurant_partner_api import register_restaurant_partner_api
@@ -28176,67 +28186,220 @@ def debug_order_redirect(response):
 from datetime import datetime
 from flask import request, jsonify
 
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 
-@app.route("/api/app/payment/create", methods=["POST"])
-def app_create_payment():
-    data = request.get_json(silent=True) or {}
+from flask import jsonify, request
+from razorpay.errors import SignatureVerificationError
 
-    public_order_id = (
-        data.get("order_id")
-        or ""
-    ).strip()
 
+# Uses your existing app, db, Order, razorpay_client, RAZORPAY_KEY_ID,
+# and get_authenticated_customer().
+
+
+def _payment_text(data, key):
+    value = data.get(key)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _payment_error(message, status_code):
+    return jsonify({
+        "success": False,
+        "paid": False,
+        "message": message,
+    }), status_code
+
+
+def _payment_mobile(value):
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    return digits if len(digits) == 10 else ""
+
+
+def _locked_customer_payment_order(data):
+    public_order_id = _payment_text(data, "order_id")
     if not public_order_id:
-        return jsonify({
-            "success": False,
-            "message": "Order ID required"
-        }), 400
+        return None, _payment_error("Order ID required", 400)
+
+    customer = get_authenticated_customer()
+    if customer is None:
+        return None, _payment_error("Please log in to continue", 401)
 
     order = (
         Order.query
         .filter_by(order_id=public_order_id)
+        .populate_existing()
+        .with_for_update()
         .first()
     )
 
-    if not order:
-        return jsonify({
-            "success": False,
-            "message": "Order not found"
-        }), 404
+    if order is None:
+        return None, _payment_error("Order not found", 404)
 
-    if order.status == "Cancelled":
-        return jsonify({
-            "success": False,
-            "message": "Cancelled order cannot be paid"
-        }), 400
+    # Older orders may have a phone number but no customer_id.
+    if order.customer_id is not None:
+        owns_order = order.customer_id == customer.id
+    else:
+        mobile = _payment_mobile(customer.mobile)
+        owns_order = bool(mobile and mobile == _payment_mobile(order.phone))
 
-    if order.payment_status == "Paid":
-        return jsonify({
-            "success": False,
-            "message": "Order already paid"
-        }), 400
+    if not owns_order:
+        return None, _payment_error("Order not found", 404)
+
+    return order, None
+
+
+def _payment_amount_paise(order):
+    total = Decimal(str(order.final_total or 0))
+    return int((total * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _captured_payment_matches(order, payment):
+    amount = _payment_amount_paise(order)
+    return (
+        amount > 0
+        and bool(order.payment_order_id)
+        and bool(payment.get("id"))
+        and payment.get("order_id") == order.payment_order_id
+        and payment.get("status") == "captured"
+        and payment.get("currency") == "INR"
+        and payment.get("amount") == amount
+        and payment.get("amount_refunded") == 0
+    )
+
+
+def _paid_response(order):
+    return jsonify({
+        "success": True,
+        "paid": True,
+        "order_id": order.order_id,
+        "final_total": float(order.final_total or 0),
+        "payment_method": order.payment_method_used or "ONLINE",
+        "status": order.status,
+    }), 200
+
+
+def _save_captured_payment(order, payment, source, signature=None):
+    # A retry must not replace an already recorded successful payment.
+    if (
+        order.payment_status == "Paid"
+        and order.payment_id
+        and order.payment_id != payment["id"]
+    ):
+        return _payment_error("Recorded payment ID mismatch", 409)
+
+    already_recorded = (
+        order.payment_status == "Paid"
+        and order.payment_id == payment["id"]
+    )
+
+    acquirer = payment.get("acquirer_data") or {}
+    reference = (
+        acquirer.get("upi_transaction_id")
+        or acquirer.get("rrn")
+        or acquirer.get("bank_transaction_id")
+    )
+
+    order.payment_status = "Paid"
+    order.payment_verified = True
+    order.payment_type = "Online"
+    order.payment_id = payment["id"]
+
+    if payment.get("method"):
+        order.payment_method_used = payment["method"].upper()
+    elif not order.payment_method_used:
+        order.payment_method_used = "ONLINE"
+
+    if signature:
+        order.payment_signature = signature
+    if reference:
+        order.transaction_reference = reference
+    if not already_recorded or not order.payment_time:
+        order.payment_time = datetime.utcnow()
+    if not already_recorded or not order.payment_source:
+        order.payment_source = source
+
+    # Only an order awaiting payment moves into the restaurant queue.
+    if order.status == "Pending Payment":
+        order.status = "Pending"
+
+    db.session.commit()
+    return _paid_response(order)
+
+
+@app.route("/api/app/payment/create", methods=["POST"])
+def app_create_payment():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _payment_error("JSON object required", 400)
 
     try:
-        # Create a fresh Razorpay order for every retry.
-        # This avoids reusing a failed/expired payment session.
-        payment = razorpay_client.order.create({
-            "amount": int(round(float(order.final_total or 0) * 100)),
-            "currency": "INR",
-            "receipt": f"order_{order.id}"
-        })
+        order, error = _locked_customer_payment_order(data)
+        if error is not None:
+            return error
 
-        order.payment_order_id = payment["id"]
+        if order.status == "Cancelled":
+            return _payment_error("Cancelled order cannot be paid", 400)
+
+        if order.payment_status == "Paid":
+            return jsonify({
+                "success": False,
+                "paid": True,
+                "sync_required": order.status == "Pending Payment",
+                "order_id": order.order_id,
+                "message": "Order already paid",
+            }), 409
+
+        amount = _payment_amount_paise(order)
+        if amount <= 0:
+            return _payment_error("Invalid order amount", 400)
+
+        if order.payment_order_id:
+            # Reuse the gateway order so a delayed callback still matches.
+            gateway_order = razorpay_client.order.fetch(order.payment_order_id)
+            gateway_status = gateway_order.get("status")
+
+            if gateway_status == "paid":
+                return jsonify({
+                    "success": False,
+                    "sync_required": True,
+                    "order_id": order.order_id,
+                    "message": "Payment received. Sync payment status.",
+                }), 409
+
+            if (
+                gateway_status not in ("created", "attempted")
+                or gateway_order.get("amount") != amount
+                or gateway_order.get("amount_due") != amount
+                or gateway_order.get("currency") != "INR"
+            ):
+                return _payment_error("Existing payment order needs review", 409)
+
+            if gateway_status == "attempted":
+                attempts = razorpay_client.order.payments(order.payment_order_id)
+                if any(
+                    item.get("status") in ("authorized", "captured")
+                    for item in attempts["items"]
+                ):
+                    return jsonify({
+                        "success": False,
+                        "sync_required": True,
+                        "order_id": order.order_id,
+                        "message": "Payment is being confirmed. Sync payment status.",
+                    }), 409
+        else:
+            gateway_order = razorpay_client.order.create({
+                "amount": amount,
+                "currency": "INR",
+                "receipt": f"order_{order.id}",
+            })
+            order.payment_order_id = gateway_order["id"]
+
         order.payment_type = "Online"
+        order.payment_status = "Pending"
 
-        # Keep order in a payment-waiting state until verified.
-        if order.payment_status != "Paid":
-            order.payment_status = "Pending"
-
-        if order.status in (
-            None,
-            "",
-            "Pending",
-        ):
+        if order.status in (None, "", "Pending"):
             order.status = "Pending Payment"
 
         db.session.commit()
@@ -28244,282 +28407,122 @@ def app_create_payment():
         return jsonify({
             "success": True,
             "key": RAZORPAY_KEY_ID,
-            "amount": payment["amount"],
-            "currency": "INR",
-            "razorpay_order_id": payment["id"],
+            "amount": gateway_order["amount"],
+            "currency": gateway_order["currency"],
+            "razorpay_order_id": gateway_order["id"],
             "order_id": order.order_id,
             "name": order.customer_name or "",
             "email": order.email or "",
-            "contact": order.phone or ""
+            "contact": order.phone or "",
         }), 200
 
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-
-        print(
-            "APP CREATE PAYMENT ERROR:",
-            repr(e)
-        )
-
-        return jsonify({
-            "success": False,
-            "message": "Unable to create payment"
-        }), 500
+        app.logger.exception("APP CREATE PAYMENT ERROR")
+        return _payment_error("Unable to create payment", 500)
 
 
 @app.route("/api/app/payment/verify", methods=["POST"])
 def app_verify_payment():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _payment_error("JSON object required", 400)
 
-    public_order_id = (
-        data.get("order_id")
-        or ""
-    ).strip()
+    gateway_order_id = _payment_text(data, "razorpay_order_id")
+    payment_id = _payment_text(data, "razorpay_payment_id")
+    signature = _payment_text(data, "razorpay_signature")
 
-    razorpay_order_id = (
-        data.get("razorpay_order_id")
-        or ""
-    ).strip()
-
-    razorpay_payment_id = (
-        data.get("razorpay_payment_id")
-        or ""
-    ).strip()
-
-    razorpay_signature = (
-        data.get("razorpay_signature")
-        or ""
-    ).strip()
-
-    if not all([
-        public_order_id,
-        razorpay_order_id,
-        razorpay_payment_id,
-        razorpay_signature,
-    ]):
-        return jsonify({
-            "success": False,
-            "paid": False,
-            "message": "Incomplete payment verification data"
-        }), 400
-
-    order = (
-        Order.query
-        .filter_by(order_id=public_order_id)
-        .first()
-    )
-
-    if not order:
-        return jsonify({
-            "success": False,
-            "paid": False,
-            "message": "Order not found"
-        }), 404
-
-    if order.status == "Cancelled":
-        return jsonify({
-            "success": False,
-            "paid": False,
-            "message": "Order is cancelled"
-        }), 400
-
-    if order.payment_status == "Paid":
-        return jsonify({
-            "success": True,
-            "paid": True,
-            "order_id": order.order_id,
-            "final_total": float(order.final_total or 0)
-        }), 200
-
-    # Important safety check:
-    # verify that the callback belongs to the Razorpay order
-    # currently stored against this RucHiGo order.
-    if (
-        order.payment_order_id
-        and order.payment_order_id != razorpay_order_id
-    ):
-        return jsonify({
-            "success": False,
-            "paid": False,
-            "message": "Payment order mismatch"
-        }), 400
+    if not all((gateway_order_id, payment_id, signature)):
+        return _payment_error("Incomplete payment verification data", 400)
 
     try:
+        order, error = _locked_customer_payment_order(data)
+        if error is not None:
+            return error
+
+        if not order.payment_order_id or order.payment_order_id != gateway_order_id:
+            return _payment_error("Payment order mismatch", 400)
+
         razorpay_client.utility.verify_payment_signature({
-            "razorpay_order_id": razorpay_order_id,
-            "razorpay_payment_id": razorpay_payment_id,
-            "razorpay_signature": razorpay_signature
+            "razorpay_order_id": order.payment_order_id,
+            "razorpay_payment_id": payment_id,
+            "razorpay_signature": signature,
         })
 
-        # Ask Razorpay for the real method instead of hard-coding UPI.
-        payment = razorpay_client.payment.fetch(
-            razorpay_payment_id
+        payment = razorpay_client.payment.fetch(payment_id)
+
+        if payment.get("id") != payment_id or not _captured_payment_matches(order, payment):
+            return jsonify({
+                "success": False,
+                "paid": False,
+                "sync_required": True,
+                "order_id": order.order_id,
+                "message": "Payment not confirmed. Sync payment status.",
+            }), 409
+
+        return _save_captured_payment(
+            order, payment, "FlutterCheckout", signature=signature
         )
 
-        payment_method = (
-            payment.get("method")
-            or ""
-        ).upper()
-
-        acquirer_data = (
-            payment.get("acquirer_data")
-            or {}
-        )
-
-        order.payment_status = "Paid"
-        order.payment_type = "Online"
-        order.payment_verified = True
-
-        order.payment_id = razorpay_payment_id
-        order.payment_order_id = razorpay_order_id
-        order.payment_signature = razorpay_signature
-        order.payment_time = datetime.utcnow()
-
-        order.payment_method_used = (
-            payment_method
-            or "ONLINE"
-        )
-
-        order.payment_source = "FlutterCheckout"
-
-        order.transaction_reference = (
-            acquirer_data.get("upi_transaction_id")
-            or acquirer_data.get("rrn")
-            or acquirer_data.get("bank_transaction_id")
-        )
-
-        if order.status == "Pending Payment":
-            order.status = "Pending"
-
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "paid": True,
-            "order_id": order.order_id,
-            "final_total": float(order.final_total or 0),
-            "payment_method": order.payment_method_used
-        }), 200
-
-    except Exception as e:
+    except SignatureVerificationError:
         db.session.rollback()
+        return _payment_error("Invalid payment signature", 400)
 
-        print(
-            "APP PAYMENT VERIFY ERROR:",
-            repr(e)
-        )
-
-        # Do NOT immediately overwrite the database as Failed here.
-        # A captured payment can still be recovered by sync/webhook.
-        return jsonify({
-            "success": False,
-            "paid": False,
-            "message": "Payment verification failed"
-        }), 400
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("APP PAYMENT VERIFY ERROR")
+        return _payment_error("Unable to verify payment. Sync payment status.", 500)
 
 
 @app.route("/api/app/payment/sync", methods=["POST"])
 def app_sync_payment():
-    data = request.get_json(silent=True) or {}
-
-    public_order_id = (
-        data.get("order_id")
-        or ""
-    ).strip()
-
-    order = (
-        Order.query
-        .filter_by(order_id=public_order_id)
-        .first()
-    )
-
-    if not order:
-        return jsonify({
-            "success": False,
-            "paid": False,
-            "message": "Order not found"
-        }), 404
-
-    if order.payment_status == "Paid":
-        return jsonify({
-            "success": True,
-            "paid": True,
-            "order_id": order.order_id,
-            "final_total": float(order.final_total or 0)
-        }), 200
-
-    if not order.payment_order_id:
-        return jsonify({
-            "success": True,
-            "paid": False
-        }), 200
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _payment_error("JSON object required", 400)
 
     try:
-        payments = razorpay_client.order.payments(
-            order.payment_order_id
-        )
+        order, error = _locked_customer_payment_order(data)
+        if error is not None:
+            return error
 
-        for payment in payments.get("items", []):
-            if payment.get("status") != "captured":
-                continue
+        if order.payment_status == "Paid":
+            if order.status != "Pending Payment" and order.payment_verified:
+                return _paid_response(order)
 
-            order.payment_status = "Paid"
-            order.payment_verified = True
-            order.payment_type = "Online"
+        if not order.payment_order_id:
+            if order.payment_status == "Paid":
+                return _payment_error("Paid order is missing its gateway order ID", 409)
+            return jsonify({"success": True, "paid": False}), 200
 
-            order.payment_id = payment.get("id")
-            order.payment_method_used = (
-                payment.get("method", "")
-                .upper()
-                or "ONLINE"
-            )
+        if order.payment_status == "Paid" and order.payment_id:
+            # For a stuck paid order, check the exact payment already saved.
+            payment = razorpay_client.payment.fetch(order.payment_id)
+            if (
+                payment.get("id") == order.payment_id
+                and _captured_payment_matches(order, payment)
+            ):
+                return _save_captured_payment(order, payment, "FlutterSync")
 
-            order.payment_source = "FlutterSync"
-            order.payment_time = datetime.utcnow()
+            return _payment_error("Recorded payment needs review", 409)
 
-            acquirer_data = (
-                payment.get("acquirer_data")
-                or {}
-            )
+        attempts = razorpay_client.order.payments(order.payment_order_id)
+        for payment in attempts["items"]:
+            if _captured_payment_matches(order, payment):
+                return _save_captured_payment(order, payment, "FlutterSync")
 
-            order.transaction_reference = (
-                acquirer_data.get("upi_transaction_id")
-                or acquirer_data.get("rrn")
-                or acquirer_data.get("bank_transaction_id")
-            )
-
-            if order.status == "Pending Payment":
-                order.status = "Pending"
-
-            db.session.commit()
-
-            return jsonify({
-                "success": True,
-                "paid": True,
-                "order_id": order.order_id,
-                "final_total": float(order.final_total or 0),
-                "payment_method": order.payment_method_used
-            }), 200
+        if order.payment_status == "Paid":
+            return _payment_error("Recorded payment needs review", 409)
 
         return jsonify({
             "success": True,
-            "paid": False
+            "paid": False,
+            "order_id": order.order_id,
         }), 200
 
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-
-        print(
-            "APP PAYMENT SYNC ERROR:",
-            repr(e)
-        )
-
-        return jsonify({
-            "success": False,
-            "paid": False,
-            "message": "Unable to sync payment"
-        }), 500
-
+        app.logger.exception("APP PAYMENT SYNC ERROR")
+        return _payment_error("Unable to sync payment", 500)
 @app.route(
     "/api/app/payment/failed",
     methods=["POST"]
@@ -40361,6 +40364,36 @@ def ruchigo_app_page():
         "ruchigo_app.html",
         location=location
     )
+
+from flask import redirect, render_template, url_for
+
+
+@app.get("/my-refunds")
+def customer_refunds_page():
+    # Reuse the existing signed-in customer's refund history.
+    refund_view = app.view_functions["customer_refunds"]
+    response = app.make_response(refund_view())
+
+    if response.status_code == 401:
+        return redirect(url_for("users.login"))
+
+    if response.status_code != 200:
+        return response
+
+    data = response.get_json()
+    page = app.make_response(
+        render_template("customer_refunds.html", orders=data["orders"])
+    )
+    page.cache_control.no_store = True
+    return page
+refund_webhook = register_refunds(
+    app,
+    db,
+    Order,
+    razorpay_client,
+    get_authenticated_customer,
+    admin_required,
+)
 # ==========================================================
 # RIDER APPLICATION ROUTE REGISTRATION
 # ==========================================================
