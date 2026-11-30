@@ -25800,14 +25800,80 @@ def api_app_customer_order_track(order_ref):
 
     data = _app_order_json(order)
 
-    if order.delivery_person:
-        partner_name = (
-            getattr(order.delivery_person, "name", None)
-            or ""
+    # --------------------------------------------
+    # CUSTOMER-FACING ORDER AND DELIVERY STATUS
+    # --------------------------------------------
+
+    actual_status = (order.status or "Pending").strip()
+    normalized = actual_status.lower()
+
+    rider_response = (
+        getattr(order, "rider_response", None) or ""
+    ).strip()
+
+    response_normalized = rider_response.lower()
+
+    assignment_pending = normalized == "assignment pending"
+
+    delivery_person_id = order.delivery_person_id
+
+    # Keep restaurant progress separate from rider assignment.
+    if assignment_pending:
+        data["status"] = "Ready"
+
+        if response_normalized == "accepted":
+            assignment_status = "Accepted"
+        elif response_normalized == "rejected":
+            assignment_status = "Rejected"
+        elif response_normalized == "expired":
+            assignment_status = "Expired"
+        else:
+            assignment_status = "Pending"
+
+    elif normalized == "ready" and delivery_person_id is None:
+        data["status"] = "Ready"
+        assignment_status = "Searching"
+
+    elif response_normalized == "accepted":
+        assignment_status = "Accepted"
+
+    elif normalized in (
+        "out for delivery",
+        "picked up",
+        "started"
+    ):
+        assignment_status = "Accepted"
+
+    else:
+        assignment_status = "Not Required"
+
+    data["delivery_assignment_status"] = assignment_status
+    data["delivery_partner_found"] = bool(delivery_person_id)
+
+    # --------------------------------------------
+    # DELIVERY PARTNER DETAILS
+    # Show the partner only after acceptance.
+    # --------------------------------------------
+
+    partner = order.delivery_person
+
+    rider_accepted = (
+        response_normalized == "accepted"
+        or normalized in (
+            "out for delivery",
+            "picked up",
+            "started"
         )
+    )
+
+    if partner and rider_accepted:
+        partner_name = (
+            getattr(partner, "name", None) or ""
+        )
+
         partner_phone = (
-            getattr(order.delivery_person, "phone", None)
-            or getattr(order.delivery_person, "mobile", None)
+            getattr(partner, "phone", None)
+            or getattr(partner, "mobile", None)
             or ""
         )
 
@@ -25815,9 +25881,11 @@ def api_app_customer_order_track(order_ref):
         data["delivery_person_phone"] = partner_phone
 
         data["delivery_person"] = {
+            "id": partner.id,
             "name": partner_name,
             "phone": partner_phone
         }
+
     else:
         data["delivery_person_name"] = ""
         data["delivery_person_phone"] = ""
@@ -40366,7 +40434,22 @@ def ruchigo_app_page():
     )
 
 from flask import redirect, render_template, url_for
+from flask import request, session
 
+@app.before_request
+def debug_customer_payment_auth():
+    if request.path in (
+        "/api/app/customer/orders",
+        "/api/app/payment/create",
+    ):
+        cookie_name = app.config.get("SESSION_COOKIE_NAME", "session")
+        print(
+            "AUTH CHECK",
+            request.path,
+            "session_cookie=", bool(request.cookies.get(cookie_name)),
+            "session_keys=", sorted(session.keys()),
+            flush=True,
+        )
 
 @app.get("/my-refunds")
 def customer_refunds_page():
