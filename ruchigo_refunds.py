@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import os
 import secrets
+from functools import lru_cache
+from time import monotonic
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from uuid import UUID, uuid4
@@ -59,6 +61,25 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
                    status=refund["status"], reason=str(reason)[:250] if reason else None,
                    created=datetime.fromtimestamp(refund["created_at"], timezone.utc)))
 
+    @lru_cache(maxsize=1024)
+    def lookup_refund(refund_id, payment_id, amount_paise, time_bucket):
+        # The time bucket limits repeat reads in the same worker for 30 seconds.
+        try:
+            response = requests.get(
+                f"https://api.razorpay.com/v1/refunds/{refund_id}",
+                auth=tuple(client.auth), timeout=(1.5, 2.5),
+            )
+            response.raise_for_status()
+            refund = response.json()
+        except (requests.RequestException, ValueError):
+            app.logger.warning("Could not refresh Razorpay refund %s", refund_id)
+            return None
+        if (isinstance(refund, dict) and refund.get("id") == refund_id
+                and refund.get("payment_id") == payment_id and refund.get("currency") == "INR"
+                and refund.get("amount") == amount_paise and refund.get("status") in ("processed", "failed")):
+            return refund["status"]
+        return None
+
     @app.get("/api/app/customer/refunds")
     def customer_refunds():
         customer = get_customer()
@@ -76,11 +97,32 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
         ref = request.args.get("order_id")
         if ref:
             query = query.where(Order.order_id == ref)
-        rows = db.session.execute(query.order_by(table.c.created_at.desc(), table.c.refund_id)).mappings()
+        query = query.order_by(table.c.created_at.desc(), table.c.refund_id)
+        rows = db.session.execute(query).mappings().all()
+        pending = [row for row in rows if row["status"] == "pending"]
+        if pending:
+            bucket = int(monotonic() // 30)
+            # Rotate through large histories, with at most two gateway calls per visit.
+            offset = (bucket * 2) % len(pending) if len(pending) > 2 else 0
+            updates = []
+            for i in range(min(len(pending), 2)):
+                row = pending[(offset + i) % len(pending)]
+                status = lookup_refund(row["refund_id"], row["payment_id"], row["amount_paise"], bucket)
+                if status:
+                    updates.append((row["refund_id"], status))
+            for refund_id, status in updates:
+                db.session.execute(table.update().where(
+                    table.c.refund_id == refund_id, table.c.status == "pending"
+                ).values(status=status))
+            if updates:
+                db.session.commit()
+            rows = db.session.execute(query).mappings().all()
         groups = {}
         for row in rows:
             groups.setdefault((row["order_pk"], row["payment_id"]), []).append(row)
-        return jsonify(orders=[summary(items) for items in groups.values()])
+        response = jsonify(orders=[summary(items) for items in groups.values()])
+        response.cache_control.no_store = True
+        return response
 
     @app.post("/api/razorpay/refunds/webhook")
     def ruchigo_refund_webhook():
