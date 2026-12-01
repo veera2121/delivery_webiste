@@ -1,10 +1,97 @@
+<style>
+/* ==========================================
+   RESTAURANT & BAKERY — REAL RATINGS
+========================================== */
+
+.restaurants-section .live-rating-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.restaurants-section .live-rating-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+
+    background: linear-gradient(135deg, #16803d, #16a34a);
+    color: #ffffff;
+
+    padding: 5px 9px;
+    border-radius: 8px;
+
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.4;
+
+    box-shadow: 0 3px 10px rgba(22, 163, 74, .20);
+}
+
+.restaurants-section .live-rating-star {
+    color: #ffffff;
+    font-size: 13px;
+}
+
+.restaurants-section .live-rating-count {
+    color: #71717a;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.restaurants-section .details {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+/* MOBILE RESPONSIVE */
+
+@media (max-width: 480px) {
+
+    .restaurants-section .live-rating-badge {
+        font-size: 11px;
+        padding: 4px 7px;
+        border-radius: 6px;
+    }
+
+    .restaurants-section .live-rating-star {
+        font-size: 11px;
+    }
+
+    .restaurants-section .live-rating-count {
+        font-size: 10px;
+    }
+
+    .restaurants-section .live-rating-wrap {
+        gap: 4px;
+    }
+
+    .restaurants-section .details {
+        gap: 8px;
+    }
+}
+</style>
+
+
 <section class="restaurants-section">
+
 <div class="section-title">
+
     <span class="section-badge">🍽️ RucHiGo</span>
+
     <h2>Explore Restaurants</h2>
+
     <p>Fresh food • Fast delivery • Best offers</p>
+
 </div>
+
 <div class="restaurant-row">
+
+{% set rating_map = restaurant_ratings | default({}, true) %}
 
 {% for r in restaurants %}
 
@@ -12,190 +99,397 @@
     r.opening_time and r.closing_time and
     r.opening_time <= now <= r.closing_time
 ) %}
+
 {% set is_suspended = (r.status == 'suspended') %}
+
 {% set is_coming_soon = (r.status == 'coming_soon') %}
+
 {% set can_accept = r.can_accept_orders %}
+
 {% set is_bakery = (r.type == 'bakery') %}
 
+<!-- ACTUAL RESTAURANT REVIEW DATA -->
+
+{% set review = rating_map.get(r.id) %}
+
+{% set has_rating = (
+    review
+    and review.rating is not none
+    and review.review_count > 0
+) %}
+
+
 <div class="card
-    {{ 'bakery-card' if r.type == 'bakery' else 'restaurant-card' }}
+    {{ 'bakery-card' if is_bakery else 'restaurant-card' }}
     {% if not r.deliverable or not r.can_accept_orders or not r.is_open %}
         disabled
     {% endif %}
 "
 data-category-ids="{{ r.categories | map(attribute='id') | join(',') }}">
 
+
+<!-- ==========================================
+     RESTAURANT STATUS
+=========================================== -->
+
 {% if is_suspended %}
-<div class="info-box suspended-box">🚫 Temporarily unavailable</div>
+
+<div class="info-box suspended-box">
+    🚫 Temporarily unavailable
+</div>
 
 {% elif is_coming_soon %}
+
 <div class="info-box coming-soon-box">
+
     ⏳ Coming Soon
+
     {% if r.start_date %}
+
     <br>Starts on {{ r.start_date.strftime("%d %b %Y") }}
+
     {% endif %}
+
 </div>
+
 {% endif %}
 
+
 {% if not r.deliverable %}
+
 <div class="info-box not-deliverable">
     🚫 Not delivering to your location
 </div>
+
 {% endif %}
 
+
 {% if not is_suspended and not is_coming_soon %}
+
     {% if not r.opening_time or not r.closing_time %}
+
         <div class="info-box closed-box">
             ❌ Closed — Timing not updated
         </div>
+
     {% elif now < r.opening_time %}
+
         <div class="info-box closed-box">
             ⏳ Opens at {{ r.opening_time.strftime("%I:%M %p") }}
         </div>
+
     {% elif now > r.closing_time %}
+
         <div class="info-box closed-box">
             🌙 Closed for today
         </div>
+
     {% endif %}
+
 {% endif %}
 
+
+<!-- ==========================================
+     ACTIVE OFFER
+=========================================== -->
+
 {% if r.active_offer and r.deliverable and is_open and can_accept %}
+
 <div class="info-box offer-box">
+
     🔥 {{ r.active_offer.title }} — {{ r.active_offer.description }}
+
 </div>
+
 {% endif %}
+
+
+<!-- ==========================================
+     RESTAURANT IMAGE
+=========================================== -->
 
 <div class="image-wrap">
 
-<div class="timer"
-     data-opening="{{ r.opening_time.strftime('%H:%M:%S') if r.opening_time else '' }}"
-     data-closing="{{ r.closing_time.strftime('%H:%M:%S') if r.closing_time else '' }}">
+    <div class="timer"
+         data-opening="{{ r.opening_time.strftime('%H:%M:%S') if r.opening_time else '' }}"
+         data-closing="{{ r.closing_time.strftime('%H:%M:%S') if r.closing_time else '' }}">
+    </div>
+
+    {% if is_new_restaurant(r) %}
+
+    <span class="corner-badge new-badge">
+        NEW
+    </span>
+
+    {% endif %}
+
+    <img
+        src="/static/images/restaurants/{{ r.id }}.webp"
+        alt="{{ r.name }}"
+        class="restaurant-img"
+        loading="lazy"
+        onerror="this.onerror=null;this.src='/static/images/restaurants/img1.webp';"
+    >
+
+    <div class="tag-container">
+
+        {% if r.is_best_seller %}
+
+        <span class="tag best">
+            🔥 Best Seller
+        </span>
+
+        {% endif %}
+
+
+        {% if r.is_fast_delivery %}
+
+        <span class="tag fast">
+            ⚡ Fast Delivery
+        </span>
+
+        {% endif %}
+
+    </div>
+
 </div>
 
-{% if is_new_restaurant(r) %}
-<span class="corner-badge new-badge">NEW</span>
-{% endif %}
 
-<img
-src="/static/images/restaurants/{{ r.id }}.webp"
-alt="{{ r.name }}"
-class="restaurant-img"
-loading="lazy"
-onerror="this.onerror=null;this.src='/static/images/restaurants/img1.webp';">
-
-<div class="tag-container">
-
-{% if r.is_best_seller %}
-<span class="tag best">🔥 Best Seller</span>
-{% endif %}
-
-{% if r.is_fast_delivery %}
-<span class="tag fast">⚡ Fast Delivery</span>
-{% endif %}
-
-</div>
-
-</div>
+<!-- ==========================================
+     RESTAURANT CONTENT
+=========================================== -->
 
 <div class="content">
 
-<div class="restaurant-name">{{ r.name }}</div>
-
-{% if is_bakery %}
-
-<div class="bakery-tags">
-
-{% if r.is_veg %}
-<span class="tag eggless">🥚 Eggless</span>
-{% endif %}
-
-<span class="tag fresh">🍰 Fresh Today</span>
-
-</div>
-
-{% else %}
-
-{% if r.is_veg %}
-<div class="veg-badge">Veg</div>
-{% else %}
-<div class="nonveg-badge">Non-Veg</div>
-{% endif %}
-
-{% endif %}
-
-{% if not is_bakery %}
-
-<div class="details">
-
-<div class="rating">{{ r.rating }} ⭐</div>
-
-<div class="price">{{ r.price_level }}</div>
-
-<div class="time">{{ r.delivery_time }}</div>
-
-</div>
-
-<div class="popular">🍽️ {{ r.popular_items }}</div>
-
-{% else %}
-
-<div class="details bakery-details">
-
-<div>⭐ {{ r.rating }}</div>
-
-<div>🎂 Custom Cakes Available</div>
-
-</div>
-
-{% endif %}
+    <div class="restaurant-name">
+        {{ r.name }}
+    </div>
 
 
-<div style="
-    background:#F0FDF4;
-    color:#16A34A;
-    border:1px solid #BBF7D0;
-    border-radius:8px;
-    padding:8px 12px;
-    margin-top:6px;
-    font-size:13px;
-    font-weight:600;
-    line-height:1.5;
-    display:flex;
-    align-items:center;
-    gap:6px;
-">
-  🔥 Craving something tasty? Order now! Fast doorstep delivery starts from just ₹35.
-</div>
-{% if is_suspended %}
-<span class="view-btn disabled-btn">🚫 Temporarily Closed</span>
+    <!-- BAKERY / RESTAURANT TAGS -->
 
-{% elif is_coming_soon %}
-<span class="view-btn disabled-btn">
-⏳ Starts {{ r.start_date.strftime("%d %b") if r.start_date else "Soon" }}
-</span>
+    {% if is_bakery %}
 
-{% elif not r.deliverable %}
-<span class="view-btn disabled-btn">📍 Not Delivering</span>
+    <div class="bakery-tags">
 
-{% elif not r.opening_time or not r.closing_time %}
-<span class="view-btn disabled-btn">❌ Timing Not Set</span>
+        {% if r.is_veg %}
 
-{% elif now < r.opening_time %}
-<span class="view-btn disabled-btn">
-⏳ Opens at {{ r.opening_time.strftime("%I:%M %p") }}
-</span>
+        <span class="tag eggless">
+            🥚 Eggless
+        </span>
 
-{% elif now > r.closing_time %}
-<span class="view-btn disabled-btn">🌙 Closed</span>
+        {% endif %}
 
-{% elif not can_accept %}
-<span class="view-btn disabled-btn">🚫 Not Accepting Orders</span>
+        <span class="tag fresh">
+            🍰 Fresh Today
+        </span>
 
-{% else %}
-<a href="/menu/{{ r.id }}" class="view-btn view-menu-btn">
-{{ 'View Cakes' if is_bakery else 'View Menu' }}
-</a>
-{% endif %}
+    </div>
+
+    {% else %}
+
+        {% if r.is_veg %}
+
+        <div class="veg-badge">
+            Veg
+        </div>
+
+        {% else %}
+
+        <div class="nonveg-badge">
+            Non-Veg
+        </div>
+
+        {% endif %}
+
+    {% endif %}
+
+
+    <!-- ======================================
+         RESTAURANT DETAILS + REAL RATINGS
+    ======================================= -->
+
+    {% if not is_bakery %}
+
+    <div class="details">
+
+        {% if has_rating %}
+
+        <div class="live-rating-wrap">
+
+            <span class="live-rating-badge">
+
+                <span class="live-rating-star">
+                    ★
+                </span>
+
+                {{ "%.1f"|format(review.rating) }}
+
+            </span>
+
+            <span class="live-rating-count">
+
+                ({{ review.review_count }})
+
+            </span>
+
+        </div>
+
+        {% endif %}
+
+
+        <div class="price">
+            {{ r.price_level }}
+        </div>
+
+        <div class="time">
+            {{ r.delivery_time }}
+        </div>
+
+    </div>
+
+
+    <div class="popular">
+
+        🍽️ {{ r.popular_items }}
+
+    </div>
+
+
+    {% else %}
+
+
+    <!-- ======================================
+         BAKERY DETAILS + REAL RATINGS
+    ======================================= -->
+
+    <div class="details bakery-details">
+
+        {% if has_rating %}
+
+        <div class="live-rating-wrap">
+
+            <span class="live-rating-badge">
+
+                <span class="live-rating-star">
+                    ★
+                </span>
+
+                {{ "%.1f"|format(review.rating) }}
+
+            </span>
+
+            <span class="live-rating-count">
+
+                ({{ review.review_count }})
+
+            </span>
+
+        </div>
+
+        {% endif %}
+
+
+        <div>
+            🎂 Custom Cakes Available
+        </div>
+
+    </div>
+
+    {% endif %}
+
+
+    <!-- ======================================
+         DELIVERY PROMOTION
+    ======================================= -->
+
+    <div style="
+        background:#F0FDF4;
+        color:#16A34A;
+        border:1px solid #BBF7D0;
+        border-radius:8px;
+        padding:8px 12px;
+        margin-top:6px;
+        font-size:13px;
+        font-weight:600;
+        line-height:1.5;
+        display:flex;
+        align-items:center;
+        gap:6px;
+    ">
+
+        🔥 Craving something tasty? Order now!
+        Fast doorstep delivery starts from just ₹35.
+
+    </div>
+
+
+    <!-- ======================================
+         VIEW MENU / RESTAURANT STATUS BUTTON
+    ======================================= -->
+
+    {% if is_suspended %}
+
+    <span class="view-btn disabled-btn">
+        🚫 Temporarily Closed
+    </span>
+
+
+    {% elif is_coming_soon %}
+
+    <span class="view-btn disabled-btn">
+
+        ⏳ Starts {{ r.start_date.strftime("%d %b") if r.start_date else "Soon" }}
+
+    </span>
+
+
+    {% elif not r.deliverable %}
+
+    <span class="view-btn disabled-btn">
+        📍 Not Delivering
+    </span>
+
+
+    {% elif not r.opening_time or not r.closing_time %}
+
+    <span class="view-btn disabled-btn">
+        ❌ Timing Not Set
+    </span>
+
+
+    {% elif now < r.opening_time %}
+
+    <span class="view-btn disabled-btn">
+
+        ⏳ Opens at {{ r.opening_time.strftime("%I:%M %p") }}
+
+    </span>
+
+
+    {% elif now > r.closing_time %}
+
+    <span class="view-btn disabled-btn">
+        🌙 Closed
+    </span>
+
+
+    {% elif not can_accept %}
+
+    <span class="view-btn disabled-btn">
+        🚫 Not Accepting Orders
+    </span>
+
+
+    {% else %}
+
+    <a href="/menu/{{ r.id }}" class="view-btn view-menu-btn">
+
+        {{ 'View Cakes' if is_bakery else 'View Menu' }}
+
+    </a>
+
+    {% endif %}
 
 </div>
 

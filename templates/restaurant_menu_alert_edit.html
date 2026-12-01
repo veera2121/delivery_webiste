@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edit Menu Alert</title>
+  <style>
+    body{margin:0;padding:24px;background:#f5f7fa;color:#17283d;font:15px Arial,sans-serif}
+    main{max-width:700px;margin:auto;background:#fff;padding:24px;border-radius:16px}
+    label{display:block;margin:16px 0 6px;font-weight:700}
+    input,select,textarea{box-sizing:border-box;width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}
+    textarea{min-height:110px}
+    .check{display:flex;align-items:center;gap:9px}.check input{width:auto}
+    .actions{display:flex;gap:10px;margin-top:20px}
+    button,a{padding:11px 15px;border:0;border-radius:9px;text-decoration:none;font-weight:700;cursor:pointer}
+    button{background:#2058bd;color:white}a{background:#e9eff7;color:#27415f}
+  </style>
+</head>
+<body>
+<main>
+  <a href="{{ url_for('restaurant_menu_alerts', restaurant_id=restaurant.id) }}">← Back to Menu Alerts</a>
+  <h1>Edit Menu Alert</h1>
+
+  <form method="POST">
+    <label class="check">
+      <input type="checkbox" name="enabled" value="on"
+             {% if alert.enabled %}checked{% endif %}>
+      Show this alert to customers
+    </label>
+
+    <label for="scope">Apply to</label>
+    <select name="scope" id="scope">
+      <option value="restaurant" {% if alert.scope == "restaurant" %}selected{% endif %}>Entire restaurant</option>
+      <option value="category" {% if alert.scope == "category" %}selected{% endif %}>One category</option>
+    </select>
+
+    <div id="categoryField">
+      <label for="category">Category</label>
+      <select name="category" id="category">
+        <option value="">Select category</option>
+        {% for category in categories %}
+        <option value="{{ category }}" {% if alert.category == category %}selected{% endif %}>{{ category }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <label for="severity">Severity</label>
+    <select name="severity" id="severity">
+      <option value="info" {% if alert.severity == "info" %}selected{% endif %}>Information</option>
+      <option value="warning" {% if alert.severity == "warning" %}selected{% endif %}>Warning</option>
+      <option value="emergency" {% if alert.severity == "emergency" %}selected{% endif %}>Emergency</option>
+    </select>
+
+    <label for="title">Alert title</label>
+    <input id="title" name="title" maxlength="150" value="{{ alert.title }}" required>
+
+    <label for="message">Customer message</label>
+    <textarea id="message" name="message" maxlength="1000" required>{{ alert.message }}</textarea>
+
+    <label for="expires_at">Expires at (optional)</label>
+    <input id="expires_at" type="datetime-local" name="expires_at"
+           value="{{ alert.expires_at.strftime('%Y-%m-%dT%H:%M') if alert.expires_at else '' }}">
+
+    <div class="actions">
+      <button type="submit">Save Changes</button>
+      <a href="{{ url_for('restaurant_menu_alerts', restaurant_id=restaurant.id) }}">Cancel</a>
+    </div>
+  </form>
+</main>
+
+<script>
+const scopeSelect = document.getElementById("scope");
+const categoryField = document.getElementById("categoryField");
+const categorySelect = document.getElementById("category");
+
+function updateCategoryField() {
+  const isCategory = scopeSelect.value === "category";
+  categoryField.hidden = !isCategory;
+  categorySelect.required = isCategory;
+}
+scopeSelect.addEventListener("change", updateCategoryField);
+updateCategoryField();
+</script>
+</body>
+</html>

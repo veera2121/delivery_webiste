@@ -2426,6 +2426,19 @@ body{
 
 </section>
 
+<!-- RucHiGo: real restaurant ratings (hidden until verified API data arrives) -->
+<div id="rg-review-summary" class="rg-review-summary" hidden
+     data-restaurant-id="{{ restaurant.id }}"
+     data-location-id="{{ restaurant.delivery_location_id|default('', true) }}"
+     data-restaurant-name="{{ restaurant.name|e }}">
+    <button type="button" id="rg-review-restaurant" class="rg-review-overall" aria-haspopup="dialog">
+        <span class="rg-review-score"></span>
+        <span class="rg-review-count"></span>
+        <span class="rg-review-link">View reviews <span aria-hidden="true">›</span></span>
+    </button>
+</div>
+
+
 <div class="bakery-quick-strip" id="bakeryQuickStrip">
 
     <div class="quick-strip-item">
@@ -2523,6 +2536,16 @@ body{
         {% endif %}
 
         <h3>{{ item.name }}</h3>
+
+            <button type="button" class="rg-review-item" hidden
+                    data-review-menu-id="{{ item.id }}"
+                    data-review-menu-name="{{ item.name|e }}"
+                    aria-haspopup="dialog">
+                <span class="rg-review-score"></span>
+                <span class="rg-review-count"></span>
+                <span class="rg-review-link">Reviews ›</span>
+            </button>
+
         <p>{{ item.description }}</p>
 
         {% if item.weight_prices and item.weight_prices != "nan" %}
@@ -3241,5 +3264,193 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
 
+
+
+<!-- RucHiGo shared review viewer; existing cart scripts remain untouched -->
+<style>
+.rg-review-summary[hidden],.rg-review-item[hidden],#rg-review-more[hidden],#rg-review-retry[hidden]{display:none!important}
+.rg-review-summary{max-width:920px;margin:10px auto 12px;padding:0 14px;box-sizing:border-box}
+.rg-review-overall,.rg-review-item{font:inherit;cursor:pointer;text-align:left;display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid #dcecdf;border-radius:14px;background:#f5fbf6;color:#245b37;padding:11px 13px;box-sizing:border-box}
+.rg-review-overall{width:100%;min-height:48px}.rg-review-item{width:fit-content;max-width:100%;padding:4px 7px;gap:5px;border-radius:8px;background:#fff;border-color:#e5eee7;margin:3px 0;font-size:11px;line-height:1.3}
+.rg-review-score{background:#16783e;color:white;font-weight:800;padding:4px 7px;border-radius:6px;white-space:nowrap;font-size:13px}.rg-review-item .rg-review-score{font-size:11px;padding:3px 5px}
+.rg-review-count{font-size:12px;color:#53655a;overflow-wrap:anywhere}.rg-review-item .rg-review-count{font-size:11px}.rg-review-link{font-size:12px;font-weight:700;color:#166534}.rg-review-overall .rg-review-link{margin-left:auto}.rg-review-item .rg-review-link{font-size:11px}
+.rg-review-overall:hover,.rg-review-item:hover{border-color:#15803d}.rg-review-overall:focus-visible,.rg-review-item:focus-visible,#rg-review-dialog button:focus-visible{outline:2px solid #16783e;outline-offset:3px}
+#rg-review-dialog{padding:0;border:0;border-radius:22px;width:min(540px,calc(100% - 24px));max-width:100%;max-height:86vh;max-height:86dvh;color:#17251b;background:#fff;box-shadow:0 24px 80px #0005;overflow:auto;box-sizing:border-box;font-family:inherit}
+#rg-review-dialog::backdrop{background:rgba(12,20,16,.6)}
+.rg-review-dialog-head{position:sticky;top:0;background:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px;border-bottom:1px solid #e6eee8;z-index:1}
+#rg-review-heading{font-size:20px;line-height:1.35;overflow-wrap:anywhere;margin:0 0 6px;color:#162a1c}
+#rg-review-modal-summary{font-size:13px;color:#166534;font-weight:700;overflow-wrap:anywhere}
+#rg-review-close{border:0;background:#eff4f0;color:#26382b;width:38px;height:38px;flex:0 0 38px;border-radius:50%;font-size:23px;cursor:pointer}
+#rg-review-body{padding:16px 20px 22px}#rg-review-message{font-size:14px;color:#526259;line-height:1.5;overflow-wrap:anywhere}#rg-review-message:empty{display:none}
+.rg-review-entry{border-bottom:1px solid #edf0ed;padding:14px 0;overflow-wrap:anywhere}.rg-review-entry:last-child{border-bottom:0}.rg-review-entry-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}.rg-review-entry-score{font-weight:800;color:#16783e}.rg-review-entry-date{font-size:11px;color:#64748b;margin-top:4px}.rg-review-entry-comment{font-size:14px;color:#334155;line-height:1.6;white-space:pre-wrap;margin:8px 0 0;overflow-wrap:anywhere}
+#rg-review-more,#rg-review-retry{margin-top:12px;width:100%;border:1px solid #dcecdf;border-radius:12px;padding:12px;background:#f1faf3;color:#166534;font-weight:700;cursor:pointer;font-family:inherit}#rg-review-more:disabled,#rg-review-retry:disabled{opacity:.6;cursor:wait}
+@media(max-width:480px){.rg-review-summary{margin:8px auto;padding:0 12px}.rg-review-overall{padding:9px 11px;gap:6px}.rg-review-dialog-head{padding:16px}#rg-review-body{padding:12px 16px 20px}}
+</style>
+<dialog id="rg-review-dialog" aria-labelledby="rg-review-heading">
+    <div class="rg-review-dialog-head">
+        <div><h2 id="rg-review-heading">Customer reviews</h2><div id="rg-review-modal-summary"></div></div>
+        <button type="button" id="rg-review-close" aria-label="Close reviews">×</button>
+    </div>
+    <div id="rg-review-body">
+        <p id="rg-review-message" role="status" aria-live="polite"></p>
+        <div id="rg-review-list"></div>
+        <button type="button" id="rg-review-more" hidden>Load more reviews</button>
+        <button type="button" id="rg-review-retry" hidden>Retry</button>
+    </div>
+</dialog>
+<script>
+(function () {
+    'use strict';
+    const summary = document.getElementById('rg-review-summary');
+    const overall = document.getElementById('rg-review-restaurant');
+    const dialog = document.getElementById('rg-review-dialog');
+    const heading = document.getElementById('rg-review-heading');
+    const modalSummary = document.getElementById('rg-review-modal-summary');
+    const message = document.getElementById('rg-review-message');
+    const list = document.getElementById('rg-review-list');
+    const more = document.getElementById('rg-review-more');
+    const retry = document.getElementById('rg-review-retry');
+    const items = Array.from(document.querySelectorAll('.rg-review-item'));
+    const restaurantId = Number(summary.dataset.restaurantId);
+    const locationId = Number(summary.dataset.locationId);
+    if (!Number.isSafeInteger(restaurantId) || restaurantId <= 0 ||
+        !Number.isSafeInteger(locationId) || locationId <= 0) return;
+
+    const restaurantPath = '/api/app/restaurants/' + restaurantId;
+    const query = '?location_id=' + encodeURIComponent(locationId);
+    const pageSize = 10;
+    let active = null;
+    let refreshSequence = 0;
+    let lastTrigger = null;
+    let previousOverflow = '';
+    let locked = false;
+
+    async function getJson(path, signal) {
+        const response = await fetch(path, {
+            credentials: 'same-origin', cache: 'no-store',
+            headers: {'Accept': 'application/json'}, signal
+        });
+        if (!response.ok) throw new Error('Unable to load reviews (' + response.status + ').');
+        const data = await response.json();
+        if (!data || data.success !== true || Number(data.location_id) !== locationId) {
+            throw new Error('Unable to load reviews for this location.');
+        }
+        return data;
+    }
+    function validRating(data) {
+        if (!data || data.rating === null || data.rating === undefined) return false;
+        const rating = Number(data.rating), count = Number(data.review_count);
+        return Number.isFinite(rating) && rating >= 1 && rating <= 5 &&
+            Number.isSafeInteger(count) && count > 0;
+    }
+    function labelCount(count) { return count + (count === 1 ? ' rating' : ' ratings'); }
+    function showRating(button, data) {
+        if (!validRating(data)) { button.hidden = true; return false; }
+        button.querySelector('.rg-review-score').textContent = '★ ' + Number(data.rating).toFixed(1);
+        button.querySelector('.rg-review-count').textContent = labelCount(Number(data.review_count));
+        button.hidden = false;
+        return true;
+    }
+    function refreshRatings() {
+        const sequence = ++refreshSequence;
+        getJson(restaurantPath + '/reviews' + query + '&page=1&per_page=1')
+            .then(data => {
+                if (sequence !== refreshSequence) return;
+                summary.hidden = !(Number(data.restaurant_id) === restaurantId && showRating(overall, data));
+            }).catch(() => { if (sequence === refreshSequence) summary.hidden = true; });
+        getJson(restaurantPath + '/item-ratings' + query)
+            .then(data => {
+                if (sequence !== refreshSequence) return;
+                const ratings = Number(data.restaurant_id) === restaurantId ? data.ratings || {} : {};
+                items.forEach(button => showRating(button, ratings[button.dataset.reviewMenuId]));
+            }).catch(() => { if (sequence === refreshSequence) items.forEach(button => {button.hidden = true;}); });
+    }
+    function appendReview(review) {
+        const row = document.createElement('article'); row.className = 'rg-review-entry';
+        const top = document.createElement('div'); top.className = 'rg-review-entry-top';
+        const name = document.createElement('strong'); name.textContent = review.customer_name || 'Customer';
+        const score = document.createElement('span'); score.className = 'rg-review-entry-score';
+        const n = Number(review.rating);
+        score.textContent = Number.isInteger(n) && n >= 1 && n <= 5 ? '★ ' + n + '/5' : '';
+        top.append(name, score); row.append(top);
+        if (review.created_at) {
+            const date = new Date(review.created_at);
+            if (!Number.isNaN(date.getTime())) {
+                const time = document.createElement('div'); time.className = 'rg-review-entry-date';
+                time.textContent = date.toLocaleDateString('en-IN', {day:'numeric',month:'short',year:'numeric'});
+                row.append(time);
+            }
+        }
+        if (review.comment) {
+            const comment = document.createElement('p'); comment.className = 'rg-review-entry-comment';
+            comment.textContent = review.comment; row.append(comment);
+        }
+        list.append(row);
+    }
+    async function loadPage() {
+        const state = active;
+        if (!state || state.loading) return;
+        state.loading = true;
+        more.disabled = true; retry.hidden = true;
+        message.textContent = 'Loading reviews…';
+        try {
+            const data = await getJson(state.path + query + '&page=' + state.page + '&per_page=' + pageSize, state.controller.signal);
+            if (active !== state) return;
+            const responseId = state.itemId === null ? data.restaurant_id : data.menu_item_id;
+            if (Number(responseId) !== (state.itemId === null ? restaurantId : state.itemId)) throw new Error('Review data mismatch.');
+            const reviews = Array.isArray(data.reviews) ? data.reviews : [];
+            const count = Number(data.review_count);
+            modalSummary.textContent = validRating(data) ? '★ ' + Number(data.rating).toFixed(1) + ' · ' + labelCount(count) : 'No ratings yet';
+            if (state.page === 1 && !validRating(data)) {
+                if (state.itemId === null) summary.hidden = true;
+                else items.filter(b => Number(b.dataset.reviewMenuId) === state.itemId).forEach(b => {b.hidden = true;});
+            }
+            reviews.forEach(appendReview);
+            state.loaded += reviews.length;
+            state.page += 1;
+            more.hidden = !(reviews.length > 0 && Number.isFinite(count) && state.loaded < count);
+            message.textContent = state.loaded === 0 ? 'No customer reviews yet.' : '';
+        } catch (error) {
+            if (active !== state || error.name === 'AbortError') return;
+            message.textContent = 'Unable to load reviews. Please try again.';
+            retry.hidden = false; more.hidden = true;
+        } finally {
+            if (active === state) { state.loading = false; more.disabled = false; }
+        }
+    }
+    function openReviews(button, itemId, name) {
+        if (active) active.controller.abort();
+        lastTrigger = button;
+        active = {itemId, path: itemId === null ? restaurantPath + '/reviews' : '/api/app/menu-items/' + itemId + '/reviews', page: 1, loaded: 0, loading: false, controller: new AbortController()};
+        heading.textContent = name + ' · Reviews';
+        modalSummary.textContent = ''; list.replaceChildren(); message.textContent = '';
+        more.hidden = true; retry.hidden = true;
+        if (!dialog.open) {
+            dialog.showModal();
+            previousOverflow = document.body.style.overflow;
+            document.body.style.overflow = 'hidden'; locked = true;
+        }
+        dialog.scrollTop = 0;
+        loadPage();
+    }
+    overall.addEventListener('click', () => openReviews(overall, null, summary.dataset.restaurantName));
+    items.forEach(button => button.addEventListener('click', () => {
+        const id = Number(button.dataset.reviewMenuId);
+        if (Number.isSafeInteger(id) && id > 0) openReviews(button, id, button.dataset.reviewMenuName);
+    }));
+    more.addEventListener('click', loadPage);
+    retry.addEventListener('click', loadPage);
+    document.getElementById('rg-review-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+        if (active) active.controller.abort();
+        active = null;
+        if (locked) { document.body.style.overflow = previousOverflow; locked = false; }
+        if (lastTrigger && !lastTrigger.hidden && lastTrigger.isConnected) lastTrigger.focus({preventScroll:true});
+    });
+    // Fetch summaries in parallel; never delay the existing menu/cart logic.
+    refreshRatings();
+    window.addEventListener('pageshow', event => { if (event.persisted) refreshRatings(); });
+})();
+</script>
 
 {% endblock %}

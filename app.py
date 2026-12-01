@@ -235,7 +235,19 @@ app.register_blueprint(admin_orders_bp)
 
 from ruchigo_refunds import register_refunds
 
+# RESTAURANT RATINGS AND REVIEWS
 
+
+
+# INDIVIDUAL FOOD ITEM RATINGS AND REVIEWS
+from menu_item_reviews_routes import menu_item_reviews_bp
+
+app.register_blueprint(menu_item_reviews_bp)
+
+
+from admin_reviews_routes import admin_reviews_bp
+
+app.register_blueprint(admin_reviews_bp)
 # ================= RESTAURANT PARTNERS FLUTTER API =================
 
 from restaurant_partner_api import register_restaurant_partner_api
@@ -3253,7 +3265,6 @@ from sqlalchemy import or_
 # HOME PAGE
 # ============================================================
 
-
 @app.route("/")
 def home():
 
@@ -4337,6 +4348,52 @@ def home():
         )
 
     # ========================================================
+    # REAL RESTAURANT RATINGS — SHARED BY FULL PAGE + AJAX
+    # ========================================================
+
+    from models import RestaurantReview
+
+    rating_restaurant_ids = (
+        {r.id for r in restaurants}
+        | {g.id for g in grocery_shops}
+        | {r.id for r, count in top_restaurants}
+    )
+
+    restaurant_ratings = {}
+
+    if rating_restaurant_ids:
+        rating_rows = (
+            db.session.query(
+                RestaurantReview.restaurant_id,
+                func.avg(RestaurantReview.rating),
+                func.count(RestaurantReview.id),
+            )
+            .join(
+                Restaurant,
+                Restaurant.id == RestaurantReview.restaurant_id,
+            )
+            .filter(
+                RestaurantReview.restaurant_id.in_(rating_restaurant_ids),
+                RestaurantReview.moderation_status == "visible",
+                RestaurantReview.location_id == Restaurant.delivery_location_id,
+            )
+            .group_by(RestaurantReview.restaurant_id)
+            .all()
+        )
+
+        restaurant_ratings = {
+            restaurant_id: {
+                "rating": round(float(avg_rating), 1),
+                "review_count": int(review_count),
+            }
+            for restaurant_id, avg_rating, review_count in rating_rows
+            if avg_rating is not None and review_count > 0
+        }
+
+    print("[HOME RATINGS DEBUG]", restaurant_ratings)
+    checkpoint("RESTAURANT_RATINGS")
+
+    # ========================================================
     # AJAX RESTAURANT REFRESH
     # ========================================================
 
@@ -4350,6 +4407,7 @@ def home():
         response = render_template(
             "_restaurants.html",
             restaurants=restaurants,
+            restaurant_ratings=restaurant_ratings,
             trending_items=trending_items,
             now=now
         )
@@ -4368,6 +4426,7 @@ def home():
         "index.html",
 
         restaurants=restaurants,
+        restaurant_ratings=restaurant_ratings,
         grocery_shops=grocery_shops,
         limited_restaurants=limited_restaurants,
 
@@ -4525,7 +4584,143 @@ def get_active_home_announcements(
 #   is_new_restaurant()
 #   haversine()
 #   reconcile_razorpay_payment()
-#
+def load_home_offer_badges(restaurant_ids):
+    from sqlalchemy.orm import selectinload
+
+    restaurant_ids = set(restaurant_ids)
+    if not restaurant_ids:
+        return {}, {}
+
+    today = datetime.now(pytz.timezone("Asia/Kolkata")).date().isoformat()
+
+    offers = (
+        RestaurantOffer.query
+        .options(selectinload(RestaurantOffer.selected_items))
+        .filter(
+            RestaurantOffer.restaurant_id.in_(restaurant_ids),
+            RestaurantOffer.is_active.is_(True),
+        )
+        .order_by(RestaurantOffer.id.desc())
+        .all()
+    )
+
+    restaurant_offers = {}
+    selected_item_offers = {}
+    restaurant_discounts = {}
+
+    def discounted_items(offer, items):
+        value = float(offer.offer_value or 0)
+        if offer.offer_type not in {"percent", "flat"} or value <= 0:
+            return []
+
+        result = []
+        for item in items:
+            name = (item.name or "").strip()
+            availability = (item.availability or "").strip().lower()
+            is_addon = str(
+                (item.extra_data or {}).get("is_addon", "")
+            ).strip().lower() == "yes"
+            original_price = float(item.price or 0)
+
+            if (
+                item.restaurant_id != offer.restaurant_id
+                or not name
+                or availability != "yes"
+                or is_addon
+                or original_price <= 0
+            ):
+                continue
+
+            savings = (
+                original_price * value / 100
+                if offer.offer_type == "percent"
+                else value
+            )
+            price = round(max(0, original_price - savings), 2)
+            if price >= original_price:
+                continue
+
+            result.append({
+                "id": item.id,
+                "item_name": name,
+                "image_url": item.image_url,
+                "price": price,
+                "original_price": original_price,
+            })
+
+        result.sort(key=lambda item: (
+            -round(item["original_price"] - item["price"], 2),
+            item["item_name"].casefold(),
+            item["id"],
+        ))
+        return result
+
+    for offer in offers:
+        if offer.start_date and offer.start_date.strftime("%Y-%m-%d") > today:
+            continue
+        if offer.end_date and offer.end_date.strftime("%Y-%m-%d") < today:
+            continue
+
+        restaurant_id = offer.restaurant_id
+        value = float(offer.offer_value or 0)
+        badge = {
+            "title": offer.title,
+            "description": offer.description,
+            "offer_type": offer.offer_type,
+            "offer_value": value,
+            "offer_scope": offer.offer_scope,
+            "min_order_amount": float(offer.min_order_amount or 0),
+        }
+
+        if offer.offer_scope != "selected_items":
+            if restaurant_id in restaurant_offers:
+                continue
+            restaurant_offers[restaurant_id] = badge
+            if (
+                offer.offer_scope == "all_items"
+                and offer.offer_type in {"percent", "flat"}
+                and value > 0
+            ):
+                restaurant_discounts[restaurant_id] = offer
+            continue
+
+        items = discounted_items(offer, offer.selected_items)
+        if not items:
+            continue
+
+        names = list(dict.fromkeys(item["item_name"] for item in items))
+        discount = (
+            f"{value:g}% OFF"
+            if offer.offer_type == "percent"
+            else f"₹{value:g} OFF"
+        )
+        label = f"{discount} on {names[0]}"
+        if len(names) > 1:
+            label += f" + {len(names) - 1} more"
+
+        badge.update(label=label, item_names=names, items=items)
+        selected_item_offers.setdefault(restaurant_id, []).append(badge)
+
+    if restaurant_discounts:
+        menu_by_restaurant = {}
+        menu_items = MenuItem.query.filter(
+            MenuItem.restaurant_id.in_(list(restaurant_discounts)),
+            db.func.lower(db.func.trim(MenuItem.availability)) == "yes",
+            MenuItem.price > 0,
+        ).all()
+
+        for item in menu_items:
+            menu_by_restaurant.setdefault(item.restaurant_id, []).append(item)
+
+        for restaurant_id, offer in restaurant_discounts.items():
+            items = discounted_items(
+                offer, menu_by_restaurant.get(restaurant_id, [])
+            )
+            restaurant_offers[restaurant_id]["items"] = items[:4]
+
+    return restaurant_offers, selected_item_offers
+
+
 # It also uses your existing models:
 #   Restaurant, Category, MenuItem, Order, OrderItem,
 #   RewardBadge, FoodItem
@@ -5081,10 +5276,16 @@ def api_app_home():
             return value.strftime("%H:%M:%S")
 
         return str(value).strip() or None
+    restaurant_offers, item_offers = load_home_offer_badges(
+        r.id for r in restaurants
+    )
+
     def restaurant_json(r):
 
         return {
             "id": r.id,
+            "active_offer": restaurant_offers.get(r.id),
+            "selected_item_offers": item_offers.get(r.id, []),
 
             "name":
                 r.name or "",
@@ -8463,6 +8664,7 @@ def generate_map_link(lat, lng, house_no=None, landmark=None, city=None, state=N
 
 
 
+
 @app.route("/place_order", methods=["POST"])
 
 def place_order():
@@ -8620,6 +8822,67 @@ def place_order():
             or url_for("home")
 
         )
+
+    # ========================================================
+    # VALIDATE MENU REFERENCES BEFORE SAVING ANY ORDER
+    # ========================================================
+    from models import MenuItem
+
+    submitted_menu_ids = request.form.getlist("food_item_id[]")
+
+    def invalid_cart(message):
+        flash(message, "danger")
+        return redirect(request.referrer or url_for("home"))
+
+    if len(quantities) != len(item_names) or len(prices) != len(item_names):
+        return invalid_cart("Invalid cart. Please refresh and try again.")
+
+    if submitted_menu_ids and len(submitted_menu_ids) != len(item_names):
+        return invalid_cart("Invalid item references. Please refresh your cart.")
+
+    verified_menu_items = {}
+
+    for i, item_name in enumerate(item_names):
+        try:
+            qty = int(quantities[i])
+        except (TypeError, ValueError):
+            return invalid_cart("Invalid item quantity. Please refresh your cart.")
+
+        if qty <= 0:
+            continue
+
+        if submitted_menu_ids:
+            # Preferred: original database ID from the checkout form.
+            try:
+                menu_id = int(submitted_menu_ids[i])
+            except (TypeError, ValueError):
+                return invalid_cart("Invalid menu item. Please refresh your cart.")
+
+            menu_item = MenuItem.query.filter_by(
+                id=menu_id,
+                restaurant_id=restaurant_id,
+            ).one_or_none()
+
+            if menu_item is None or menu_item.name != item_name:
+                return invalid_cart("A cart item has changed. Please refresh your cart.")
+        else:
+            # Compatibility for older forms that do not submit IDs.
+            # Never silently pick a duplicate or save an unlinked item.
+            candidates = MenuItem.query.filter_by(
+                restaurant_id=restaurant_id,
+                name=item_name,
+            ).limit(2).all()
+
+            if len(candidates) != 1:
+                return invalid_cart(
+                    f"Cannot uniquely identify {item_name}. Please refresh your cart."
+                )
+            menu_item = candidates[0]
+
+        verified_menu_items[i] = menu_item
+
+    if not verified_menu_items:
+        return invalid_cart("Cart is empty.")
 
     # ========================================================
 
@@ -9416,33 +9679,22 @@ def place_order():
 
         item_price = round(float(prices[i]), 2)
 
-        # Resolve the menu item for this restaurant.
-        menu_item = MenuItem.query.filter_by(
-            restaurant_id=restaurant_id,
-            name=item_names[i],
-        ).first()
+        # Use the menu item resolved before any order was saved.
+        menu_item = verified_menu_items[i]
+        extra = menu_item.extra_data or {}
 
-        if menu_item:
-            extra = menu_item.extra_data or {}
-
-            # Use the restaurant's menu price as the original price.
-            # MRP is a display/reference price and must not be assumed
-            # to be the restaurant's settlement price.
-            original_unit_price = float(
-                extra.get("original_price")
-                or menu_item.price
-                or item_price
-            )
-            saved_mrp = float(
-                menu_item.mrp
-                or extra.get("mrp")
-                or original_unit_price
-            )
-            food_item_id = menu_item.id
-        else:
-            original_unit_price = item_price
-            saved_mrp = item_price
-            food_item_id = None
+        # Preserve existing settlement price calculations.
+        original_unit_price = float(
+            extra.get("original_price")
+            or menu_item.price
+            or item_price
+        )
+        saved_mrp = float(
+            menu_item.mrp
+            or extra.get("mrp")
+            or original_unit_price
+        )
+        food_item_id = menu_item.id
 
         discount = (
             round(
@@ -9456,7 +9708,7 @@ def place_order():
 
         order_item = OrderItem(
             order_id=new_order.id,
-            item_name=item_names[i],
+            item_name=menu_item.name,
             quantity=qty,
             price=item_price,
             food_item_id=food_item_id,
@@ -12506,7 +12758,6 @@ def normalize_name(name):
 # ============================================================
 # MENU ROUTE
 # ============================================================
-
 @app.route("/menu/<int:restaurant_id>")
 def menu(restaurant_id):
 
@@ -12612,26 +12863,14 @@ def menu(restaurant_id):
     # LOAD MENU FROM POSTGRES
     # ========================================================
 
-    menu_items = (
-
-        MenuItem.query
-
-        .filter(
-            MenuItem.restaurant_id
-            == restaurant.id,
-
-            MenuItem.availability
-            == "yes"
-        )
-
-        .order_by(
-            MenuItem.category,
-            MenuItem.name
-        )
-
-        .all()
-
+    menu_query = MenuItem.query.filter(
+        MenuItem.restaurant_id == restaurant.id
     )
+
+    if restaurant.category_type == "bakery":
+        menu_query = menu_query.filter(MenuItem.availability == "yes")
+
+    menu_items = menu_query.order_by(MenuItem.category, MenuItem.name).all()
 
 
     # ========================================================
@@ -13077,7 +13316,7 @@ def menu(restaurant_id):
 
         )
 
-
+    
     # ========================================================
     # NORMAL RESTAURANT MENU
     # ========================================================
@@ -17936,13 +18175,17 @@ def api_restaurant_menu(restaurant_id):
     # ============================================================
 
     return jsonify({
-        "restaurant": {
-            "id": restaurant.id,
-            "name": restaurant.name,
-            "location": restaurant.location,
-            "delivery_charge": restaurant.delivery_charge,
-            "free_delivery_limit": restaurant.free_delivery_limit,
-        },
+    "restaurant": {
+        "id": restaurant.id,
+        "name": restaurant.name,
+        "location": restaurant.location,
+
+        # Required for food item ratings and reviews
+        "delivery_location_id": restaurant.delivery_location_id,
+
+        "delivery_charge": restaurant.delivery_charge,
+        "free_delivery_limit": restaurant.free_delivery_limit,
+    },
 
         "items": menu_items,
 
@@ -27929,6 +28172,9 @@ def api_place_order():
                 order_id=
 
                     new_order.id,
+
+                # Preserve the original menu ID for every item and weight variant.
+                food_item_id=menu_item.id,
 
                 item_name=
 
@@ -39380,10 +39626,7 @@ def save_restaurant_menu_alert(restaurant_id):
         restaurant_id
     )
 
-    enabled = (
-        request.form.get("enabled")
-        == "on"
-    )
+    enabled = request.form.get("enabled") in {"on", "1", "true", "yes"}
 
     scope = (
         request.form.get("scope")
@@ -39598,33 +39841,109 @@ def disable_restaurant_menu_alert(alert_id):
             restaurant_id=alert.restaurant_id
         )
     )
+
+@app.route(
+    "/restaurant/menu-alerts/<int:alert_id>/edit",
+    methods=["GET", "POST"]
+)
+def edit_restaurant_menu_alert(alert_id):
+    alert = RestaurantMenuAlert.query.get_or_404(alert_id)
+    restaurant = Restaurant.query.get_or_404(alert.restaurant_id)
+
+    categories = [
+        row[0].strip()
+        for row in db.session.query(MenuItem.category)
+        .filter(
+            MenuItem.restaurant_id == restaurant.id,
+            MenuItem.category.isnot(None),
+            MenuItem.category != ""
+        )
+        .distinct()
+        .order_by(MenuItem.category.asc())
+        .all()
+        if row[0] and row[0].strip()
+    ]
+
+    if request.method == "POST":
+        scope = (request.form.get("scope") or "restaurant").strip()
+        category = (request.form.get("category") or "").strip()
+        title = (request.form.get("title") or "Important Notice").strip()
+        message = (request.form.get("message") or "").strip()
+        severity = (request.form.get("severity") or "warning").strip()
+        expires_raw = (request.form.get("expires_at") or "").strip()
+        is_enabled = request.form.get("enabled") in {"on", "1", "true", "yes"}
+
+        if scope not in {"restaurant", "category"}:
+            flash("Invalid alert scope.", "error")
+            return redirect(url_for("edit_restaurant_menu_alert", alert_id=alert.id))
+
+        if severity not in {"info", "warning", "emergency"}:
+            flash("Invalid alert severity.", "error")
+            return redirect(url_for("edit_restaurant_menu_alert", alert_id=alert.id))
+
+        if not message:
+            flash("Alert message is required.", "error")
+            return redirect(url_for("edit_restaurant_menu_alert", alert_id=alert.id))
+
+        if scope == "category" and not category:
+            flash("Please select a category.", "error")
+            return redirect(url_for("edit_restaurant_menu_alert", alert_id=alert.id))
+
+        expires_at = None
+        if expires_raw:
+            try:
+                expires_at = datetime.strptime(expires_raw, "%Y-%m-%dT%H:%M")
+            except ValueError:
+                flash("Invalid expiry date.", "error")
+                return redirect(url_for("edit_restaurant_menu_alert", alert_id=alert.id))
+
+        alert.enabled = is_enabled
+        alert.scope = scope
+        alert.category = category if scope == "category" else None
+        alert.title = title
+        alert.message = message
+        alert.severity = severity
+        alert.expires_at = expires_at
+
+        db.session.commit()
+        flash("Menu alert updated.", "success")
+        return redirect(url_for("restaurant_menu_alerts", restaurant_id=restaurant.id))
+
+    return render_template(
+        "restaurant_menu_alert_edit.html",
+        restaurant=restaurant,
+        alert=alert,
+        categories=categories
+    )
+
+@app.route(
+    "/restaurant/menu-alerts/<int:alert_id>/enable",
+    methods=["POST"],
+)
+def enable_restaurant_menu_alert(alert_id):
+    alert = RestaurantMenuAlert.query.get_or_404(alert_id)
+
+    alert.enabled = True
+    db.session.commit()
+
+    flash("Menu alert enabled.", "success")
+    return redirect(
+        url_for("restaurant_menu_alerts", restaurant_id=alert.restaurant_id)
+    )
 @app.route(
     "/restaurant/menu-alerts/<int:alert_id>/delete",
     methods=["POST"]
 )
 def delete_restaurant_menu_alert(alert_id):
-
-    alert = RestaurantMenuAlert.query.get_or_404(
-        alert_id
-    )
-
+    alert = RestaurantMenuAlert.query.get_or_404(alert_id)
     restaurant_id = alert.restaurant_id
 
     db.session.delete(alert)
-
     db.session.commit()
 
-    flash(
-        "Menu alert deleted.",
-        "success"
-    )
+    flash("Menu alert deleted.", "success")
+    return redirect(url_for("restaurant_menu_alerts", restaurant_id=restaurant_id))
 
-    return redirect(
-        url_for(
-            "restaurant_menu_alerts",
-            restaurant_id=restaurant_id
-        )
-    )
 
 @app.route(
     "/admin/menu-alerts",

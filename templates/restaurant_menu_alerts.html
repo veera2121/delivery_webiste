@@ -75,6 +75,9 @@ body{
 button{
     border:0;border-radius:9px;padding:10px 15px;cursor:pointer;font-weight:700;
 }
+.actions form{margin:0}
+.actions a{padding:10px 15px;border-radius:9px;background:#dbeafe;color:#1e40af;text-decoration:none;font-weight:700}
+.delete-btn{background:#fee2e2;color:#991b1b}
 .disable-btn{background:#fef3c7;color:#92400e}
 
 .empty{
@@ -244,14 +247,16 @@ input:focus,select:focus,textarea:focus{
                 </div>
 
                 <div class="alert-message">{{ alert.message }}</div>
-
                 <div class="actions">
-                    <form method="POST"
-                          action="{{ url_for('disable_restaurant_menu_alert', alert_id=alert.id) }}">
-                        <button class="disable-btn" type="submit"
-                                onclick="return confirm('Disable this alert? Customers will no longer see it.')">
-                            ⏸ Disable Alert
+                    <form method="POST" action="{{ url_for('disable_restaurant_menu_alert' if alert.enabled else 'enable_restaurant_menu_alert', alert_id=alert.id) }}">
+                        <button type="submit" class="{{ 'disable-btn' if alert.enabled else 'save' }}">
+                            {{ 'Disable Alert' if alert.enabled else 'Enable Alert' }}
                         </button>
+                    </form>
+                    <a href="{{ url_for('edit_restaurant_menu_alert', alert_id=alert.id) }}">Edit</a>
+                    <form method="POST" action="{{ url_for('delete_restaurant_menu_alert', alert_id=alert.id) }}"
+                          onsubmit="return confirm('Delete this alert permanently?')">
+                        <button type="submit" class="delete-btn">Delete</button>
                     </form>
                 </div>
             </div>
@@ -314,6 +319,18 @@ input:focus,select:focus,textarea:focus{
                 </div>
 
                 <div class="alert-message">{{ alert.message }}</div>
+                <div class="actions">
+                    <form method="POST" action="{{ url_for('disable_restaurant_menu_alert' if alert.enabled else 'enable_restaurant_menu_alert', alert_id=alert.id) }}">
+                        <button type="submit" class="{{ 'disable-btn' if alert.enabled else 'save' }}">
+                            {{ 'Disable Alert' if alert.enabled else 'Enable Alert' }}
+                        </button>
+                    </form>
+                    <a href="{{ url_for('edit_restaurant_menu_alert', alert_id=alert.id) }}">Edit</a>
+                    <form method="POST" action="{{ url_for('delete_restaurant_menu_alert', alert_id=alert.id) }}"
+                          onsubmit="return confirm('Delete this alert permanently?')">
+                        <button type="submit" class="delete-btn">Delete</button>
+                    </form>
+                </div>
             </div>
             {% endif %}
         {% endfor %}
@@ -342,7 +359,7 @@ input:focus,select:focus,textarea:focus{
                 <label>Alert Status</label>
 
                 <div class="status-box">
-                    <input type="checkbox" name="enabled" id="enabled" value="1" checked>
+                    <input type="checkbox" name="enabled" id="enabled" value="on" checked>
                     <label for="enabled">
                         <strong>Enable immediately</strong>
                         <div class="help">If enabled, the alert can appear to customers immediately.</div>

@@ -3144,36 +3144,118 @@ class RestaurantReview(db.Model):
     __tablename__ = "restaurant_reviews"
 
     id = db.Column(db.Integer, primary_key=True)
+
     restaurant_id = db.Column(
-        db.Integer, db.ForeignKey("restaurant.id"), nullable=False, index=True
+        db.Integer,
+        db.ForeignKey("restaurant.id"),
+        nullable=False,
+        index=True
     )
-    # Keep location_id nullable only for legacy data if needed. New reviews
-    # are rejected by the route if the order has no location.
+
     location_id = db.Column(
-        db.Integer, db.ForeignKey("delivery_location_settings.id"),
-        nullable=False, index=True
+        db.Integer,
+        db.ForeignKey("delivery_location_settings.id"),
+        nullable=False,
+        index=True
     )
+
     order_id = db.Column(
-        db.Integer, db.ForeignKey("order.id"), nullable=False, index=True
+        db.Integer,
+        db.ForeignKey("order.id"),
+        nullable=False,
+        index=True
     )
+
     customer_id = db.Column(
-        db.Integer, db.ForeignKey("customer.id"), nullable=True, index=True
+        db.Integer,
+        db.ForeignKey("customer.id"),
+        nullable=True,
+        index=True
     )
-    customer_name = db.Column(db.String(120), nullable=False, default="Customer")
-    phone = db.Column(db.String(20), nullable=False, index=True)
+
+    customer_name = db.Column(
+        db.String(120),
+        nullable=False,
+        default="Customer"
+    )
+
+    phone = db.Column(
+        db.String(20),
+        nullable=False,
+        index=True
+    )
+
+    # ============================================================
+    # CUSTOMER RATING AND REVIEW
+    # ============================================================
+
     rating = db.Column(db.Integer, nullable=False)
     comment = db.Column(db.Text, nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
-    updated_at = db.Column(
-        db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
+
+    # ============================================================
+    # ADMIN REVIEW MODERATION
+    # ============================================================
+
+    # visible = displayed to customers
+    # hidden  = temporarily paused by admin
+    # deleted = soft-deleted by admin
+
+    moderation_status = db.Column(
+        db.String(16),
+        nullable=False,
+        default="visible",
+        server_default="visible",
+        index=True
     )
+
+    moderation_reason = db.Column(
+        db.String(500),
+        nullable=True
+    )
+
+    moderated_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    # ============================================================
+    # TIMESTAMPS
+    # ============================================================
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
+    # ============================================================
+    # DATABASE CONSTRAINTS AND INDEXES
+    # ============================================================
 
     __table_args__ = (
-        CheckConstraint("rating >= 1 AND rating <= 5", name="ck_restaurant_review_rating"),
-        UniqueConstraint("order_id", name="uq_restaurant_review_order"),
-        Index("ix_restaurant_review_restaurant_location", "restaurant_id", "location_id"),
-    )
+        CheckConstraint(
+            "rating >= 1 AND rating <= 5",
+            name="ck_restaurant_review_rating"
+        ),
 
+        UniqueConstraint(
+            "order_id",
+            name="uq_restaurant_review_order"
+        ),
+
+        Index(
+            "ix_restaurant_review_restaurant_location",
+            "restaurant_id",
+            "location_id"
+        ),
+    )
 class SettlementAdjustment(db.Model):
     __tablename__ = 'settlement_adjustment'
     id = db.Column(db.BigInteger, primary_key=True)
@@ -3246,4 +3328,123 @@ class OrderRefund(db.Model):
             name="ck_ruchigo_refund_status_valid",
         ),
         db.Index("ix_ruchigo_refund_order", "order_pk", "created_at"),
+    )
+
+
+class MenuItemReview(db.Model):
+    __tablename__ = "menu_item_reviews"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    restaurant_id = db.Column(
+        db.Integer,
+        db.ForeignKey("restaurant.id"),
+        nullable=False
+    )
+
+    location_id = db.Column(
+        db.Integer,
+        db.ForeignKey("delivery_location_settings.id"),
+        nullable=False
+    )
+
+    order_id = db.Column(
+        db.Integer,
+        db.ForeignKey("order.id"),
+        nullable=False,
+        index=True
+    )
+
+    menu_item_id = db.Column(
+        db.Integer,
+        db.ForeignKey("menu_items.id"),
+        nullable=False,
+        index=True
+    )
+
+    customer_id = db.Column(
+        db.Integer,
+        db.ForeignKey("customer.id"),
+        nullable=False,
+        index=True
+    )
+
+    customer_name = db.Column(
+        db.String(120),
+        nullable=False,
+        default="Customer"
+    )
+
+    # ============================================================
+    # CUSTOMER RATING AND REVIEW
+    # ============================================================
+
+    rating = db.Column(db.Integer, nullable=False)
+    comment = db.Column(db.Text, nullable=True)
+
+    # ============================================================
+    # ADMIN REVIEW MODERATION
+    # ============================================================
+
+    # visible = displayed to customers
+    # hidden  = temporarily paused by admin
+    # deleted = soft-deleted by admin
+
+    moderation_status = db.Column(
+        db.String(16),
+        nullable=False,
+        default="visible",
+        server_default="visible",
+        index=True
+    )
+
+    moderation_reason = db.Column(
+        db.String(500),
+        nullable=True
+    )
+
+    moderated_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    # ============================================================
+    # TIMESTAMPS
+    # ============================================================
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
+    # ============================================================
+    # DATABASE CONSTRAINTS AND INDEXES
+    # ============================================================
+
+    __table_args__ = (
+        CheckConstraint(
+            "rating >= 1 AND rating <= 5",
+            name="ck_menu_item_review_rating"
+        ),
+
+        UniqueConstraint(
+            "order_id",
+            "menu_item_id",
+            name="uq_menu_item_review_order_item"
+        ),
+
+        Index(
+            "ix_menu_item_review_restaurant_location_item",
+            "restaurant_id",
+            "location_id",
+            "menu_item_id"
+        ),
     )
