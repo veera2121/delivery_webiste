@@ -914,7 +914,92 @@ html {
    🇮🇳 INDEPENDENCE DAY - BOTTOM NAV BUTTON TRICOLOR SHADOW
 ============================================================ */
 
+/* ==========================================
+   RUCHIGO FLOATING FAVOURITES BUTTON
+========================================== */
 
+.bottom-nav {
+    overflow: visible !important;
+}
+
+.nav-floating-favourite {
+    position: absolute;
+
+    left: 50%;
+    bottom: calc(100% + 6px);
+
+    transform: translateX(-50%);
+
+    width: 46px;
+    height: 46px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    /* White circular background only */
+    background: #ffffff;
+
+    border-radius: 50%;
+    border: none;
+
+    text-decoration: none !important;
+
+    /* Rose Pink */
+    color: #EC4899 !important;
+
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
+
+    z-index: 10;
+
+    cursor: pointer;
+
+    -webkit-tap-highlight-color: transparent;
+
+    transition: transform .22s ease,
+                box-shadow .22s ease;
+}
+
+/* HEART SYMBOL */
+
+.nav-floating-favourite i {
+    font-size: 25px;
+    line-height: 1;
+
+    color: #EC4899 !important;
+
+    transition: transform .22s ease;
+}
+
+/* HOVER EFFECT */
+
+.nav-floating-favourite:hover {
+    transform: translateX(-50%) translateY(-3px);
+
+    box-shadow: 0 5px 16px rgba(236, 72, 153, .18);
+}
+
+/* TAP ANIMATION */
+
+.nav-floating-favourite:active {
+    transform: translateX(-50%) scale(.90);
+}
+
+.nav-floating-favourite:hover i {
+    transform: scale(1.12);
+}
+
+.nav-floating-favourite:focus-visible {
+    outline: 2px solid #EC4899;
+    outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nav-floating-favourite,
+    .nav-floating-favourite i {
+        transition: none;
+    }
+}
 </style> 
 
 </head>
@@ -963,54 +1048,71 @@ html {
     </select>
 </div>
 
-
-{% endif %}   <!-- ✅ FIX #1 -->
+{% endif %}   <!-- FIX #1 -->
 
 {% block bottom_nav %}
 <nav class="bottom-nav">
+
+  <!-- FLOATING FAVOURITES BUTTON -->
+  <a href="/favourites"
+     class="nav-floating-favourite"
+     aria-label="My Favourites"
+     title="My Favourites">
+
+    <i class="fa fa-heart"></i>
+
+  </a>
+
   <div class="button-container">
 
-<a
-  href="{{ url_for(
-      'home',
-      location=session.get(
-          'selected_location',
-          ''
-      )
-  ) }}"
-  class="nav-btn {% if request.endpoint == 'home' %}active{% endif %}"
->
-  <i class="icon fa fa-home"></i>
-  <span>Home</span>
-</a>
+    <!-- HOME -->
+    <a href="{{ url_for(
+        'home',
+        location=session.get('selected_location', '')
+    ) }}"
+       class="nav-btn {% if request.endpoint == 'home' %}active{% endif %}">
 
-<a
-  href="{{ url_for(
-      'global_search_page',
-      location=session.get(
-          'selected_location',
-          ''
-      )
-  ) }}"
-  class="nav-btn {% if request.endpoint == 'global_search_page' %}active{% endif %}"
-  id="searchBtn"
->
-  <i class="icon fa fa-search"></i>
-  <span>Search</span>
-</a>
-    <a href="javascript:void(0);" class="nav-btn cart" id="cart-button">
+      <i class="icon fa fa-home"></i>
+      <span>Home</span>
+
+    </a>
+
+    <!-- SEARCH -->
+    <a href="{{ url_for(
+        'global_search_page',
+        location=session.get('selected_location', '')
+    ) }}"
+       class="nav-btn {% if request.endpoint == 'global_search_page' %}active{% endif %}"
+       id="searchBtn">
+
+      <i class="icon fa fa-search"></i>
+      <span>Search</span>
+
+    </a>
+
+    <!-- CART -->
+    <a href="javascript:void(0);"
+       class="nav-btn cart"
+       id="cart-button">
+
       <i class="icon fa fa-shopping-cart"></i>
       <span class="cart-count" id="cart-count-display">0</span>
       <span>Cart</span>
+
     </a>
 
-    <a href="{{ url_for('profile') }}" class="nav-btn {% if request.endpoint == 'profile' %}active{% endif %}">
+    <!-- PROFILE -->
+    <a href="{{ url_for('profile') }}"
+       class="nav-btn {% if request.endpoint == 'profile' %}active{% endif %}">
+
       <i class="icon fa fa-user"></i>
       <span>Profile</span>
+
     </a>
 
   </div>
 </nav>
+
 {% endblock %}
 
 {% if restaurant %}

@@ -2426,6 +2426,18 @@ body{
 
 </section>
 
+<!-- RucHiGo: save this restaurant/store and open the saved collection -->
+<div class="rg-fav-toolbar">
+    <div class="rg-fav-store-control">
+        <button type="button" class="rg-fav-heart"
+                    data-favourite-kind="restaurants" data-favourite-id="{{ restaurant.id }}"
+                    aria-pressed="false" aria-label="Save store" title="Save store">♡</button>
+        <span>Save this place</span>
+    </div>
+    <a class="rg-fav-link" href="/favourites"><span aria-hidden="true">♥</span> My Favourites</a>
+</div>
+<span hidden data-favourite-csrf="{{ csrf_token() if csrf_token is defined else '' }}"></span>
+
 <!-- RucHiGo: real restaurant ratings (hidden until verified API data arrives) -->
 <div id="rg-review-summary" class="rg-review-summary" hidden
      data-restaurant-id="{{ restaurant.id }}"
@@ -2537,6 +2549,12 @@ body{
 
         <h3>{{ item.name }}</h3>
 
+            <div class="rg-fav-menu-actions">
+                {% if item.id|default(0, true)|int > 0 %}
+                <button type="button" class="rg-fav-heart"
+                    data-favourite-kind="items" data-favourite-id="{{ item.id }}"
+                    aria-pressed="false" aria-label="Save item" title="Save item">♡</button>
+                {% endif %}
             <button type="button" class="rg-review-item" hidden
                     data-review-menu-id="{{ item.id }}"
                     data-review-menu-name="{{ item.name|e }}"
@@ -2545,6 +2563,7 @@ body{
                 <span class="rg-review-count"></span>
                 <span class="rg-review-link">Reviews ›</span>
             </button>
+            </div>
 
         <p>{{ item.description }}</p>
 
@@ -3453,4 +3472,75 @@ document.addEventListener("DOMContentLoaded", function () {
 })();
 </script>
 
+
+<!-- RucHiGo: self-contained favourites CSS and JavaScript -->
+<style>
+/* RucHiGo favourites: local menu styles */
+.rg-fav-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:920px;margin:12px auto;padding:0 14px;box-sizing:border-box}
+.rg-fav-store-control{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#475569}
+.rg-fav-menu-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:100%;min-width:0;margin:3px 0}
+button.rg-fav-heart{box-sizing:border-box;width:38px;height:38px;min-width:38px;min-height:38px;border:1px solid #e5e7eb;border-radius:50%;display:inline-grid;place-items:center;background:#fff;color:#64748b;font-family:Arial,sans-serif;font-size:25px;line-height:1;font-weight:400;cursor:pointer;box-shadow:0 2px 8px #17223813;flex-shrink:0;padding:0;vertical-align:middle;position:relative;overflow:visible;isolation:isolate;transition:color .12s ease,border-color .12s ease;-webkit-tap-highlight-color:transparent}
+button.rg-fav-heart[aria-pressed="true"]{color:#ec4899;background:#fff;border-color:#fbcfe8}
+button.rg-fav-heart[aria-busy="true"]{cursor:default;opacity:1}
+button.rg-fav-heart:focus-visible,.rg-fav-link:focus-visible{outline:2px solid #ec4899;outline-offset:3px}
+a.rg-fav-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#be185d;background:#fdf2f8;border:1px solid #fbcfe8;padding:8px 12px;border-radius:12px;font-size:12px;font-weight:750}
+.rg-fav-toast{position:fixed;bottom:85px;left:50%;transform:translateX(-50%);z-index:2147483000;max-width:calc(100vw - 32px);padding:12px 18px;color:white;background:#172238;border-radius:12px;box-shadow:0 5px 18px #0002;font-size:14px;text-align:center;pointer-events:none}
+.rg-fav-toast[hidden]{display:none!important}
+.rg-fav-pop{animation:rg-fav-pop .42s ease both}.rg-fav-shrink{animation:rg-fav-shrink .22s ease both}.rg-fav-pop::after{content:'';position:absolute;inset:-2px;border:2px solid #ec4899;border-radius:50%;pointer-events:none;animation:rg-fav-halo .42s ease-out both}.rg-fav-pop::before{content:'';position:absolute;width:4px;height:4px;border-radius:50%;top:50%;left:50%;background:#f9a8d4;box-shadow:0 -22px #ec4899,16px -16px #f9a8d4,22px 0 #fb7185,16px 16px #ec4899,0 22px #f9a8d4,-16px 16px #fb7185,-22px 0 #ec4899,-16px -16px #f9a8d4;pointer-events:none;animation:rg-fav-spark .42s ease-out both}@keyframes rg-fav-pop{0%,100%{transform:scale(1)}20%{transform:scale(.87)}53%{transform:scale(1.15)}80%{transform:scale(.98)}}@keyframes rg-fav-shrink{50%{transform:scale(.85)}}@keyframes rg-fav-halo{from{transform:scale(.8);opacity:.7}to{transform:scale(1.5);opacity:0}}@keyframes rg-fav-spark{from{transform:translate(-50%,-50%) scale(.45);opacity:.9}to{transform:translate(-50%,-50%) scale(1.4);opacity:0}}
+@media(prefers-reduced-motion:reduce){.rg-fav-pop,.rg-fav-shrink,.rg-fav-pop::before,.rg-fav-pop::after{animation:none!important}.rg-fav-pop::before,.rg-fav-pop::after{display:none}}
+</style>
+<script>
+(function(){
+  'use strict';
+  if(window.RucHiGoFavourites)return;
+  const root='/api/app/favourites';
+  let ids={restaurants:new Set(),items:new Set()},ready=false,loading=null,epoch=0,failure='';
+  const pending=new Map();let timer;
+  function notice(message){let el=document.getElementById('rg-fav-toast');if(!el){el=document.createElement('div');el.id='rg-fav-toast';el.className='rg-fav-toast';el.setAttribute('role','status');document.body.append(el);}el.textContent=message;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>{el.hidden=true;},3500);}
+  async function api(path,method='GET'){
+    const headers={Accept:'application/json'};
+    const csrf=document.querySelector('meta[name="csrf-token"]')?.content||document.querySelector('[data-favourite-csrf]')?.dataset.favouriteCsrf||document.querySelector('input[name="csrf_token"]')?.value;
+    if(csrf)headers['X-CSRFToken']=csrf;
+    if(method==='POST')headers['Content-Type']='application/json';
+    const response=await fetch(root+path,{method,headers,credentials:'same-origin',cache:'no-store',...(method==='POST'?{body:'{}'}:{})});
+    let data;try{data=await response.json();}catch(_){data=null;}
+    if(!response.ok||data?.success!==true){const e=new Error(data?.message||(response.status===401?'Please sign in to use favourites.':'Unable to update favourites. Please try again.'));e.status=response.status;throw e;}return data;
+  }
+  function key(kind,id){return `${kind}:${id}`;}
+  function saved(kind,id){return pending.get(key(kind,id))?.save??(ids[kind]?.has(id)||false);}
+  function sync(){document.querySelectorAll('button[data-favourite-kind][data-favourite-id]').forEach(b=>{
+    const kind=b.dataset.favouriteKind,id=Number(b.dataset.favouriteId);if(!ids[kind]||!Number.isSafeInteger(id)||id<=0)return;
+    const value=ready?saved(kind,id):b.getAttribute('aria-pressed')==='true';
+    const glyph=value?'♥':'♡';if(b.textContent!==glyph)b.textContent=glyph;
+    b.setAttribute('aria-pressed',String(value));b.title=value?'Remove from favourites':'Save to favourites';b.setAttribute('aria-label',b.title);
+    b.setAttribute('aria-busy',String(pending.has(key(kind,id))));
+    // Keep the filled colour and button dimensions stable during refresh and writes.
+  });}
+  function clear(){epoch++;ready=false;ids={restaurants:new Set(),items:new Set()};pending.clear();document.querySelectorAll('button[data-favourite-kind][data-favourite-id]').forEach(b=>b.setAttribute('aria-pressed','false'));sync();}
+  async function refresh(){if(loading)return loading;const start=epoch;
+    loading=(async()=>{try{const data=await api('/ids');if(start!==epoch)return;ids={restaurants:new Set((data.restaurant_ids||[]).map(Number)),items:new Set((data.item_ids||[]).map(Number))};ready=true;failure='';}catch(e){if(start!==epoch)return;failure=e.message;if(e.status===401||e.status===403)clear();}finally{loading=null;sync();}})();return loading;
+  }
+  function animate(b,save){b.classList.remove('rg-fav-pop','rg-fav-shrink');void b.offsetWidth;b.classList.add(save?'rg-fav-pop':'rg-fav-shrink');}
+  document.addEventListener('click',async e=>{
+    const b=e.target.closest?.('button[data-favourite-kind][data-favourite-id]');if(!b)return;
+    e.preventDefault();e.stopPropagation();const kind=b.dataset.favouriteKind,id=Number(b.dataset.favouriteId),k=key(kind,id);
+    if(!ids[kind]||!Number.isSafeInteger(id)||id<=0||pending.has(k))return;
+    if(!ready){await refresh();if(!ready){notice(failure||'Please sign in to use favourites.');return;}}
+    if(pending.has(k))return;
+    const op={save:!saved(kind,id)};pending.set(k,op);sync();animate(b,op.save);
+    try{const result=await api(`/${kind}/${id}`,op.save?'POST':'DELETE');if(pending.get(k)!==op)return;
+      if(result.saved!==op.save)throw new Error('Could not confirm the favourite update. Please try again.');
+      // Invalidate any read started before this confirmed write.
+      epoch++;if(op.save)ids[kind].add(id);else ids[kind].delete(id);pending.delete(k);sync();
+      document.dispatchEvent(new CustomEvent('rg-favourites-changed',{detail:{kind,id,saved:op.save}}));
+    }catch(err){if(pending.get(k)!==op)return;pending.delete(k);if(err.status===401||err.status===403)clear();sync();notice(err.message);if(loading)await loading;await refresh();}
+  },true);
+  const observer=new MutationObserver(records=>{if(records.some(r=>Array.from(r.addedNodes).some(n=>n.nodeType===1&&(n.matches?.('[data-favourite-kind]')||n.querySelector?.('[data-favourite-kind]')))))sync();});
+  function start(){observer.observe(document.body,{childList:true,subtree:true});refresh();}
+  window.RucHiGoFavourites={api,refresh,sync,notice};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  window.addEventListener('pageshow',()=>refresh());document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+})();
+
+</script>
 {% endblock %}

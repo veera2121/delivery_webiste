@@ -248,6 +248,11 @@ app.register_blueprint(menu_item_reviews_bp)
 from admin_reviews_routes import admin_reviews_bp
 
 app.register_blueprint(admin_reviews_bp)
+
+
+from favourites_routes import favourites_bp
+
+app.register_blueprint(favourites_bp)
 # ================= RESTAURANT PARTNERS FLUTTER API =================
 
 from restaurant_partner_api import register_restaurant_partner_api
@@ -26437,6 +26442,7 @@ def _parse_grocery_weight_options(menu_item):
         parse(getattr(menu_item, "weight_prices", None))
 
     return options
+
 def _server_cart_variant(menu_item, requested_weight=None):
     item_type = str(
         getattr(menu_item, "item_type", "") or ""
@@ -26559,6 +26565,134 @@ def calculate_item_offer_price(original_price, offer):
     return round(original_price - discount, 2)
 
 
+# Paste into app.py after the existing models and pricing helpers,
+# before app.run(). Do not import this file as a separate Flask app.
+from math import isfinite
+from flask import request, jsonify
+from flask_login import current_user
+
+
+@app.route('/api/app/orders/<int:order_id>/reorder', methods=['POST'])
+def api_app_order_reorder(order_id):
+    """Prepare a fresh cart only. Never creates an order or charges money."""
+    def error(message, status, **extra):
+        return jsonify(success=False, message=message, **extra), status
+
+    if not current_user.is_authenticated or not isinstance(current_user._get_current_object(), Customer):
+        return error('Please log in as a customer.', 401)
+
+    order = Order.query.filter_by(id=order_id, customer_id=current_user.id).first()
+    if order is None:
+        return error('Order not found or not linked to your account.', 404)
+    if str(order.status or '').strip().lower() not in ('delivered', 'completed'):
+        return error('Only delivered or completed orders can be reordered.', 400)
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return error('Invalid request.', 400)
+    area = str(payload.get('location') or '').strip()
+    if not area:
+        return error('Select your delivery area on Home first.', 400)
+
+    restaurant = db.session.get(Restaurant, order.restaurant_id) if order.restaurant_id else None
+    if restaurant is None:
+        return error('This restaurant or store is no longer available.', 409)
+    location = (db.session.get(DeliveryLocationSettings, restaurant.delivery_location_id)
+                if restaurant.delivery_location_id else None)
+    if location is None or not location.is_active or str(location.location or '').strip().casefold() != area.casefold():
+        return error('This store is not available in your selected delivery area.', 409)
+    if not location.restaurant_ordering_enabled:
+        return error(location.ordering_disabled_message or 'Ordering is paused in this area.', 409)
+    if not location.delivery_enabled:
+        return error(location.delivery_disabled_message or 'Delivery is paused in this area.', 409)
+    if str(restaurant.status or '').strip().lower() != 'active' or not restaurant.can_accept_orders:
+        return error('This restaurant or store is currently not accepting orders.', 409)
+    # Limited drops need their own stock reservation logic, not ordinary reorder.
+    if getattr(restaurant, 'is_limited_drop', False):
+        return error('Please order limited-drop items directly from the current menu.', 409)
+
+    old_items = [row for row in order.items if not row.is_removed]
+    menu_ids = {row.food_item_id for row in old_items if row.food_item_id and row.food_item_id > 0}
+    menu = {row.id: row for row in MenuItem.query.filter(
+        MenuItem.restaurant_id == restaurant.id, MenuItem.id.in_(menu_ids)
+    ).all()} if menu_ids else {}
+    skipped = []
+    candidates = {}
+
+    def skip(row, reason):
+        skipped.append({'name': row.item_name or 'Item', 'weight': row.weight, 'reason': reason})
+
+    for row in old_items:
+        item = menu.get(row.food_item_id)
+        if item is None:
+            skip(row, 'Original menu item is missing or cannot be identified safely.')
+            continue
+        if str(item.availability or '').strip().lower() not in ('yes', 'true', '1'):
+            skip(row, 'Currently unavailable.')
+            continue
+        quantity = int(row.quantity or 0)
+        if quantity <= 0:
+            skip(row, 'Invalid previous quantity.')
+            continue
+        weight = str(row.weight or '').strip()
+        # Never silently substitute a different grocery pack.
+        if str(row.unit or '').strip() and str(row.unit).strip() != str(item.unit or '').strip():
+            skip(row, 'Pack or unit has changed. Select the item again from the menu.')
+            continue
+        try:
+            variant = _server_cart_variant(item, weight)
+            if variant is None:
+                skip(row, 'Previous weight or variant is no longer available.')
+                continue
+            price = float(variant['price'])
+            mrp = float(variant['mrp'])
+            if not isfinite(price) or price <= 0 or not isfinite(mrp) or mrp <= 0:
+                skip(row, 'Current price is invalid.')
+                continue
+        except (KeyError, ValueError, TypeError, OverflowError):
+            skip(row, 'Current variant pricing is unavailable.')
+            continue
+        # Same ID and weight must be a single cart row; match validator's 99 cap.
+        key = (item.id, str(variant.get('weight') or '').strip())
+        previous = candidates.get(key)
+        combined = quantity + (previous['quantity'] if previous else 0)
+        if combined > 99:
+            skip(row, 'Quantity exceeds the 99-unit cart limit.')
+            continue
+        if previous:
+            previous['quantity'] = combined
+        else:
+            candidates[key] = {'item': item, 'variant': variant, 'quantity': quantity,
+                               'original_price': round(price, 2), 'mrp': mrp}
+
+    if not candidates:
+        return error('No items from this order can be reordered. Please visit the current menu.', 409, skipped=skipped)
+
+    original_subtotal = round(sum(c['original_price'] * c['quantity'] for c in candidates.values()), 2)
+    offers = get_active_item_offers(restaurant.id)
+    items = []
+    for c in candidates.values():
+        item = c['item']
+        offer = get_applicable_item_offer(item, offers, cart_subtotal=original_subtotal)
+        price = calculate_item_offer_price(c['original_price'], offer)
+        if not isfinite(price) or price < 0:
+            return error('Current offer pricing is unavailable. Please open the menu.', 409)
+        items.append({'id': item.id, 'name': item.name, 'price': price,
+                      'quantity': c['quantity'], 'mrp': c['mrp'],
+                      'weight': c['variant'].get('weight'), 'unit': item.unit,
+                      'category': item.category or 'Others',
+                      'item_type': str(item.item_type or 'restaurant').strip().lower()})
+
+    # This is the restaurant's current base charge, NOT a delivery quotation.
+    # Normal checkout must still calculate distance, discounts and actual charges.
+    base_charge = float(restaurant.delivery_charge or 0)
+    if not isfinite(base_charge) or base_charge < 0:
+        return error('Delivery pricing is unavailable.', 409)
+    return jsonify(success=True, restaurant_id=restaurant.id,
+                   restaurant_name=restaurant.name, location=location.location,
+                   delivery_charge=base_charge,
+                   items=items, skipped=skipped,
+                   items_total=round(sum(x['price'] * x['quantity'] for x in items), 2)), 200
 
 
 @app.route(

@@ -1,0 +1,127 @@
+{% extends 'base.html' %}
+{% block title %}My Favourites | RucHiGo{% endblock %}
+{% block content %}
+<!-- All favourites-specific CSS is embedded in this template. -->
+<style>
+.rg-fav-heart{width:36px;height:36px;border:1px solid #e5e7eb;border-radius:50%;display:inline-grid;place-items:center;background:white;color:#64748b;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 2px 8px #17223813;flex-shrink:0;padding:0;vertical-align:middle}
+.rg-fav-heart[aria-pressed=true]{color:#e11d48;border-color:#fecdd3;background:#fff1f2}.rg-fav-heart:disabled{opacity:.55;cursor:wait}.rg-fav-heart:focus-visible,.rg-fav-link:focus-visible{outline:2px solid #e11d48;outline-offset:2px}
+.rg-fav-link{display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:#be123c;background:#fff1f2;border:1px solid #fecdd3;padding:10px 16px;border-radius:12px;font-weight:700}.rg-fav-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px auto;max-width:1100px;padding:0 12px}.rg-fav-toolbar .rg-fav-link{margin-right:4px}
+.rg-fav-toast{position:fixed;bottom:85px;left:50%;transform:translateX(-50%);z-index:2147483000;max-width:calc(100vw - 32px);padding:12px 18px;color:white;background:#172238;border-radius:12px;box-shadow:0 5px 18px #0002;font-size:14px;text-align:center}.rg-fav-toast[hidden]{display:none}
+.rg-fav-page{max-width:900px;margin:22px auto;padding:16px;color:#172238}.rg-fav-page h1{font-size:26px;line-height:1.2;margin:12px 0 5px}.rg-fav-page .rg-fav-muted{color:#64748b;font-size:13px}.rg-fav-tabs{display:flex;gap:8px;margin:20px 0 14px}.rg-fav-tabs button{flex:1;border:1px solid #e5e7eb;background:white;border-radius:12px;padding:12px;font-weight:700;color:#475569;cursor:pointer}.rg-fav-tabs button[aria-selected=true]{color:#be123c;background:#fff1f2;border-color:#fecdd3}.rg-fav-list{display:grid;gap:12px}.rg-fav-card{display:flex;align-items:flex-start;gap:12px;padding:14px;border:1px solid #e5e7eb;background:white;border-radius:18px;box-shadow:0 4px 12px #17223807}.rg-fav-card img{width:84px;height:84px;object-fit:cover;border-radius:12px;background:#f1f5f9}.rg-fav-card-info{min-width:0;flex:1;display:grid;gap:5px}.rg-fav-card-info strong{font-size:16px;overflow-wrap:anywhere}.rg-fav-rating{color:#15803d;font-weight:800;font-size:13px}.rg-fav-menu-link{font-size:13px;font-weight:700;color:#be123c;text-decoration:none;justify-self:start;margin-top:4px}.rg-fav-notice{padding:25px;text-align:center;border:1px dashed #cbd5e1;border-radius:16px;color:#64748b;background:white}.rg-fav-filter{display:flex;gap:8px;align-items:center;font-size:13px;color:#475569}.rg-fav-page [hidden]{display:none!important}
+@media(max-width:480px){.rg-fav-page{margin:12px auto;padding:12px}.rg-fav-card img{width:65px;height:65px}.rg-fav-card{padding:10px;gap:9px}.rg-fav-heart{width:34px;height:34px}}
+.rg-fav-mini-shell{position:relative;flex:0 0 auto;min-width:0}.rg-fav-mini-shell>.mini-card-link{display:block}.rg-fav-mini-heart{position:absolute;right:8px;top:32px;z-index:4}.rg-fav-mini-shell:has(>.mini-card-link[hidden]),.rg-fav-mini-shell:has(.mini-card[hidden]),.rg-fav-mini-shell:has(>.mini-card-link[style*="display: none"]),.rg-fav-mini-shell:has(.mini-card[style*="display: none"]){display:none}
+/* Premium wishlist theme; shared hearts retain their colour during requests. */
+.rg-fav-heart{color:#64748b;background:#fff;position:relative;overflow:visible;transition:color .12s ease,border-color .12s ease;isolation:isolate;font-family:Arial,sans-serif}.rg-fav-heart[aria-pressed=true]{color:#ec4899;background:white;border-color:#fbcfe8}.rg-fav-heart[aria-busy=true]{cursor:default;opacity:1}.rg-fav-heart:focus-visible,.rg-fav-link:focus-visible,.rg-fav-profile-link:focus-visible,.rg-fav-floating-link:focus-visible{outline:2px solid #ec4899;outline-offset:3px}.rg-fav-pop{animation:rg-fav-pop .42s ease both}.rg-fav-shrink{animation:rg-fav-shrink .22s ease both}.rg-fav-pop::after{content:'';position:absolute;inset:-2px;border:2px solid #ec4899;border-radius:50%;pointer-events:none;animation:rg-fav-halo .42s ease-out both}.rg-fav-pop::before{content:'';position:absolute;width:4px;height:4px;border-radius:50%;top:50%;left:50%;background:#f9a8d4;box-shadow:0 -22px #ec4899,16px -16px #f9a8d4,22px 0 #fb7185,16px 16px #ec4899,0 22px #f9a8d4,-16px 16px #fb7185,-22px 0 #ec4899,-16px -16px #f9a8d4;pointer-events:none;animation:rg-fav-spark .42s ease-out both}@keyframes rg-fav-pop{0%,100%{transform:scale(1)}20%{transform:scale(.87)}53%{transform:scale(1.15)}80%{transform:scale(.98)}}@keyframes rg-fav-shrink{50%{transform:scale(.85)}}@keyframes rg-fav-halo{from{transform:scale(.8);opacity:.7}to{transform:scale(1.5);opacity:0}}@keyframes rg-fav-spark{from{transform:translate(-50%,-50%) scale(.45);opacity:.9}to{transform:translate(-50%,-50%) scale(1.4);opacity:0}}
+.rg-fav-page{max-width:980px;margin:20px auto;padding:20px 18px 36px;box-sizing:border-box}.rg-fav-heading{display:flex;align-items:center;gap:12px;margin-bottom:18px}.rg-fav-heading h1{flex:1;margin:0;font-size:25px}.rg-fav-back{border:1px solid #e2e8f0;background:#fff;color:#172238;width:42px;height:42px;border-radius:13px;font-size:26px;line-height:1;display:grid;place-items:center;text-decoration:none;cursor:pointer}.rg-fav-hero{position:relative;overflow:hidden;background:linear-gradient(125deg,#9d174d,#db2777);border-radius:24px;color:#fff;padding:24px;margin-bottom:16px}.rg-fav-kicker{color:#fce7f3;font-size:11px;font-weight:800;letter-spacing:1.4px}.rg-fav-hero h2{font-size:clamp(23px,4vw,34px);line-height:1.2;margin:8px 0;color:white}.rg-fav-hero p{margin:0 50px 20px 0;color:#fce7f3;font-size:14px}.rg-fav-hero-heart{position:absolute;right:24px;top:25px;font-size:56px;color:#fff3;pointer-events:none;transform:rotate(-12deg)}.rg-fav-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;position:relative}.rg-fav-counts>div{background:#ffffff20;border:1px solid #ffffff28;padding:13px 16px;border-radius:15px;display:grid;gap:3px}.rg-fav-counts strong{font-size:25px;line-height:1.2;color:white}.rg-fav-counts span{font-size:12px;color:#fce7f3}.rg-fav-area{display:flex;align-items:center;gap:12px;padding:13px 16px;background:white;border:1px solid #e2e8f0;border-radius:16px}.rg-fav-area>span:nth-child(2){flex:1;min-width:0;display:grid;gap:3px}.rg-fav-area small{font-size:12px;color:#64748b}.rg-fav-area-icon{background:#fce7f3;border-radius:12px;padding:10px}.rg-fav-area input{appearance:none;width:44px;height:26px;background:#cbd5e1;border-radius:20px;position:relative;cursor:pointer;flex-shrink:0}.rg-fav-area input::after{content:'';position:absolute;width:20px;height:20px;top:3px;left:3px;background:white;border-radius:50%;transition:transform .18s}.rg-fav-area input:checked{background:#ec4899}.rg-fav-area input:checked::after{transform:translateX(18px)}.rg-fav-area input:focus-visible{outline:2px solid #ec4899;outline-offset:3px}.rg-fav-tabs button[aria-pressed=true]{color:#be185d;background:#fdf2f8;border-color:#fbcfe8}.rg-fav-controls{display:flex;gap:10px;margin:14px 0 20px}.rg-fav-controls input,.rg-fav-controls select{min-width:0;padding:12px;border:1px solid #e2e8f0;border-radius:12px;background:white;color:#172238;font:inherit;font-size:14px}.rg-fav-controls input{flex:1}.rg-fav-list-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0 12px}.rg-fav-list-heading h2{font-size:18px;margin:0;color:#172238}.rg-fav-list-heading>span{font-size:12px;color:#64748b;white-space:nowrap}.rg-fav-list{grid-template-columns:repeat(2,minmax(0,1fr))}.rg-fav-card{padding:14px;gap:12px;align-items:flex-start;min-width:0}.rg-fav-media{position:relative;width:94px;height:104px;border-radius:13px;overflow:hidden;flex-shrink:0;display:grid;place-items:center;background:#fce7f3;font-size:26px}.rg-fav-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.rg-fav-type{font-size:10px;text-transform:uppercase;letter-spacing:.5px;font-weight:800;color:#9d174d}.rg-fav-rating-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.rg-fav-rating{background:#15803d;color:white;border-radius:6px;padding:3px 7px}.rg-fav-warning{color:#b91c1c;font-size:12px;font-weight:600}.rg-fav-menu-link{display:inline-flex;background:#fdf2f8;color:#be185d;border:1px solid #fbcfe8;border-radius:9px;padding:7px 10px}.rg-fav-notice p{margin:0 0 12px}.rg-fav-link{color:#be185d;background:#fdf2f8;border-color:#fbcfe8}.rg-fav-profile-link{display:flex;align-items:center;gap:12px;background:#f8faff;border:1px solid #dce6fa;padding:13px 15px;border-radius:18px;color:#243653;text-decoration:none;margin:10px 0}.rg-fav-profile-icon{flex-shrink:0;display:grid;place-items:center;width:44px;height:44px;background:#fce7f3;border-radius:13px;color:#ec4899;font-size:27px}.rg-fav-profile-copy{flex:1;min-width:0;display:grid;gap:4px}.rg-fav-profile-copy small{color:#64748b;font-size:12px}.rg-fav-chevron{color:#94a3b8;font-size:26px}.rg-fav-floating-link{display:none}.rg-fav-mini-heart{position:absolute;right:8px;top:32px;z-index:4}
+@media(max-width:740px){.rg-fav-list{grid-template-columns:1fr}.rg-fav-floating-link{position:fixed;bottom:var(--rg-fav-nav-offset,calc(76px + env(safe-area-inset-bottom,0px)));left:50%;transform:translateX(-50%);width:48px;height:48px;background:white;border-radius:50%;display:grid;place-items:center;color:#ec4899;font-size:30px;text-decoration:none;z-index:1000;line-height:1;box-shadow:0 2px 8px #17223816}}
+@media(max-width:480px){.rg-fav-page{padding:12px;margin:8px auto}.rg-fav-hero{padding:18px}.rg-fav-media{width:74px;height:86px}.rg-fav-card{padding:11px;gap:9px}.rg-fav-tabs button{padding:10px 7px;font-size:12px}.rg-fav-controls select{max-width:44%;font-size:12px}.rg-fav-heading h1{font-size:22px}}
+@media(prefers-reduced-motion:reduce){.rg-fav-pop,.rg-fav-shrink,.rg-fav-pop::before,.rg-fav-pop::after{animation:none!important}.rg-fav-pop::before,.rg-fav-pop::after{display:none}}
+
+</style>
+<span hidden data-favourite-csrf="{{ csrf_token() if csrf_token is defined else '' }}"></span>
+<main class="rg-fav-page" id="rg-fav-page" data-location-id="{{ favourite_location_id or '' }}" data-logged-in="{{ 'yes' if favourite_logged_in else 'no' }}">
+  <div class="rg-fav-heading"><a class="rg-fav-back" href="/" aria-label="Back to Home">‹</a><h1>My Favourites</h1><button type="button" id="rg-fav-refresh" class="rg-fav-back" aria-label="Refresh favourites">↻</button></div>
+  <section class="rg-fav-hero"><div class="rg-fav-kicker">YOUR SAVED COLLECTION</div><h2>Love it? Save it.</h2><p>Your favourite bites and stores, together in one place.</p><span class="rg-fav-hero-heart" aria-hidden="true">♥</span><div class="rg-fav-counts"><div><strong id="rg-fav-item-count">—</strong><span>Saved items</span></div><div><strong id="rg-fav-store-count">—</strong><span>Saved stores</span></div></div></section>
+  {% if favourite_location_id %}
+  <label class="rg-fav-area"><span class="rg-fav-area-icon" aria-hidden="true">📍</span><span><strong>{{ favourite_location_name }}</strong><small>Show favourites from all service areas</small></span><input id="rg-fav-all" type="checkbox" role="switch" aria-label="Show all service areas"></label>
+  {% else %}<div class="rg-fav-area"><span>📍</span><span><strong>All saved areas</strong><small>Choose your delivery area on Home before ordering.</small></span></div>{% endif %}
+  <div class="rg-fav-tabs" role="group" aria-label="Favourite type"><button type="button" data-tab="items" aria-pressed="true">Food &amp; items <span id="rg-fav-tab-items"></span></button><button type="button" data-tab="restaurants" aria-pressed="false">Restaurants &amp; stores <span id="rg-fav-tab-stores"></span></button></div>
+  <div class="rg-fav-controls"><input type="search" id="rg-fav-search" placeholder="Search your favourites" aria-label="Search your favourites"><select id="rg-fav-sort" aria-label="Sort favourites"><option value="recent">Recently saved</option><option value="rating">Highest rated</option><option value="name">Name A–Z</option></select></div>
+  <div class="rg-fav-list-heading"><h2 id="rg-fav-list-title">Your saved food &amp; items</h2><span id="rg-fav-result-count"></span></div>
+  <div id="rg-fav-status" class="rg-fav-notice" role="status">Loading favourites…</div>
+  <div id="rg-fav-list" class="rg-fav-list" aria-label="Saved favourites"></div>
+</main>
+<!-- Shared favourites API, heart state and animations -->
+<script>
+(function(){
+  'use strict';
+  if(window.RucHiGoFavourites)return;
+  const root='/api/app/favourites';
+  let ids={restaurants:new Set(),items:new Set()},ready=false,loading=null,epoch=0,failure='';
+  const pending=new Map();let timer;
+  function notice(message){let el=document.getElementById('rg-fav-toast');if(!el){el=document.createElement('div');el.id='rg-fav-toast';el.className='rg-fav-toast';el.setAttribute('role','status');document.body.append(el);}el.textContent=message;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>{el.hidden=true;},3500);}
+  async function api(path,method='GET'){
+    const headers={Accept:'application/json'};
+    const csrf=document.querySelector('meta[name="csrf-token"]')?.content||document.querySelector('[data-favourite-csrf]')?.dataset.favouriteCsrf||document.querySelector('input[name="csrf_token"]')?.value;
+    if(csrf)headers['X-CSRFToken']=csrf;
+    if(method==='POST')headers['Content-Type']='application/json';
+    const response=await fetch(root+path,{method,headers,credentials:'same-origin',cache:'no-store',...(method==='POST'?{body:'{}'}:{})});
+    let data;try{data=await response.json();}catch(_){data=null;}
+    if(!response.ok||data?.success!==true){const e=new Error(data?.message||(response.status===401?'Please sign in to use favourites.':'Unable to update favourites. Please try again.'));e.status=response.status;throw e;}return data;
+  }
+  function key(kind,id){return `${kind}:${id}`;}
+  function saved(kind,id){return pending.get(key(kind,id))?.save??(ids[kind]?.has(id)||false);}
+  function sync(){document.querySelectorAll('button[data-favourite-kind][data-favourite-id]').forEach(b=>{
+    const kind=b.dataset.favouriteKind,id=Number(b.dataset.favouriteId);if(!ids[kind]||!Number.isSafeInteger(id)||id<=0)return;
+    const value=ready?saved(kind,id):b.getAttribute('aria-pressed')==='true';
+    const glyph=value?'♥':'♡';if(b.textContent!==glyph)b.textContent=glyph;
+    b.setAttribute('aria-pressed',String(value));b.title=value?'Remove from favourites':'Save to favourites';b.setAttribute('aria-label',b.title);
+    b.setAttribute('aria-busy',String(pending.has(key(kind,id))));
+    // Keep the filled colour and button dimensions stable during refresh and writes.
+  });}
+  function clear(){epoch++;ready=false;ids={restaurants:new Set(),items:new Set()};pending.clear();document.querySelectorAll('button[data-favourite-kind][data-favourite-id]').forEach(b=>b.setAttribute('aria-pressed','false'));sync();}
+  async function refresh(){if(loading)return loading;const start=epoch;
+    loading=(async()=>{try{const data=await api('/ids');if(start!==epoch)return;ids={restaurants:new Set((data.restaurant_ids||[]).map(Number)),items:new Set((data.item_ids||[]).map(Number))};ready=true;failure='';}catch(e){if(start!==epoch)return;failure=e.message;if(e.status===401||e.status===403)clear();}finally{loading=null;sync();}})();return loading;
+  }
+  function animate(b,save){b.classList.remove('rg-fav-pop','rg-fav-shrink');void b.offsetWidth;b.classList.add(save?'rg-fav-pop':'rg-fav-shrink');}
+  document.addEventListener('click',async e=>{
+    const b=e.target.closest?.('button[data-favourite-kind][data-favourite-id]');if(!b)return;
+    e.preventDefault();e.stopPropagation();const kind=b.dataset.favouriteKind,id=Number(b.dataset.favouriteId),k=key(kind,id);
+    if(!ids[kind]||!Number.isSafeInteger(id)||id<=0||pending.has(k))return;
+    if(!ready){await refresh();if(!ready){notice(failure||'Please sign in to use favourites.');return;}}
+    if(pending.has(k))return;
+    const op={save:!saved(kind,id)};pending.set(k,op);sync();animate(b,op.save);
+    try{await api(`/${kind}/${id}`,op.save?'POST':'DELETE');if(pending.get(k)!==op)return;
+      // Invalidate any read started before this confirmed write.
+      epoch++;if(op.save)ids[kind].add(id);else ids[kind].delete(id);pending.delete(k);sync();
+      document.dispatchEvent(new CustomEvent('rg-favourites-changed',{detail:{kind,id,saved:op.save}}));
+    }catch(err){if(pending.get(k)!==op)return;pending.delete(k);if(err.status===401)clear();sync();notice(err.message);if(loading)await loading;await refresh();}
+  },true);
+  const observer=new MutationObserver(records=>{if(records.some(r=>Array.from(r.addedNodes).some(n=>n.nodeType===1&&(n.matches?.('[data-favourite-kind]')||n.querySelector?.('[data-favourite-kind]')))))sync();});
+  function start(){observer.observe(document.body,{childList:true,subtree:true});refresh();}
+  window.RucHiGoFavourites={api,refresh,sync,notice};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  window.addEventListener('pageshow',()=>refresh());document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+})();
+
+</script>
+<!-- Favourites page rendering, search, filters and sorting -->
+<script>
+(function(){'use strict';
+  function start(){
+    const page=document.getElementById('rg-fav-page');
+    if(!page||page.dataset.favInitialized==='yes')return;
+    page.dataset.favInitialized='yes';
+    const $=id=>document.getElementById(id), list=$('rg-fav-list'),status=$('rg-fav-status'),all=$('rg-fav-all'),search=$('rg-fav-search'),sort=$('rg-fav-sort');
+    let data=null,mode='items',generation=0;
+    const service=()=>window.RucHiGoFavourites;
+    function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
+    function imageUrl(value){let raw=String(value||'').trim();const match=raw.match(/^\[[^\]]*\]\(([^\s()]+)\)$/);if(match)raw=match[1];if(!raw||raw.startsWith('[')||/\s/.test(raw))return null;try{const u=new URL(raw,location.origin);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch(_){return null;}}
+    function notice(text,retry=false,explore=false){status.hidden=false;status.replaceChildren(el('p','',text));if(retry){const b=el('button','rg-fav-link','Try again');b.type='button';b.addEventListener('click',()=>load(false));status.append(b);}if(explore){const a=el('a','rg-fav-link','Explore on Home');a.href='/';status.append(a);}}
+    function counts(){for(const [key,id,tab] of [['items','rg-fav-item-count','rg-fav-tab-items'],['restaurants','rg-fav-store-count','rg-fav-tab-stores']]){const n=data?.[key]?.length;$(id).textContent=n??'—';$(tab).textContent=n===undefined?'':`(${n})`;}}
+    function draw(){counts();if(!data)return;list.replaceChildren();let rows=[...(data[mode]||[])];const term=search.value.trim().toLowerCase();if(term)rows=rows.filter(r=>[r.name,r.restaurant_name,r.location_name].some(v=>String(v||'').toLowerCase().includes(term)));
+      if(sort.value==='rating')rows.sort((a,b)=>(Number(b.rating)||0)-(Number(a.rating)||0)||(Number(b.review_count)||0)-(Number(a.review_count)||0));else if(sort.value==='name')rows.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+      $('rg-fav-list-title').textContent=mode==='items'?'Your saved food & items':'Your saved restaurants & stores';$('rg-fav-result-count').textContent=`${rows.length} saved`;
+      if(!rows.length){notice(term?'No favourites match your search.':'Nothing saved here yet. Tap a heart to save something you love.',false,!term);return;}status.hidden=true;
+      for(const row of rows){const id=Number(row.id),rid=Number(row.restaurant_id);if(!Number.isSafeInteger(id)||id<=0)continue;
+        const card=el('article','rg-fav-card'),media=el('div','rg-fav-media'),placeholder=el('span','',mode==='items'?'🍽️':'🏪');media.append(placeholder);const src=imageUrl(row.image_url);if(src){const img=el('img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>img.remove();img.src=src;media.append(img);}card.append(media);
+        const info=el('div','rg-fav-card-info');const type=row.category_type==='grocery'?'Grocery':row.category_type==='bakery'?'Bakery':'Food';info.append(el('span','rg-fav-type',mode==='items'?`${type} item`:`${type==='Food'?'Restaurant':type+' store'}`),el('strong','',row.name||'Saved favourite'));
+        if(mode==='items')info.append(el('span','rg-fav-muted',row.restaurant_name||''));if(row.location_name)info.append(el('span','rg-fav-muted','📍 '+row.location_name));
+        const rating=Number(row.rating),count=Number(row.review_count);if(row.rating!=null&&Number.isFinite(rating)&&rating>=1&&rating<=5&&count>0){const wrap=el('div','rg-fav-rating-row');wrap.append(el('span','rg-fav-rating','★ '+rating.toFixed(1)),el('span','rg-fav-muted',`${count} review${count===1?'':'s'}`));info.append(wrap);}
+        const inactive=['suspended','coming_soon'].includes(String(row.restaurant_status||'').toLowerCase());if(inactive)info.append(el('span','rg-fav-warning','Currently unavailable'));if(row.in_stock===false)info.append(el('span','rg-fav-warning','Currently out of stock'));
+        const locationId=Number(page.dataset.locationId);if(locationId>0&&Number(row.location_id)===locationId&&Number.isSafeInteger(rid)&&rid>0&&!inactive){const a=el('a','rg-fav-menu-link',row.category_type==='grocery'?'View store →':'View menu →');a.href=(row.category_type==='grocery'?'/grocery/':'/menu/')+rid;info.append(a);}else if(!inactive)info.append(el('span','rg-fav-muted','Select this service area on Home to order.'));
+        card.append(info);const b=el('button','rg-fav-heart','♥');b.type='button';b.dataset.favouriteKind=mode;b.dataset.favouriteId=String(id);b.setAttribute('aria-label','Remove from favourites');b.setAttribute('aria-pressed','true');card.append(b);list.append(card);
+      }service()?.sync();
+    }
+    async function load(silent=false){const g=++generation;if(!silent){data=null;list.replaceChildren();counts();notice('Loading favourites…');}if(page.dataset.loggedIn!=='yes'){notice('Please sign in to view your favourites.',false,true);return;}
+      try{if(!service())throw new Error('Favourites could not initialize. Refresh the page.');const q=page.dataset.locationId&&!(all&&all.checked)?'?location_id='+encodeURIComponent(page.dataset.locationId):'';const result=await service().api(q);if(g!==generation)return;data={items:Array.isArray(result.items)?result.items:[],restaurants:Array.isArray(result.restaurants)?result.restaurants:[]};draw();}
+      catch(e){if(g!==generation)return;if(e.status===401||e.status===403){data=null;list.replaceChildren();counts();notice('Please sign in again to view your favourites.',false,true);}else if(data&&silent){service()?.notice(e.message);}else notice(e.message,true);}}
+    page.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.tab;page.querySelectorAll('[data-tab]').forEach(t=>t.setAttribute('aria-pressed',String(t===b)));draw();}));
+    search.addEventListener('input',draw);sort.addEventListener('change',draw);all?.addEventListener('change',()=>load(false));$('rg-fav-refresh').addEventListener('click',()=>{service()?.refresh();load(true);});
+    document.addEventListener('rg-favourites-changed',e=>{const d=e.detail;if(data&&d&&!d.saved&&Array.isArray(data[d.kind])){data[d.kind]=data[d.kind].filter(r=>Number(r.id)!==d.id);draw();}load(true);});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(true);});load(false);
+  }if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
+
+</script>
+{% endblock %}

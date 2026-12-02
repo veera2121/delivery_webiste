@@ -3448,3 +3448,29 @@ class MenuItemReview(db.Model):
             "menu_item_id"
         ),
     )
+
+"""Copy both classes into models.py once, using the existing db object."""
+from datetime import datetime
+from extensions import db
+
+
+class RestaurantFavourite(db.Model):
+    __tablename__ = 'restaurant_favourites'
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id', ondelete='CASCADE'), nullable=False)
+    restaurant_id = db.Column(db.Integer, db.ForeignKey('restaurant.id', ondelete='CASCADE'), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    __table_args__ = (
+        db.UniqueConstraint('customer_id', 'restaurant_id', name='uq_restaurant_favourite_customer_store'),
+    )
+
+
+class MenuItemFavourite(db.Model):
+    __tablename__ = 'menu_item_favourites'
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id', ondelete='CASCADE'), nullable=False)
+    menu_item_id = db.Column(db.Integer, db.ForeignKey('menu_items.id', ondelete='CASCADE'), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    __table_args__ = (
+        db.UniqueConstraint('customer_id', 'menu_item_id', name='uq_menu_item_favourite_customer_item'),
+    )

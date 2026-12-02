@@ -1,502 +1,215 @@
 <style>
-/* ==========================================
-   RESTAURANT & BAKERY — REAL RATINGS
-========================================== */
-
-.restaurants-section .live-rating-wrap {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
+/* RESTAURANT & BAKERY — REAL RATINGS */
+.restaurants-section .live-rating-wrap {display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;}
+.restaurants-section .live-rating-badge {display:inline-flex;align-items:center;justify-content:center;gap:5px;background:linear-gradient(135deg,#16803d,#16a34a);color:#fff;padding:5px 9px;border-radius:8px;font-size:13px;font-weight:800;line-height:1.4;box-shadow:0 3px 10px rgba(22,163,74,.20);}
+.restaurants-section .live-rating-star {color:#fff;font-size:13px;}
+.restaurants-section .live-rating-count {color:#71717a;font-size:11px;font-weight:600;white-space:nowrap;}
+.restaurants-section .details {display:flex;align-items:center;flex-wrap:wrap;gap:10px;}
+@media(max-width:480px){
+    .restaurants-section .live-rating-badge {font-size:11px;padding:4px 7px;border-radius:6px;}
+    .restaurants-section .live-rating-star {font-size:11px;}
+    .restaurants-section .live-rating-count {font-size:10px;}
+    .restaurants-section .live-rating-wrap {gap:4px;}
+    .restaurants-section .details {gap:8px;}
 }
-
-.restaurants-section .live-rating-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-
-    background: linear-gradient(135deg, #16803d, #16a34a);
-    color: #ffffff;
-
-    padding: 5px 9px;
-    border-radius: 8px;
-
-    font-size: 13px;
-    font-weight: 800;
-    line-height: 1.4;
-
-    box-shadow: 0 3px 10px rgba(22, 163, 74, .20);
-}
-
-.restaurants-section .live-rating-star {
-    color: #ffffff;
-    font-size: 13px;
-}
-
-.restaurants-section .live-rating-count {
-    color: #71717a;
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-}
-
-.restaurants-section .details {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-}
-
-/* MOBILE RESPONSIVE */
-
-@media (max-width: 480px) {
-
-    .restaurants-section .live-rating-badge {
-        font-size: 11px;
-        padding: 4px 7px;
-        border-radius: 6px;
-    }
-
-    .restaurants-section .live-rating-star {
-        font-size: 11px;
-    }
-
-    .restaurants-section .live-rating-count {
-        font-size: 10px;
-    }
-
-    .restaurants-section .live-rating-wrap {
-        gap: 4px;
-    }
-
-    .restaurants-section .details {
-        gap: 8px;
-    }
-}
+/* Keep the heart beside the name, away from the image timer and badges. */
+.restaurants-section .rg-explore-name-row {display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;}
+.restaurants-section .rg-explore-name-row > .restaurant-name {flex:1;min-width:0;overflow-wrap:anywhere;}
+.restaurants-section .rg-explore-name-row > button.rg-fav-explore-heart {flex:none;position:relative;pointer-events:auto;z-index:2;align-self:center;}
 </style>
 
-
 <section class="restaurants-section">
-
-<div class="section-title">
-
-    <span class="section-badge">🍽️ RucHiGo</span>
-
-    <h2>Explore Restaurants</h2>
-
-    <p>Fresh food • Fast delivery • Best offers</p>
-
-</div>
-
-<div class="restaurant-row">
-
-{% set rating_map = restaurant_ratings | default({}, true) %}
-
-{% for r in restaurants %}
-
-{% set is_open = (
-    r.opening_time and r.closing_time and
-    r.opening_time <= now <= r.closing_time
-) %}
-
-{% set is_suspended = (r.status == 'suspended') %}
-
-{% set is_coming_soon = (r.status == 'coming_soon') %}
-
-{% set can_accept = r.can_accept_orders %}
-
-{% set is_bakery = (r.type == 'bakery') %}
-
-<!-- ACTUAL RESTAURANT REVIEW DATA -->
-
-{% set review = rating_map.get(r.id) %}
-
-{% set has_rating = (
-    review
-    and review.rating is not none
-    and review.review_count > 0
-) %}
-
-
-<div class="card
-    {{ 'bakery-card' if is_bakery else 'restaurant-card' }}
-    {% if not r.deliverable or not r.can_accept_orders or not r.is_open %}
-        disabled
-    {% endif %}
-"
-data-category-ids="{{ r.categories | map(attribute='id') | join(',') }}">
-
-
-<!-- ==========================================
-     RESTAURANT STATUS
-=========================================== -->
-
-{% if is_suspended %}
-
-<div class="info-box suspended-box">
-    🚫 Temporarily unavailable
-</div>
-
-{% elif is_coming_soon %}
-
-<div class="info-box coming-soon-box">
-
-    ⏳ Coming Soon
-
-    {% if r.start_date %}
-
-    <br>Starts on {{ r.start_date.strftime("%d %b %Y") }}
-
-    {% endif %}
-
-</div>
-
-{% endif %}
-
-
-{% if not r.deliverable %}
-
-<div class="info-box not-deliverable">
-    🚫 Not delivering to your location
-</div>
-
-{% endif %}
-
-
-{% if not is_suspended and not is_coming_soon %}
-
-    {% if not r.opening_time or not r.closing_time %}
-
-        <div class="info-box closed-box">
-            ❌ Closed — Timing not updated
-        </div>
-
-    {% elif now < r.opening_time %}
-
-        <div class="info-box closed-box">
-            ⏳ Opens at {{ r.opening_time.strftime("%I:%M %p") }}
-        </div>
-
-    {% elif now > r.closing_time %}
-
-        <div class="info-box closed-box">
-            🌙 Closed for today
-        </div>
-
-    {% endif %}
-
-{% endif %}
-
-
-<!-- ==========================================
-     ACTIVE OFFER
-=========================================== -->
-
-{% if r.active_offer and r.deliverable and is_open and can_accept %}
-
-<div class="info-box offer-box">
-
-    🔥 {{ r.active_offer.title }} — {{ r.active_offer.description }}
-
-</div>
-
-{% endif %}
-
-
-<!-- ==========================================
-     RESTAURANT IMAGE
-=========================================== -->
-
-<div class="image-wrap">
-
-    <div class="timer"
-         data-opening="{{ r.opening_time.strftime('%H:%M:%S') if r.opening_time else '' }}"
-         data-closing="{{ r.closing_time.strftime('%H:%M:%S') if r.closing_time else '' }}">
+    <div class="section-title">
+        <span class="section-badge">🍽️ RucHiGo</span>
+        <h2>Explore Restaurants</h2>
+        <p>Fresh food • Fast delivery • Best offers</p>
     </div>
+    <div class="restaurant-row">
+        {% set rating_map = restaurant_ratings | default({}, true) %}
+        {% for r in restaurants %}
+        {% set is_open = (r.opening_time and r.closing_time and r.opening_time <= now <= r.closing_time) %}
+        {% set is_suspended = (r.status == 'suspended') %}
+        {% set is_coming_soon = (r.status == 'coming_soon') %}
+        {% set can_accept = r.can_accept_orders %}
+        {% set is_bakery = (r.type == 'bakery') %}
+        {% set review = rating_map.get(r.id) %}
+        {% set has_rating = (review and review.rating is not none and review.review_count > 0) %}
 
-    {% if is_new_restaurant(r) %}
-
-    <span class="corner-badge new-badge">
-        NEW
-    </span>
-
-    {% endif %}
-
-    <img
-        src="/static/images/restaurants/{{ r.id }}.webp"
-        alt="{{ r.name }}"
-        class="restaurant-img"
-        loading="lazy"
-        onerror="this.onerror=null;this.src='/static/images/restaurants/img1.webp';"
-    >
-
-    <div class="tag-container">
-
-        {% if r.is_best_seller %}
-
-        <span class="tag best">
-            🔥 Best Seller
-        </span>
-
-        {% endif %}
-
-
-        {% if r.is_fast_delivery %}
-
-        <span class="tag fast">
-            ⚡ Fast Delivery
-        </span>
-
-        {% endif %}
-
-    </div>
-
-</div>
-
-
-<!-- ==========================================
-     RESTAURANT CONTENT
-=========================================== -->
-
-<div class="content">
-
-    <div class="restaurant-name">
-        {{ r.name }}
-    </div>
-
-
-    <!-- BAKERY / RESTAURANT TAGS -->
-
-    {% if is_bakery %}
-
-    <div class="bakery-tags">
-
-        {% if r.is_veg %}
-
-        <span class="tag eggless">
-            🥚 Eggless
-        </span>
-
-        {% endif %}
-
-        <span class="tag fresh">
-            🍰 Fresh Today
-        </span>
-
-    </div>
-
-    {% else %}
-
-        {% if r.is_veg %}
-
-        <div class="veg-badge">
-            Veg
+        <div class="card {{ 'bakery-card' if is_bakery else 'restaurant-card' }} {% if not r.deliverable or not r.can_accept_orders or not r.is_open %}disabled{% endif %}"
+             data-category-ids="{{ r.categories | map(attribute='id') | join(',') }}">
+            <!-- RESTAURANT STATUS -->
+            {% if is_suspended %}
+                <div class="info-box suspended-box">🚫 Temporarily unavailable</div>
+            {% elif is_coming_soon %}
+                <div class="info-box coming-soon-box">⏳ Coming Soon
+                    {% if r.start_date %}<br>Starts on {{ r.start_date.strftime("%d %b %Y") }}{% endif %}
+                </div>
+            {% endif %}
+            {% if not r.deliverable %}
+                <div class="info-box not-deliverable">🚫 Not delivering to your location</div>
+            {% endif %}
+            {% if not is_suspended and not is_coming_soon %}
+                {% if not r.opening_time or not r.closing_time %}
+                    <div class="info-box closed-box">❌ Closed — Timing not updated</div>
+                {% elif now < r.opening_time %}
+                    <div class="info-box closed-box">⏳ Opens at {{ r.opening_time.strftime("%I:%M %p") }}</div>
+                {% elif now > r.closing_time %}
+                    <div class="info-box closed-box">🌙 Closed for today</div>
+                {% endif %}
+            {% endif %}
+            <!-- ACTIVE OFFER -->
+            {% if r.active_offer and r.deliverable and is_open and can_accept %}
+                <div class="info-box offer-box">🔥 {{ r.active_offer.title }} — {{ r.active_offer.description }}</div>
+            {% endif %}
+            <!-- RESTAURANT IMAGE -->
+            <div class="image-wrap">
+                <div class="timer" data-opening="{{ r.opening_time.strftime('%H:%M:%S') if r.opening_time else '' }}"
+                     data-closing="{{ r.closing_time.strftime('%H:%M:%S') if r.closing_time else '' }}"></div>
+                {% if is_new_restaurant(r) %}<span class="corner-badge new-badge">NEW</span>{% endif %}
+                <img src="/static/images/restaurants/{{ r.id }}.webp" alt="{{ r.name }}" class="restaurant-img" loading="lazy"
+                     onerror="this.onerror=null;this.src='/static/images/restaurants/img1.webp';">
+                <div class="tag-container">
+                    {% if r.is_best_seller %}<span class="tag best">🔥 Best Seller</span>{% endif %}
+                    {% if r.is_fast_delivery %}<span class="tag fast">⚡ Fast Delivery</span>{% endif %}
+                </div>
+            </div>
+            <!-- RESTAURANT CONTENT -->
+            <div class="content">
+                <div class="rg-explore-name-row">
+                    <div class="restaurant-name">{{ r.name }}</div>
+                    <button type="button" class="rg-fav-heart rg-fav-explore-heart"
+                            data-favourite-kind="restaurants" data-favourite-id="{{ r.id }}"
+                            aria-pressed="false" aria-label="Save to favourites">♡</button>
+                </div>
+                {% if is_bakery %}
+                    <div class="bakery-tags">
+                        {% if r.is_veg %}<span class="tag eggless">🥚 Eggless</span>{% endif %}
+                        <span class="tag fresh">🍰 Fresh Today</span>
+                    </div>
+                {% else %}
+                    {% if r.is_veg %}<div class="veg-badge">Veg</div>{% else %}<div class="nonveg-badge">Non-Veg</div>{% endif %}
+                {% endif %}
+                <!-- REAL RATINGS -->
+                {% if not is_bakery %}
+                    <div class="details">
+                        {% if has_rating %}
+                            <div class="live-rating-wrap">
+                                <span class="live-rating-badge"><span class="live-rating-star">★</span> {{ "%.1f"|format(review.rating) }}</span>
+                                <span class="live-rating-count">({{ review.review_count }})</span>
+                            </div>
+                        {% endif %}
+                        <div class="price">{{ r.price_level }}</div>
+                        <div class="time">{{ r.delivery_time }}</div>
+                    </div>
+                    <div class="popular">🍽️ {{ r.popular_items }}</div>
+                {% else %}
+                    <div class="details bakery-details">
+                        {% if has_rating %}
+                            <div class="live-rating-wrap">
+                                <span class="live-rating-badge"><span class="live-rating-star">★</span> {{ "%.1f"|format(review.rating) }}</span>
+                                <span class="live-rating-count">({{ review.review_count }})</span>
+                            </div>
+                        {% endif %}
+                        <div>🎂 Custom Cakes Available</div>
+                    </div>
+                {% endif %}
+                <!-- DELIVERY PROMOTION -->
+                <div style="background:#F0FDF4;color:#16A34A;border:1px solid #BBF7D0;border-radius:8px;padding:8px 12px;margin-top:6px;font-size:13px;font-weight:600;line-height:1.5;display:flex;align-items:center;gap:6px;">
+                    🔥 Craving something tasty? Order now! Fast doorstep delivery starts from just ₹35.
+                </div>
+                <!-- VIEW MENU / RESTAURANT STATUS BUTTON -->
+                {% if is_suspended %}
+                    <span class="view-btn disabled-btn">🚫 Temporarily Closed</span>
+                {% elif is_coming_soon %}
+                    <span class="view-btn disabled-btn">⏳ Starts {{ r.start_date.strftime("%d %b") if r.start_date else "Soon" }}</span>
+                {% elif not r.deliverable %}
+                    <span class="view-btn disabled-btn">📍 Not Delivering</span>
+                {% elif not r.opening_time or not r.closing_time %}
+                    <span class="view-btn disabled-btn">❌ Timing Not Set</span>
+                {% elif now < r.opening_time %}
+                    <span class="view-btn disabled-btn">⏳ Opens at {{ r.opening_time.strftime("%I:%M %p") }}</span>
+                {% elif now > r.closing_time %}
+                    <span class="view-btn disabled-btn">🌙 Closed</span>
+                {% elif not can_accept %}
+                    <span class="view-btn disabled-btn">🚫 Not Accepting Orders</span>
+                {% else %}
+                    <a href="/menu/{{ r.id }}" class="view-btn view-menu-btn">{{ 'View Cakes' if is_bakery else 'View Menu' }}</a>
+                {% endif %}
+            </div>
         </div>
-
-        {% else %}
-
-        <div class="nonveg-badge">
-            Non-Veg
-        </div>
-
-        {% endif %}
-
-    {% endif %}
-
-
-    <!-- ======================================
-         RESTAURANT DETAILS + REAL RATINGS
-    ======================================= -->
-
-    {% if not is_bakery %}
-
-    <div class="details">
-
-        {% if has_rating %}
-
-        <div class="live-rating-wrap">
-
-            <span class="live-rating-badge">
-
-                <span class="live-rating-star">
-                    ★
-                </span>
-
-                {{ "%.1f"|format(review.rating) }}
-
-            </span>
-
-            <span class="live-rating-count">
-
-                ({{ review.review_count }})
-
-            </span>
-
-        </div>
-
-        {% endif %}
-
-
-        <div class="price">
-            {{ r.price_level }}
-        </div>
-
-        <div class="time">
-            {{ r.delivery_time }}
-        </div>
-
+        {% endfor %}
     </div>
-
-
-    <div class="popular">
-
-        🍽️ {{ r.popular_items }}
-
-    </div>
-
-
-    {% else %}
-
-
-    <!-- ======================================
-         BAKERY DETAILS + REAL RATINGS
-    ======================================= -->
-
-    <div class="details bakery-details">
-
-        {% if has_rating %}
-
-        <div class="live-rating-wrap">
-
-            <span class="live-rating-badge">
-
-                <span class="live-rating-star">
-                    ★
-                </span>
-
-                {{ "%.1f"|format(review.rating) }}
-
-            </span>
-
-            <span class="live-rating-count">
-
-                ({{ review.review_count }})
-
-            </span>
-
-        </div>
-
-        {% endif %}
-
-
-        <div>
-            🎂 Custom Cakes Available
-        </div>
-
-    </div>
-
-    {% endif %}
-
-
-    <!-- ======================================
-         DELIVERY PROMOTION
-    ======================================= -->
-
-    <div style="
-        background:#F0FDF4;
-        color:#16A34A;
-        border:1px solid #BBF7D0;
-        border-radius:8px;
-        padding:8px 12px;
-        margin-top:6px;
-        font-size:13px;
-        font-weight:600;
-        line-height:1.5;
-        display:flex;
-        align-items:center;
-        gap:6px;
-    ">
-
-        🔥 Craving something tasty? Order now!
-        Fast doorstep delivery starts from just ₹35.
-
-    </div>
-
-
-    <!-- ======================================
-         VIEW MENU / RESTAURANT STATUS BUTTON
-    ======================================= -->
-
-    {% if is_suspended %}
-
-    <span class="view-btn disabled-btn">
-        🚫 Temporarily Closed
-    </span>
-
-
-    {% elif is_coming_soon %}
-
-    <span class="view-btn disabled-btn">
-
-        ⏳ Starts {{ r.start_date.strftime("%d %b") if r.start_date else "Soon" }}
-
-    </span>
-
-
-    {% elif not r.deliverable %}
-
-    <span class="view-btn disabled-btn">
-        📍 Not Delivering
-    </span>
-
-
-    {% elif not r.opening_time or not r.closing_time %}
-
-    <span class="view-btn disabled-btn">
-        ❌ Timing Not Set
-    </span>
-
-
-    {% elif now < r.opening_time %}
-
-    <span class="view-btn disabled-btn">
-
-        ⏳ Opens at {{ r.opening_time.strftime("%I:%M %p") }}
-
-    </span>
-
-
-    {% elif now > r.closing_time %}
-
-    <span class="view-btn disabled-btn">
-        🌙 Closed
-    </span>
-
-
-    {% elif not can_accept %}
-
-    <span class="view-btn disabled-btn">
-        🚫 Not Accepting Orders
-    </span>
-
-
-    {% else %}
-
-    <a href="/menu/{{ r.id }}" class="view-btn view-menu-btn">
-
-        {{ 'View Cakes' if is_bakery else 'View Menu' }}
-
-    </a>
-
-    {% endif %}
-
-</div>
-
-</div>
-
-{% endfor %}
-
-</div>
-
 </section>
+
+<!-- Shared favourites controller: guarded against duplicate installation. -->
+<span hidden data-favourite-csrf="{{ csrf_token() if csrf_token is defined else '' }}"></span>
+
+<style>
+/* RucHiGo favourites: local menu styles */
+.rg-fav-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:920px;margin:12px auto;padding:0 14px;box-sizing:border-box}
+.rg-fav-store-control{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#475569}
+.rg-fav-menu-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:100%;min-width:0;margin:3px 0}
+button.rg-fav-heart{box-sizing:border-box;width:38px;height:38px;min-width:38px;min-height:38px;border:1px solid #e5e7eb;border-radius:50%;display:inline-grid;place-items:center;background:#fff;color:#64748b;font-family:Arial,sans-serif;font-size:25px;line-height:1;font-weight:400;cursor:pointer;box-shadow:0 2px 8px #17223813;flex-shrink:0;padding:0;vertical-align:middle;position:relative;overflow:visible;isolation:isolate;transition:color .12s ease,border-color .12s ease;-webkit-tap-highlight-color:transparent}
+button.rg-fav-heart[aria-pressed="true"]{color:#ec4899;background:#fff;border-color:#fbcfe8}
+button.rg-fav-heart[aria-busy="true"]{cursor:default;opacity:1}
+button.rg-fav-heart:focus-visible,.rg-fav-link:focus-visible{outline:2px solid #ec4899;outline-offset:3px}
+a.rg-fav-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#be185d;background:#fdf2f8;border:1px solid #fbcfe8;padding:8px 12px;border-radius:12px;font-size:12px;font-weight:750}
+.rg-fav-toast{position:fixed;bottom:85px;left:50%;transform:translateX(-50%);z-index:2147483000;max-width:calc(100vw - 32px);padding:12px 18px;color:white;background:#172238;border-radius:12px;box-shadow:0 5px 18px #0002;font-size:14px;text-align:center;pointer-events:none}
+.rg-fav-toast[hidden]{display:none!important}
+.rg-fav-pop{animation:rg-fav-pop .42s ease both}.rg-fav-shrink{animation:rg-fav-shrink .22s ease both}.rg-fav-pop::after{content:'';position:absolute;inset:-2px;border:2px solid #ec4899;border-radius:50%;pointer-events:none;animation:rg-fav-halo .42s ease-out both}.rg-fav-pop::before{content:'';position:absolute;width:4px;height:4px;border-radius:50%;top:50%;left:50%;background:#f9a8d4;box-shadow:0 -22px #ec4899,16px -16px #f9a8d4,22px 0 #fb7185,16px 16px #ec4899,0 22px #f9a8d4,-16px 16px #fb7185,-22px 0 #ec4899,-16px -16px #f9a8d4;pointer-events:none;animation:rg-fav-spark .42s ease-out both}@keyframes rg-fav-pop{0%,100%{transform:scale(1)}20%{transform:scale(.87)}53%{transform:scale(1.15)}80%{transform:scale(.98)}}@keyframes rg-fav-shrink{50%{transform:scale(.85)}}@keyframes rg-fav-halo{from{transform:scale(.8);opacity:.7}to{transform:scale(1.5);opacity:0}}@keyframes rg-fav-spark{from{transform:translate(-50%,-50%) scale(.45);opacity:.9}to{transform:translate(-50%,-50%) scale(1.4);opacity:0}}
+@media(prefers-reduced-motion:reduce){.rg-fav-pop,.rg-fav-shrink,.rg-fav-pop::before,.rg-fav-pop::after{animation:none!important}.rg-fav-pop::before,.rg-fav-pop::after{display:none}}
+</style>
+<script>
+(function(){
+  'use strict';
+  if(window.RucHiGoFavourites)return;
+  const root='/api/app/favourites';
+  let ids={restaurants:new Set(),items:new Set()},ready=false,loading=null,epoch=0,failure='';
+  const pending=new Map();let timer;
+  function notice(message){let el=document.getElementById('rg-fav-toast');if(!el){el=document.createElement('div');el.id='rg-fav-toast';el.className='rg-fav-toast';el.setAttribute('role','status');document.body.append(el);}el.textContent=message;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>{el.hidden=true;},3500);}
+  async function api(path,method='GET'){
+    const headers={Accept:'application/json'};
+    const csrf=document.querySelector('meta[name="csrf-token"]')?.content||document.querySelector('[data-favourite-csrf]')?.dataset.favouriteCsrf||document.querySelector('input[name="csrf_token"]')?.value;
+    if(csrf)headers['X-CSRFToken']=csrf;
+    if(method==='POST')headers['Content-Type']='application/json';
+    const response=await fetch(root+path,{method,headers,credentials:'same-origin',cache:'no-store',...(method==='POST'?{body:'{}'}:{})});
+    let data;try{data=await response.json();}catch(_){data=null;}
+    if(!response.ok||data?.success!==true){const e=new Error(data?.message||(response.status===401?'Please sign in to use favourites.':'Unable to update favourites. Please try again.'));e.status=response.status;throw e;}return data;
+  }
+  function key(kind,id){return `${kind}:${id}`;}
+  function saved(kind,id){return pending.get(key(kind,id))?.save??(ids[kind]?.has(id)||false);}
+  function sync(){document.querySelectorAll('button[data-favourite-kind][data-favourite-id]').forEach(b=>{
+    const kind=b.dataset.favouriteKind,id=Number(b.dataset.favouriteId);if(!ids[kind]||!Number.isSafeInteger(id)||id<=0)return;
+    const value=ready?saved(kind,id):b.getAttribute('aria-pressed')==='true';
+    const glyph=value?'♥':'♡';if(b.textContent!==glyph)b.textContent=glyph;
+    b.setAttribute('aria-pressed',String(value));b.title=value?'Remove from favourites':'Save to favourites';b.setAttribute('aria-label',b.title);
+    b.setAttribute('aria-busy',String(pending.has(key(kind,id))));
+    // Keep the filled colour and button dimensions stable during refresh and writes.
+  });}
+  function clear(){epoch++;ready=false;ids={restaurants:new Set(),items:new Set()};pending.clear();document.querySelectorAll('button[data-favourite-kind][data-favourite-id]').forEach(b=>b.setAttribute('aria-pressed','false'));sync();}
+  async function refresh(){if(loading)return loading;const start=epoch;
+    loading=(async()=>{try{const data=await api('/ids');if(start!==epoch)return;ids={restaurants:new Set((data.restaurant_ids||[]).map(Number)),items:new Set((data.item_ids||[]).map(Number))};ready=true;failure='';}catch(e){if(start!==epoch)return;failure=e.message;if(e.status===401||e.status===403)clear();}finally{loading=null;sync();}})();return loading;
+  }
+  function animate(b,save){b.classList.remove('rg-fav-pop','rg-fav-shrink');void b.offsetWidth;b.classList.add(save?'rg-fav-pop':'rg-fav-shrink');}
+  document.addEventListener('click',async e=>{
+    const b=e.target.closest?.('button[data-favourite-kind][data-favourite-id]');if(!b)return;
+    e.preventDefault();e.stopPropagation();const kind=b.dataset.favouriteKind,id=Number(b.dataset.favouriteId),k=key(kind,id);
+    if(!ids[kind]||!Number.isSafeInteger(id)||id<=0||pending.has(k))return;
+    if(!ready){await refresh();if(!ready){notice(failure||'Please sign in to use favourites.');return;}}
+    if(pending.has(k))return;
+    const op={save:!saved(kind,id)};pending.set(k,op);sync();animate(b,op.save);
+    try{const result=await api(`/${kind}/${id}`,op.save?'POST':'DELETE');if(pending.get(k)!==op)return;
+      if(result.saved!==op.save)throw new Error('Could not confirm the favourite update. Please try again.');
+      // Invalidate any read started before this confirmed write.
+      epoch++;if(op.save)ids[kind].add(id);else ids[kind].delete(id);pending.delete(k);sync();
+      document.dispatchEvent(new CustomEvent('rg-favourites-changed',{detail:{kind,id,saved:op.save}}));
+    }catch(err){if(pending.get(k)!==op)return;pending.delete(k);if(err.status===401||err.status===403)clear();sync();notice(err.message);if(loading)await loading;await refresh();}
+  },true);
+  const observer=new MutationObserver(records=>{if(records.some(r=>Array.from(r.addedNodes).some(n=>n.nodeType===1&&(n.matches?.('[data-favourite-kind]')||n.querySelector?.('[data-favourite-kind]')))))sync();});
+  function start(){observer.observe(document.body,{childList:true,subtree:true});refresh();}
+  window.RucHiGoFavourites={api,refresh,sync,notice};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  window.addEventListener('pageshow',()=>refresh());document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+})();
+
+</script>

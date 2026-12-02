@@ -1,68 +1,620 @@
 {% extends "base.html" %}
 {% block title %}My Profile{% endblock %}
+
 {% block content %}
+
 <style>
-.rg-account {--ink:#132e3f;--line:#dce6e9;background:#f2f6f6;color:var(--ink);padding:clamp(16px,4vw,44px) 14px;min-height:78vh;font:16px/1.5 "DM Sans",system-ui,sans-serif}
-.rg-account *{box-sizing:border-box}
-.rg-account .rg-wrap{max-width:620px;margin:auto}
-.rg-account h1,.rg-account h2,.rg-account p{margin:0;color:inherit}
-.rg-account .rg-hero{background:linear-gradient(115deg,#10364a,#07594f);color:white;border-radius:22px;padding:24px;display:flex;align-items:center;gap:16px}
-.rg-account .rg-avatar{flex:none;background:#d2f2dc;color:#124b44;border-radius:18px;width:60px;height:60px;display:grid;place-items:center;font-size:28px;font-weight:750}
-.rg-account h1{font-size:clamp(21px,5vw,30px);line-height:1.2;overflow-wrap:anywhere}
-.rg-account .rg-hero p{font-size:13px;color:#c7e6df;margin-bottom:4px}
-.rg-account h2{font-size:16px;margin:20px 4px 8px}
-.rg-account .rg-list{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.rg-account .rg-row{display:flex;align-items:center;gap:14px;padding:14px 16px;text-decoration:none;color:var(--ink);min-height:54px;font-weight:600}
-.rg-account .rg-row + .rg-row{border-top:1px solid var(--line)}
-.rg-account .rg-row:hover,.rg-account .rg-row:focus-visible{background:#eef7f4}
-.rg-account .rg-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:#e6f2ef;color:#12604e;font-size:18px}
-.rg-account .rg-refund .rg-icon{background:#eae7fb;color:#58428a}
-.rg-account .rg-arrow{margin-left:auto;color:#607579}
-.rg-account dl{margin:0;padding:6px 16px}
-.rg-account dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0}
-.rg-account dl div+div{border-top:1px solid var(--line)}
-.rg-account dt{color:#526a74}.rg-account dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0}
-.rg-account .rg-logout,.rg-account .rg-login{font:inherit;display:inline-block;margin:16px 0 0;padding:10px 16px;border:1px solid var(--line);border-radius:12px;background:white;color:#893036;cursor:pointer;text-decoration:none}
-.rg-account .rg-login{color:#115c4e}
-.rg-account dialog{border:0;border-radius:16px;padding:20px;color:var(--ink);max-width:90vw}
-.rg-account dialog::backdrop{background:#0b213799}
-.rg-account dialog form{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
-.rg-account dialog button,.rg-account dialog a{font:inherit;border:0;border-radius:8px;padding:8px 14px;text-decoration:none;cursor:pointer}
-.rg-account dialog a{background:#92383c;color:#fff}
+/* ==========================================
+   RUCHIGO PROFILE PAGE
+========================================== */
+
+.rg-account {
+    --ink: #132e3f;
+    --line: #dce6e9;
+
+    background: #f2f6f6;
+    color: var(--ink);
+
+    padding: clamp(16px, 4vw, 44px) 14px;
+    min-height: 78vh;
+
+    font: 16px/1.5 "DM Sans", system-ui, sans-serif;
+}
+
+.rg-account * {
+    box-sizing: border-box;
+}
+
+.rg-account .rg-wrap {
+    max-width: 620px;
+    margin: auto;
+}
+
+.rg-account h1,
+.rg-account h2,
+.rg-account p {
+    margin: 0;
+    color: inherit;
+}
+
+/* ==========================================
+   PROFILE HEADER
+========================================== */
+
+.rg-account .rg-hero {
+    background: linear-gradient(115deg, #10364a, #07594f);
+    color: white;
+
+    border-radius: 22px;
+    padding: 24px;
+
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.rg-account .rg-avatar {
+    flex: none;
+
+    background: #d2f2dc;
+    color: #124b44;
+
+    border-radius: 18px;
+
+    width: 60px;
+    height: 60px;
+
+    display: grid;
+    place-items: center;
+
+    font-size: 28px;
+    font-weight: 750;
+}
+
+.rg-account h1 {
+    font-size: clamp(21px, 5vw, 30px);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.rg-account .rg-hero p {
+    font-size: 13px;
+    color: #c7e6df;
+    margin-bottom: 4px;
+}
+
+/* ==========================================
+   SECTION TITLES
+========================================== */
+
+.rg-account h2 {
+    font-size: 16px;
+    margin: 20px 4px 8px;
+}
+
+/* ==========================================
+   PROFILE ACTION LIST
+========================================== */
+
+.rg-account .rg-list {
+    background: #fff;
+
+    border: 1px solid var(--line);
+    border-radius: 16px;
+
+    overflow: hidden;
+}
+
+.rg-account .rg-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    padding: 14px 16px;
+
+    text-decoration: none;
+    color: var(--ink);
+
+    min-height: 54px;
+    font-weight: 600;
+
+    transition: background .2s ease;
+}
+
+.rg-account .rg-row + .rg-row {
+    border-top: 1px solid var(--line);
+}
+
+.rg-account .rg-row:hover,
+.rg-account .rg-row:focus-visible {
+    background: #eef7f4;
+}
+
+.rg-account .rg-icon {
+    width: 34px;
+    height: 34px;
+
+    display: grid;
+    place-items: center;
+
+    flex-shrink: 0;
+
+    border-radius: 10px;
+
+    background: #e6f2ef;
+    color: #12604e;
+
+    font-size: 18px;
+}
+
+.rg-account .rg-refund .rg-icon {
+    background: #eae7fb;
+    color: #58428a;
+}
+
+.rg-account .rg-arrow {
+    margin-left: auto;
+    color: #607579;
+    flex-shrink: 0;
+}
+
+/* ==========================================
+   MY FAVOURITES - PREMIUM PINK DESIGN
+========================================== */
+
+.rg-account .rg-favourite {
+    padding: 15px 16px;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.rg-account .rg-favourite .rg-icon {
+    width: 44px;
+    height: 44px;
+
+    background: #FCE7F3;
+    color: #EC4899;
+
+    border-radius: 13px;
+    font-size: 24px;
+
+    flex-shrink: 0;
+}
+
+.rg-account .rg-favourite-content {
+    display: flex;
+    flex-direction: column;
+
+    gap: 3px;
+    min-width: 0;
+}
+
+.rg-account .rg-favourite-title {
+    font-size: 15px;
+    font-weight: 750;
+    color: var(--ink);
+}
+
+.rg-account .rg-favourite-subtitle {
+    font-size: 11.5px;
+    font-weight: 500;
+
+    color: #64748B;
+    line-height: 1.4;
+}
+
+.rg-account .rg-favourite:hover,
+.rg-account .rg-favourite:focus-visible {
+    background: #FDF2F8;
+}
+
+.rg-account .rg-favourite .fa-heart {
+    color: #EC4899;
+
+    transition: transform .25s
+        cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.rg-account .rg-favourite:hover .fa-heart {
+    transform: scale(1.18);
+}
+
+.rg-account .rg-favourite:active .fa-heart {
+    transform: scale(.82);
+}
+
+/* ==========================================
+   ACCOUNT DETAILS
+========================================== */
+
+.rg-account dl {
+    margin: 0;
+    padding: 6px 16px;
+}
+
+.rg-account dl div {
+    display: flex;
+    justify-content: space-between;
+
+    gap: 16px;
+    padding: 10px 0;
+}
+
+.rg-account dl div + div {
+    border-top: 1px solid var(--line);
+}
+
+.rg-account dt {
+    color: #526a74;
+}
+
+.rg-account dd {
+    margin: 0;
+    text-align: right;
+
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+/* ==========================================
+   LOGIN / LOGOUT BUTTONS
+========================================== */
+
+.rg-account .rg-logout,
+.rg-account .rg-login {
+    font: inherit;
+
+    display: inline-block;
+
+    margin: 16px 0 0;
+    padding: 10px 16px;
+
+    border: 1px solid var(--line);
+    border-radius: 12px;
+
+    background: white;
+    color: #893036;
+
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.rg-account .rg-login {
+    color: #115c4e;
+}
+
+/* ==========================================
+   LOGOUT CONFIRMATION DIALOG
+========================================== */
+
+.rg-account dialog {
+    border: 0;
+    border-radius: 16px;
+
+    padding: 20px;
+
+    color: var(--ink);
+    max-width: 90vw;
+}
+
+.rg-account dialog::backdrop {
+    background: #0b213799;
+}
+
+.rg-account dialog form {
+    display: flex;
+    gap: 10px;
+
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
+.rg-account dialog button,
+.rg-account dialog a {
+    font: inherit;
+
+    border: 0;
+    border-radius: 8px;
+
+    padding: 8px 14px;
+
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.rg-account dialog a {
+    background: #92383c;
+    color: #fff;
+}
+
+/* ==========================================
+   REDUCED MOTION
+========================================== */
+
+@media (prefers-reduced-motion: reduce) {
+    .rg-account .rg-row,
+    .rg-account .rg-favourite .fa-heart {
+        transition: none;
+    }
+
+    .rg-account .rg-favourite:hover .fa-heart,
+    .rg-account .rg-favourite:active .fa-heart {
+        transform: none;
+    }
+}
+
 </style>
-{% macro action(endpoint,label,icon,cls='') %}
-<a href="{{ url_for(endpoint) }}" class="rg-row {{ cls }}"><span class="rg-icon" aria-hidden="true">{{ icon }}</span>{{ label }}<span class="rg-arrow" aria-hidden="true">›</span></a>
+
+
+<!-- ==========================================
+     REUSABLE PROFILE ACTION
+========================================== -->
+
+{% macro action(endpoint, label, icon, cls='') %}
+
+<a href="{{ url_for(endpoint) }}"
+   class="rg-row {{ cls }}">
+
+    <span class="rg-icon" aria-hidden="true">
+        {{ icon }}
+    </span>
+
+    {{ label }}
+
+    <span class="rg-arrow" aria-hidden="true">
+        ›
+    </span>
+
+</a>
+
 {% endmacro %}
-<div class="rg-account"><div class="rg-wrap">
-{% if logged_in %}
-  {% set name = (customer.name or '')|trim %}
-  <header class="rg-hero"><span class="rg-avatar" aria-hidden="true">{{ name[:1]|upper or 'R' }}</span><div><p>RucHiGo account</p><h1>{{ name or 'My profile' }}</h1></div></header>
-  <h2>Orders &amp; payments</h2>
-  <nav class="rg-list" aria-label="Orders and payments">
-    {{ action('myorders','Track My Orders','⌖') }}
-    {{ action('order_history','Order History','☷') }}
-    {{ action('customer_refunds_page','My Refunds','₹','rg-refund') }}
-    {{ action('wallet','Wallet & Rewards','☆') }}
-  </nav>
-  <h2>Account details</h2>
-  <div class="rg-list"><dl><div><dt>Email</dt><dd>{{ customer.email or '—' }}</dd></div><div><dt>Phone</dt><dd>{{ customer.mobile or '—' }}</dd></div></dl>
-    {{ action('edit_profile','Edit Profile','✎') }}
-  </div>
-  <button type="button" id="rg-logout" class="rg-logout">Log out</button>
-  <dialog id="rg-confirm" aria-labelledby="rg-question"><strong id="rg-question">Log out of RucHiGo?</strong>
-    <form method="dialog"><button autofocus>Cancel</button><a href="{{ url_for('logout') }}">Log out</a></form>
-  </dialog>
-  <script>
-  (() => {
-    const dialog = document.getElementById('rg-confirm');
-    document.getElementById('rg-logout').addEventListener('click', () => dialog.showModal());
-    dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
-  })();
-  </script>
-{% else %}
-  <header class="rg-hero"><span class="rg-avatar" aria-hidden="true">R</span><div><p>RucHiGo account</p><h1>My profile</h1></div></header>
-  <h2>Log in to see your orders and refunds</h2>
-  <a class="rg-login" href="{{ url_for('users.login') }}">Log in</a>
-{% endif %}
-</div></div>
+
+
+<div class="rg-account">
+
+    <div class="rg-wrap">
+
+        {% if logged_in %}
+
+        {% set name = (customer.name or '')|trim %}
+
+        <!-- ==================================
+             PROFILE HEADER
+        =================================== -->
+
+        <header class="rg-hero">
+
+            <span class="rg-avatar" aria-hidden="true">
+                {{ name[:1]|upper or 'R' }}
+            </span>
+
+            <div>
+                <p>RucHiGo account</p>
+
+                <h1>{{ name or 'My profile' }}</h1>
+            </div>
+
+        </header>
+
+
+        <!-- ==================================
+             MY FAVOURITES
+        =================================== -->
+
+        <h2>Your favourites</h2>
+
+        <nav class="rg-list"
+             aria-label="Your favourites">
+
+            <a href="/favourites"
+               class="rg-row rg-favourite">
+
+                <span class="rg-icon"
+                      aria-hidden="true">
+
+                    <i class="fa fa-heart"></i>
+
+                </span>
+
+                <div class="rg-favourite-content">
+
+                    <span class="rg-favourite-title">
+                        My Favourites
+                    </span>
+
+                    <span class="rg-favourite-subtitle">
+                        Saved restaurants, food &amp; grocery items
+                    </span>
+
+                </div>
+
+                <span class="rg-arrow"
+                      aria-hidden="true">
+                    ›
+                </span>
+
+            </a>
+
+        </nav>
+
+
+        <!-- ==================================
+             ORDERS AND PAYMENTS
+        =================================== -->
+
+        <h2>Orders &amp; payments</h2>
+
+        <nav class="rg-list"
+             aria-label="Orders and payments">
+
+            {{ action(
+                'myorders',
+                'Track My Orders',
+                '⌖'
+            ) }}
+
+            {{ action(
+                'order_history',
+                'Order History',
+                '☷'
+            ) }}
+
+            {{ action(
+                'customer_refunds_page',
+                'My Refunds',
+                '₹',
+                'rg-refund'
+            ) }}
+
+            {{ action(
+                'wallet',
+                'Wallet & Rewards',
+                '☆'
+            ) }}
+
+        </nav>
+
+
+        <!-- ==================================
+             ACCOUNT DETAILS
+        =================================== -->
+
+        <h2>Account details</h2>
+
+        <div class="rg-list">
+
+            <dl>
+
+                <div>
+                    <dt>Email</dt>
+                    <dd>{{ customer.email or '—' }}</dd>
+                </div>
+
+                <div>
+                    <dt>Phone</dt>
+                    <dd>{{ customer.mobile or '—' }}</dd>
+                </div>
+
+            </dl>
+
+            {{ action(
+                'edit_profile',
+                'Edit Profile',
+                '✎'
+            ) }}
+
+        </div>
+
+
+        <!-- ==================================
+             LOGOUT BUTTON
+        =================================== -->
+
+        <button type="button"
+                id="rg-logout"
+                class="rg-logout">
+
+            Log out
+
+        </button>
+
+
+        <!-- ==================================
+             LOGOUT CONFIRMATION
+        =================================== -->
+
+        <dialog id="rg-confirm"
+                aria-labelledby="rg-question">
+
+            <strong id="rg-question">
+                Log out of RucHiGo?
+            </strong>
+
+            <form method="dialog">
+
+                <button autofocus>
+                    Cancel
+                </button>
+
+                <a href="{{ url_for('logout') }}">
+                    Log out
+                </a>
+
+            </form>
+
+        </dialog>
+
+
+        <script>
+
+        (() => {
+
+            const dialog = document.getElementById(
+                'rg-confirm'
+            );
+
+            const logoutButton = document.getElementById(
+                'rg-logout'
+            );
+
+            logoutButton.addEventListener('click', () => {
+
+                dialog.showModal();
+
+            });
+
+            dialog.addEventListener('click', event => {
+
+                if (event.target === dialog) {
+                    dialog.close();
+                }
+
+            });
+
+        })();
+
+        </script>
+
+
+        {% else %}
+
+
+        <!-- ==================================
+             LOGGED OUT PROFILE
+        =================================== -->
+
+        <header class="rg-hero">
+
+            <span class="rg-avatar"
+                  aria-hidden="true">
+                R
+            </span>
+
+            <div>
+
+                <p>RucHiGo account</p>
+
+                <h1>My profile</h1>
+
+            </div>
+
+        </header>
+
+        <h2>
+            Log in to see your orders and refunds
+        </h2>
+
+        <a class="rg-login"
+           href="{{ url_for('users.login') }}">
+
+            Log in
+
+        </a>
+
+
+        {% endif %}
+
+    </div>
+
+</div>
+
 {% endblock %}
