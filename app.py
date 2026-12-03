@@ -253,6 +253,11 @@ app.register_blueprint(admin_reviews_bp)
 from favourites_routes import favourites_bp
 
 app.register_blueprint(favourites_bp)
+
+
+from home_coupon_routes import register_home_coupon_routes
+
+register_home_coupon_routes(app)
 # ================= RESTAURANT PARTNERS FLUTTER API =================
 
 from restaurant_partner_api import register_restaurant_partner_api
@@ -8668,206 +8673,149 @@ def generate_map_link(lat, lng, house_no=None, landmark=None, city=None, state=N
 # Assume order_time is in UTC
 
 
-
-
 @app.route("/place_order", methods=["POST"])
-
 def place_order():
+    from coupon_service import CouponError, check_coupon, record_redemption, money
+    from models import Customer, DeliveryLocationSettings
 
+    requested_coupon = (request.form.get("coupon_code") or "").strip()
+    coupon_customer = None
+    coupon = None
+    coupon_discount = 0.0
+    coupon_verified = {}
+    coupon_original_subtotal = 0.0
+    coupon_item_offer_discount = 0.0
+    coupon_offer_id = None
+
+    def reject_coupon(message):
+        db.session.rollback()
+        flash(str(message), "warning")
+        return redirect(request.referrer or url_for("home"))
+
+    if requested_coupon:
+        if not app.config.get("RUCHIGO_WEBSITE_COUPONS_ENABLED", False):
+            return reject_coupon("Website coupon redemption is not enabled yet.")
+        if (request.form.get("payment_type") or "").strip().lower() != "cod":
+            return reject_coupon("Website coupons currently require Cash on Delivery.")
+        coupon_customer = get_authenticated_customer()
+        if not isinstance(coupon_customer, Customer):
+            return reject_coupon("Please sign in to apply a coupon.")
+        # The old website manual offer / coin flow is separate from automatic
+        # menu offers. Do not stack it with coupons until it is unified.
+        if (request.form.get("apply_offer") or "").lower() in {"true", "1", "yes", "on"}:
+            return reject_coupon("Remove the manually applied restaurant offer before using a coupon.")
+        try:
+            if int(request.form.get("redeem_coins") or 0) != 0:
+                return reject_coupon("Coupons cannot be combined with reward coin redemption yet.")
+        except (TypeError, ValueError):
+            return reject_coupon("Invalid reward coin selection.")
     # ========================================================
-
     # BASIC DETAILS
-
     # ========================================================
-
     name = request.form.get("name")
-
     phone = request.form.get("phone")
-
     email = request.form.get("email")
-
     alt_phone = request.form.get("alt_phone")
-
-    payment_type = request.form.get("payment_type")
-
+    payment_type = "COD" if requested_coupon else request.form.get("payment_type")
     address_type = request.form.get("address_type")
-
     house_no = request.form.get("house_no")
-
     landmark = request.form.get("landmark")
-
     city = request.form.get("city")
-
     state = request.form.get("state")
-
     pincode = request.form.get("pincode")
-
     delivery_note = request.form.get("delivery_note")
-
     restaurant_id = int(
-
         request.form.get("restaurant_id")
-
     )
-
     device_fingerprint = request.form.get(
-
         "device_fingerprint"
-
     )
-
     order_type = request.form.get(
-
         "order_type"
-
     )
-
     # ========================================================
-
     # LOCATION
-
     # ========================================================
-
     customer_lat = safe_float(
-
         request.form.get("customer_lat")
-
         or request.form.get("lat")
-
     )
-
     customer_lng = safe_float(
-
         request.form.get("customer_lng")
-
         or request.form.get("lng")
-
     )
-
     # ========================================================
-
     # ITEMS
-
     # ========================================================
-
     item_names = request.form.getlist(
-
         "item_name[]"
-
     )
-
     quantities = request.form.getlist(
-
         "quantity[]"
-
     )
-
     prices = request.form.getlist(
-
         "price[]"
-
     )
-
     weights = request.form.getlist(
-
         "weight[]"
-
     )
-
     categories = request.form.getlist(
-
         "category[]"
-
     )
-
     if not item_names:
-
         flash(
-
             "Cart is empty",
-
             "danger"
-
         )
-
         return redirect("/")
-
     # ========================================================
-
     # RESTAURANT
-
     # ========================================================
-
     restaurant = Restaurant.query.get_or_404(
-
         restaurant_id
-
     )
-
     # ========================================================
-
     # RESTAURANT STATUS
-
     # ========================================================
-
     if not restaurant.can_accept_orders:
-
         flash(
-
             f"{restaurant.name} is closed now",
-
             "warning"
-
         )
-
         return redirect(
-
             request.referrer
-
             or url_for("home")
-
         )
-
     # ========================================================
     # VALIDATE MENU REFERENCES BEFORE SAVING ANY ORDER
     # ========================================================
     from models import MenuItem
-
     submitted_menu_ids = request.form.getlist("food_item_id[]")
-
     def invalid_cart(message):
         flash(message, "danger")
         return redirect(request.referrer or url_for("home"))
-
     if len(quantities) != len(item_names) or len(prices) != len(item_names):
         return invalid_cart("Invalid cart. Please refresh and try again.")
-
     if submitted_menu_ids and len(submitted_menu_ids) != len(item_names):
         return invalid_cart("Invalid item references. Please refresh your cart.")
-
     verified_menu_items = {}
-
     for i, item_name in enumerate(item_names):
         try:
             qty = int(quantities[i])
         except (TypeError, ValueError):
             return invalid_cart("Invalid item quantity. Please refresh your cart.")
-
         if qty <= 0:
             continue
-
         if submitted_menu_ids:
             # Preferred: original database ID from the checkout form.
             try:
                 menu_id = int(submitted_menu_ids[i])
             except (TypeError, ValueError):
                 return invalid_cart("Invalid menu item. Please refresh your cart.")
-
             menu_item = MenuItem.query.filter_by(
                 id=menu_id,
                 restaurant_id=restaurant_id,
             ).one_or_none()
-
             if menu_item is None or menu_item.name != item_name:
                 return invalid_cart("A cart item has changed. Please refresh your cart.")
         else:
@@ -8877,876 +8825,558 @@ def place_order():
                 restaurant_id=restaurant_id,
                 name=item_name,
             ).limit(2).all()
-
             if len(candidates) != 1:
                 return invalid_cart(
                     f"Cannot uniquely identify {item_name}. Please refresh your cart."
                 )
             menu_item = candidates[0]
-
         verified_menu_items[i] = menu_item
-
     if not verified_menu_items:
         return invalid_cart("Cart is empty.")
-
     # ========================================================
-
     # ITEMS TOTAL
-
     # ========================================================
-
-    items_total = 0
-
-    for i in range(len(item_names)):
-
-        qty = int(
-
-            quantities[i]
-
-        )
-
-        price = float(
-
-            prices[i]
-
-        )
-
-        items_total += (
-
-            qty * price
-
-        )
-
-    # ========================================================
-
-    # LOCATION VALIDATION
-
-    # ========================================================
-
-    if (
-
-        customer_lat is None
-
-        or customer_lng is None
-
-    ):
-
-        flash(
-
-            "Please select delivery location",
-
-            "danger"
-
-        )
-
-        return redirect(
-
-            request.referrer
-
-            or url_for("home")
-
-        )
-
-    # ========================================================
-
-    # DISTANCE
-
-    # ========================================================
-
-    # Restaurant coordinates are required
-
-    if restaurant.latitude is None or restaurant.longitude is None:
-
-        return jsonify({
-
-            "success": False,
-
-            "message": "Restaurant delivery location is unavailable."
-
-        }), 400
-
-    distance_km = calculate_distance_km(
-
-        restaurant.latitude,
-
-        restaurant.longitude,
-
-        customer_lat,
-
-        customer_lng
-
-    )
-
-    # Google Routes API failed
-
-    if distance_km is None:
-
-        return jsonify({
-
-            "success": False,
-
-            "distance_km": None,
-
-            "delivery_charge": None,
-
-            "message": "Unable to calculate delivery distance. Please try again."
-
-        }), 503
-
-    # ========================================================
-
-    # DELIVERY RADIUS
-
-    # ========================================================
-
-    # ========================================================
-
-    # DELIVERY RADIUS CHECK
-
-    # ========================================================
-
-    if (
-
-        restaurant.delivery_radius_km is not None
-
-        and distance_km > restaurant.delivery_radius_km
-
-    ):
-
-        return jsonify({
-
-            "success": False,
-
-            "distance_km": round(
-
-                distance_km,
-
-                2
-
-            ),
-
-            "delivery_charge": None,
-
-            "max_delivery_km": float(
-
-                restaurant.delivery_radius_km
-
-            ),
-
-            "message": (
-
-                "🚫 This restaurant is not delivering "
-
-                "to your location.\n"
-
-                f"Delivery is available up to "
-
-                f"{restaurant.delivery_radius_km:g} km.\n"
-
-                "Please move the map pin inside the "
-
-                "delivery area.\n"
-
-                "Need help? Please contact "
-
-                "RucHiGo Management."
-
-            )
-
-        }), 400
-
-    # ========================================================
-
-    # DELIVERY CHARGE
-
-    # ========================================================
-
-    delivery_charge, delivery_msg = calculate_delivery_charge(
-
-        distance_km=distance_km,
-
-        items_total=items_total,
-
-        restaurant=restaurant
-
-    )
-
-    # Delivery pricing unavailable
-
-    if delivery_charge is None:
-
-        return jsonify({
-
-            "success": False,
-
-            "distance_km": round(distance_km, 2),
-
-            "delivery_charge": None,
-
-            "message": delivery_msg or "Delivery is currently unavailable."
-
-        }), 400
-
-    # ========================================================
-
-    # NORMALIZE PHONE
-
-    # ========================================================
-
-    if phone:
-
-        phone = (
-
-            phone
-
-            .replace("+91", "")
-
-            .replace(" ", "")
-
-            .strip()
-
-        )
-
-    # ========================================================
-
-    # COMBINED DELIVERY
-
-    # ========================================================
-
-    from datetime import timedelta
-
-    combined_delivery = False
-
-    if (
-
-        phone
-
-        and house_no
-
-        and pincode
-
-    ):
-
-        print(
-
-            "\n========== COMBINED DELIVERY DEBUG =========="
-
-        )
-
-        print(
-
-            "Normalized Phone:",
-
-            phone
-
-        )
-
-        print(
-
-            "House No:",
-
-            house_no
-
-        )
-
-        print(
-
-            "Pincode:",
-
-            pincode
-
-        )
-
-        print(
-
-            "Restaurant ID:",
-
-            restaurant_id
-
-        )
-
-        existing_order = (
-
-            Order.query
-
-            .filter(
-
-                Order.phone.contains(
-
-                    phone
-
-                ),
-
-                Order.house_no
-
-                == house_no,
-
-                Order.pincode
-
-                == pincode,
-
-                Order.restaurant_id
-
-                != restaurant_id,
-
-                Order.created_at
-
-                >= (
-
-                    datetime.utcnow()
-
-                    - timedelta(
-
-                        minutes=10
-
-                    )
-
-                )
-
-            )
-
-            .order_by(
-
-                Order.created_at.desc()
-
-            )
-
-            .first()
-
-        )
-
-        print(
-
-            "Existing Order:",
-
-            existing_order
-
-        )
-
-        if existing_order:
-
-            time_diff = (
-
-                datetime.utcnow()
-
-                - existing_order.created_at
-
-            )
-
-            existing_status = (
-
-                existing_order.status
-
-                or ""
-
-            ).lower()
-
-            if (
-
-                time_diff.total_seconds()
-
-                <= 600
-
-                and existing_status
-
-                not in [
-
-                    "delivered",
-
-                    "cancelled",
-
-                    "refunded"
-
-                ]
-
-            ):
-
-                print(
-
-                    "✅ Combined delivery activated"
-
-                )
-
-                print(
-
-                    "Old delivery charge:",
-
-                    delivery_charge
-
-                )
-
-                delivery_charge = max(
-
-                    10,
-
-                    round(
-
-                        delivery_charge
-
-                        * 0.3
-
-                    )
-
-                )
-
-                delivery_msg = (
-
-                    "Combined delivery applied"
-
-                )
-
-                combined_delivery = True
-
-                print(
-
-                    "New delivery charge:",
-
-                    delivery_charge
-
-                )
-
-    # ========================================================
-
-    # FINAL TOTAL
-
-    # ========================================================
-
-    final_total = round(
-
-        items_total
-
-        + delivery_charge,
-
-        2
-
-    )
-
-    # ========================================================
-
-    # MAP LINK
-
-    # ========================================================
-
-    map_link = generate_map_link(
-
-        customer_lat,
-
-        customer_lng,
-
-        house_no,
-
-        landmark,
-
-        city,
-
-        state,
-
-        pincode
-
-    )
-
-    # ========================================================
-
-    # PAYMENT STATE
-
-    # ========================================================
-
-    if payment_type == "Online":
-
-        order_status = (
-
-            "Pending Payment"
-
-        )
-
-        payment_source = (
-
-            "Checkout"
-
-        )
-
+    if requested_coupon:
+        # Never derive coupon eligibility from client prices or quantities
+        # that have not passed validation. Use the same helpers as the app.
+        try:
+            location = db.session.get(DeliveryLocationSettings, restaurant.delivery_location_id) if restaurant.delivery_location_id else None
+            if (location is None or not location.is_active or
+                    not location.restaurant_ordering_enabled or not location.delivery_enabled):
+                raise CouponError("Ordering is not available in this service area.")
+            if str(restaurant.status or "").strip().lower() != "active":
+                raise CouponError("This store is currently unavailable.")
+            if getattr(restaurant, "is_limited_drop", False):
+                raise CouponError("Coupons are not available for Limited Drop orders yet.")
+            if len(verified_menu_items) != len(item_names):
+                raise CouponError("Invalid quantity. Refresh your cart.")
+            if len(weights) != len(item_names):
+                raise CouponError("Invalid item options. Refresh your cart.")
+            original_subtotal = money(0)
+            seen_variants = set()
+            for i, menu_item in verified_menu_items.items():
+                qty = int(quantities[i])
+                if not 1 <= qty <= 99:
+                    raise CouponError("Item quantities must be between 1 and 99.")
+                if str(menu_item.availability or "").strip().lower() not in {"yes", "true", "1"}:
+                    raise CouponError(f"{menu_item.name} is currently unavailable.")
+                variant = _server_cart_variant(menu_item, weights[i])
+                if variant is None:
+                    raise CouponError(f"Selected option for {menu_item.name} is unavailable. Refresh your cart.")
+                variant_key = (menu_item.id, str(variant.get("weight") or ""))
+                if variant_key in seen_variants:
+                    raise CouponError("Duplicate item options. Refresh your cart.")
+                seen_variants.add(variant_key)
+                original = money(variant["price"])
+                if original <= 0:
+                    raise CouponError("Invalid menu price. Refresh your cart.")
+                original_subtotal += original * qty
+                coupon_verified[i] = {"variant": variant, "original": original, "quantity": qty}
+            offers = get_active_item_offers(restaurant.id)
+            net_subtotal = money(0)
+            for i, verified in coupon_verified.items():
+                menu_item = verified_menu_items[i]
+                offer = get_applicable_item_offer(menu_item, offers, cart_subtotal=float(original_subtotal))
+                price = money(calculate_item_offer_price(float(verified["original"]), offer))
+                if money(prices[i]) != price:
+                    raise CouponError(f"Price changed for {menu_item.name}. Refresh your cart and apply the coupon again.")
+                verified["price"] = price
+                if offer is not None and price < verified["original"] and coupon_offer_id is None:
+                    coupon_offer_id = offer.id
+                net_subtotal += price * verified["quantity"]
+            items_total = float(money(net_subtotal))
+            coupon_original_subtotal = float(money(original_subtotal))
+            coupon_item_offer_discount = float(money(original_subtotal - net_subtotal))
+        except (CouponError, TypeError, ValueError, OverflowError, KeyError) as e:
+            return reject_coupon(str(e) if isinstance(e, CouponError) else "Unable to verify cart prices. Refresh your cart.")
     else:
-
-        order_status = (
-
-            "Pending"
-
-        )
-
-        payment_source = (
-
-            "COD"
-
-        )
-
+        # Preserve the existing non-coupon calculation.
+        items_total = 0
+        for i in range(len(item_names)):
+            qty = int(quantities[i])
+            price = float(prices[i])
+            items_total += qty * price
     # ========================================================
-
-    # CREATE ORDER
-
+    # LOCATION VALIDATION
     # ========================================================
-
-    new_order = Order(
-
-        restaurant_id=
-
-            restaurant_id,
-
-        delivery_location_id=restaurant.delivery_location_id,
-
-        customer_id=(
-
-            current_user.id
-
-            if current_user.is_authenticated
-
-            else None
-
-        ),
-
-        customer_name=
-
-            name,
-
-        phone=
-
-            phone,
-
-        email=
-
-            email,
-
-        alt_phone=
-
-            alt_phone,
-
-        house_no=
-
-            house_no,
-
-        landmark=
-
-            landmark,
-
-        city=
-
-            city,
-
-        state=
-
-            state,
-
-        pincode=
-
-            pincode,
-
-        address_type=
-
-            address_type,
-
-        delivery_note=
-
-            delivery_note,
-
-        payment_type=
-
-            payment_type,
-
-        # PAYMENT
-
-        payment_status=
-
-            "Pending",
-
-        payment_verified=
-
-            False,
-
-        status=
-
-            order_status,
-
-        payment_source=
-
-            payment_source,
-
-        # OTHER
-
-        device_fingerprint=
-
-            device_fingerprint,
-
-        order_type=
-
-            order_type,
-
-        items_total=
-
-            items_total,
-
-        delivery_charge=
-
-            delivery_charge,
-
-        final_total=
-
-            final_total,
-
-        latitude=
-
-            customer_lat,
-
-        longitude=
-
-            customer_lng,
-
-        distance_km=
-
-            round(
-
-                distance_km,
-
-                2
-
-            ),
-
-        map_link=
-
-            map_link,
-
-        otp=
-
-            generate_otp(),
-
-        created_at=
-
-            datetime.utcnow()
-
-    )
-
-    # ========================================================
-
-    # SAVE ORDER FIRST
-
-    # ========================================================
-
-    db.session.add(
-
-        new_order
-
-    )
-
-    db.session.commit()
-
-    print(
-
-        "PAYMENT RECEIVED:",
-
-        payment_type
-
-    )
-
-    print(
-
-        request.form.to_dict(
-
-            flat=False
-
-        )
-
-    )
-
-    # ========================================================
-
-    # COINS REDEMPTION
-
-    # ========================================================
-
-    coins_to_redeem = int(
-
-        request.form.get(
-
-            "redeem_coins"
-
-        )
-
-        or 0
-
-    )
-
     if (
-
-        coins_to_redeem > 0
-
-        and session.get(
-
-            "customer_id"
-
-        )
-
+        customer_lat is None
+        or customer_lng is None
     ):
-
-        success, msg, redeem_amount = (
-
-            redeem_coins(
-
-                customer_id=
-
-                    session.get(
-
-                        "customer_id"
-
-                    ),
-
-                coins_to_redeem=
-
-                    coins_to_redeem,
-
-                order_id=
-
-                    new_order.id,
-
-                order_total=(
-
-                    new_order.items_total
-
-                    + new_order.delivery_charge
-
-                )
-
-            )
-
+        flash(
+            "Please select delivery location",
+            "danger"
         )
-
-        if success:
-
-            new_order.final_total -= (
-
-                redeem_amount
-
-            )
-
-            db.session.commit()
-
-            flash(
-
-                msg,
-
-                "success"
-
-            )
-
-        else:
-
-            flash(
-
-                msg,
-
-                "warning"
-
-            )
-
-    # ========================================================
-
-    # ORDER CODE
-
-    # ========================================================
-
-    new_order.order_id = (
-
-        generate_order_code(
-
-            new_order.id
-
+        return redirect(
+            request.referrer
+            or url_for("home")
         )
-
+    # ========================================================
+    # DISTANCE
+    # ========================================================
+    # Restaurant coordinates are required
+    if restaurant.latitude is None or restaurant.longitude is None:
+        return jsonify({
+            "success": False,
+            "message": "Restaurant delivery location is unavailable."
+        }), 400
+    distance_km = calculate_distance_km(
+        restaurant.latitude,
+        restaurant.longitude,
+        customer_lat,
+        customer_lng
     )
-
-    db.session.commit()
-
+    # Google Routes API failed
+    if distance_km is None:
+        return jsonify({
+            "success": False,
+            "distance_km": None,
+            "delivery_charge": None,
+            "message": "Unable to calculate delivery distance. Please try again."
+        }), 503
     # ========================================================
-
-    # ORDER ITEMS
-
-   
+    # DELIVERY RADIUS
     # ========================================================
-    # ORDER ITEMS + SETTLEMENT SNAPSHOTS
     # ========================================================
-    from models import MenuItem, SettlementLine, RestaurantSettlementTerms
-    from settlement_service import (
-        create_settlement_line,
-        DEFAULT_COMMISSION_PERCENT,
-    )
-
-    for i in range(len(item_names)):
-        qty = int(quantities[i])
-        if qty <= 0:
-            continue
-
-        item_price = round(float(prices[i]), 2)
-
-        # Use the menu item resolved before any order was saved.
-        menu_item = verified_menu_items[i]
-        extra = menu_item.extra_data or {}
-
-        # Preserve existing settlement price calculations.
-        original_unit_price = float(
-            extra.get("original_price")
-            or menu_item.price
-            or item_price
-        )
-        saved_mrp = float(
-            menu_item.mrp
-            or extra.get("mrp")
-            or original_unit_price
-        )
-        food_item_id = menu_item.id
-
-        discount = (
-            round(
-                max(0.0, original_unit_price - item_price)
-                / original_unit_price * 100,
-                2,
-            )
-            if original_unit_price > 0
-            else 0.0
-        )
-
-        order_item = OrderItem(
-            order_id=new_order.id,
-            item_name=menu_item.name,
-            quantity=qty,
-            price=item_price,
-            food_item_id=food_item_id,
-            original_unit_price=original_unit_price,
-            mrp=saved_mrp,
-            discount=discount,
-            weight=weights[i] if i < len(weights) else "",
-            category=categories[i] if i < len(categories) else "",
-        )
-        db.session.add(order_item)
-        db.session.flush()  # ensures order_item.id exists
-
-        # SettlementLine has no separate discount column. Use the actual
-        # discounted amount as the effective settlement price so the
-        # current calculation helper accepts discounted items and applies
-        # commission to the actual item amount charged.
-        create_settlement_line(
-            db,
-            SettlementLine,
-            new_order,
-            order_item,
-            restaurant_unit_price=item_price,
-            customer_unit_price=item_price,
-            commission_percent=(
-                db.session.query(RestaurantSettlementTerms.commission_percent)
-                .filter_by(restaurant_id=restaurant_id)
-                .scalar()
-                or DEFAULT_COMMISSION_PERCENT
+    # DELIVERY RADIUS CHECK
+    # ========================================================
+    if (
+        restaurant.delivery_radius_km is not None
+        and distance_km > restaurant.delivery_radius_km
+    ):
+        return jsonify({
+            "success": False,
+            "distance_km": round(
+                distance_km,
+                2
             ),
+            "delivery_charge": None,
+            "max_delivery_km": float(
+                restaurant.delivery_radius_km
+            ),
+            "message": (
+                "🚫 This restaurant is not delivering "
+                "to your location.\n"
+                f"Delivery is available up to "
+                f"{restaurant.delivery_radius_km:g} km.\n"
+                "Please move the map pin inside the "
+                "delivery area.\n"
+                "Need help? Please contact "
+                "RucHiGo Management."
+            )
+        }), 400
+    # ========================================================
+    # DELIVERY CHARGE
+    # ========================================================
+    delivery_charge, delivery_msg = calculate_delivery_charge(
+        distance_km=distance_km,
+        items_total=items_total,
+        restaurant=restaurant
+    )
+    # Delivery pricing unavailable
+    if delivery_charge is None:
+        return jsonify({
+            "success": False,
+            "distance_km": round(distance_km, 2),
+            "delivery_charge": None,
+            "message": delivery_msg or "Delivery is currently unavailable."
+        }), 400
+    # ========================================================
+    # NORMALIZE PHONE
+    # ========================================================
+    if phone:
+        phone = (
+            phone
+            .replace("+91", "")
+            .replace(" ", "")
+            .strip()
         )
-
-    db.session.commit()
-
+    # ========================================================
+    # COMBINED DELIVERY
+    # ========================================================
+    from datetime import timedelta
+    combined_delivery = False
+    if (
+        phone
+        and house_no
+        and pincode
+    ):
+        print(
+            "\n========== COMBINED DELIVERY DEBUG =========="
+        )
+        print(
+            "Normalized Phone:",
+            phone
+        )
+        print(
+            "House No:",
+            house_no
+        )
+        print(
+            "Pincode:",
+            pincode
+        )
+        print(
+            "Restaurant ID:",
+            restaurant_id
+        )
+        existing_order = (
+            Order.query
+            .filter(
+                Order.phone.contains(
+                    phone
+                ),
+                Order.house_no
+                == house_no,
+                Order.pincode
+                == pincode,
+                Order.restaurant_id
+                != restaurant_id,
+                Order.created_at
+                >= (
+                    datetime.utcnow()
+                    - timedelta(
+                        minutes=10
+                    )
+                )
+            )
+            .order_by(
+                Order.created_at.desc()
+            )
+            .first()
+        )
+        print(
+            "Existing Order:",
+            existing_order
+        )
+        if existing_order:
+            time_diff = (
+                datetime.utcnow()
+                - existing_order.created_at
+            )
+            existing_status = (
+                existing_order.status
+                or ""
+            ).lower()
+            if (
+                time_diff.total_seconds()
+                <= 600
+                and existing_status
+                not in [
+                    "delivered",
+                    "cancelled",
+                    "refunded"
+                ]
+            ):
+                print(
+                    "✅ Combined delivery activated"
+                )
+                print(
+                    "Old delivery charge:",
+                    delivery_charge
+                )
+                delivery_charge = max(
+                    10,
+                    round(
+                        delivery_charge
+                        * 0.3
+                    )
+                )
+                delivery_msg = (
+                    "Combined delivery applied"
+                )
+                combined_delivery = True
+                print(
+                    "New delivery charge:",
+                    delivery_charge
+                )
+    # ========================================================
+    # FINAL TOTAL
+    # ========================================================
+    final_total = round(
+        items_total
+        + delivery_charge,
+        2
+    )
+    # ========================================================
+    # MAP LINK
+    # ========================================================
+    map_link = generate_map_link(
+        customer_lat,
+        customer_lng,
+        house_no,
+        landmark,
+        city,
+        state,
+        pincode
+    )
+    # ========================================================
+    # PAYMENT STATE
+    # ========================================================
+    if payment_type == "Online":
+        order_status = (
+            "Pending Payment"
+        )
+        payment_source = (
+            "Checkout"
+        )
+    else:
+        order_status = (
+            "Pending"
+        )
+        payment_source = (
+            "COD"
+        )
+    # ========================================================
+    # CREATE ORDER
+    # ========================================================
+    try:
+        if requested_coupon:
+            # PostgreSQL row lock is held until the final order/items/ledger commit.
+            # No external notifications or intermediate commits before that point.
+            if not restaurant.can_accept_orders:
+                raise CouponError("This store is currently closed.")
+            coupon, discount = check_coupon(
+                requested_coupon, coupon_customer.id, items_total,
+                restaurant.delivery_location_id, payment_type, lock=True,
+            )
+            if money(request.form.get("expected_coupon_discount")) != discount:
+                raise CouponError("Coupon savings changed. Please apply the code again.")
+            coupon_discount = float(discount)
+            final_total = float(money(final_total) - discount)
+        new_order = Order(
+            restaurant_id=
+                restaurant_id,
+            delivery_location_id=restaurant.delivery_location_id,
+            customer_id=(
+                coupon_customer.id if requested_coupon else (
+                    current_user.id if current_user.is_authenticated else None
+                )
+            ),
+            customer_name=
+                name,
+            phone=
+                phone,
+            email=
+                email,
+            alt_phone=
+                alt_phone,
+            house_no=
+                house_no,
+            landmark=
+                landmark,
+            city=
+                city,
+            state=
+                state,
+            pincode=
+                pincode,
+            address_type=
+                address_type,
+            delivery_note=
+                delivery_note,
+            payment_type=
+                payment_type,
+            # PAYMENT
+            payment_status=
+                "Pending",
+            payment_verified=
+                False,
+            status=
+                order_status,
+            payment_source=
+                payment_source,
+            # OTHER
+            device_fingerprint=
+                device_fingerprint,
+            order_type=
+                order_type,
+            items_total=
+                coupon_original_subtotal if requested_coupon else items_total,
+            delivery_charge=
+                delivery_charge,
+            final_total=
+                final_total,
+            latitude=
+                customer_lat,
+            longitude=
+                customer_lng,
+            distance_km=
+                round(
+                    distance_km,
+                    2
+                ),
+            map_link=
+                map_link,
+            otp=
+                generate_otp(),
+            created_at=
+                datetime.utcnow()
+        )
+        # ========================================================
+        # SAVE ORDER FIRST
+        # ========================================================
+        db.session.add(
+            new_order
+        )
+        if requested_coupon:
+            new_order.discount = coupon_discount
+            new_order.coupon_used = coupon.code
+            new_order.restaurant_offer_discount = coupon_item_offer_discount
+            if coupon_offer_id is not None:
+                new_order.restaurant_offer_id = coupon_offer_id
+            db.session.flush()
+            record_redemption(coupon, new_order, discount)
+        else:
+            db.session.commit()
+        print(
+            "PAYMENT RECEIVED:",
+            payment_type
+        )
+        # ========================================================
+        # COINS REDEMPTION
+        # ========================================================
+        coins_to_redeem = int(
+            request.form.get(
+                "redeem_coins"
+            )
+            or 0
+        )
+        if (
+            not requested_coupon
+            and coins_to_redeem > 0
+            and session.get(
+                "customer_id"
+            )
+        ):
+            success, msg, redeem_amount = (
+                redeem_coins(
+                    customer_id=
+                        session.get(
+                            "customer_id"
+                        ),
+                    coins_to_redeem=
+                        coins_to_redeem,
+                    order_id=
+                        new_order.id,
+                    order_total=(
+                        new_order.items_total
+                        + new_order.delivery_charge
+                    )
+                )
+            )
+            if success:
+                new_order.final_total -= (
+                    redeem_amount
+                )
+                db.session.commit()
+                flash(
+                    msg,
+                    "success"
+                )
+            else:
+                flash(
+                    msg,
+                    "warning"
+                )
+        # ========================================================
+        # ORDER CODE
+        # ========================================================
+        new_order.order_id = (
+            generate_order_code(
+                new_order.id
+            )
+        )
+        if not requested_coupon:
+            db.session.commit()
+        # ========================================================
+        # ORDER ITEMS
+        # ========================================================
+        # ORDER ITEMS + SETTLEMENT SNAPSHOTS
+        # ========================================================
+        from models import MenuItem, SettlementLine, RestaurantSettlementTerms
+        from settlement_service import (
+            create_settlement_line,
+            DEFAULT_COMMISSION_PERCENT,
+        )
+        for i in range(len(item_names)):
+            qty = int(quantities[i])
+            if qty <= 0:
+                continue
+            item_price = (float(coupon_verified[i]["price"]) if requested_coupon
+                          else round(float(prices[i]), 2))
+            # Use the menu item resolved before any order was saved.
+            menu_item = verified_menu_items[i]
+            extra = menu_item.extra_data or {}
+            # Preserve existing settlement price calculations.
+            original_unit_price = float(
+                extra.get("original_price")
+                or menu_item.price
+                or item_price
+            )
+            saved_mrp = float(
+                menu_item.mrp
+                or extra.get("mrp")
+                or original_unit_price
+            )
+            if requested_coupon:
+                original_unit_price = float(coupon_verified[i]["original"])
+                saved_mrp = float(coupon_verified[i]["variant"]["mrp"])
+            food_item_id = menu_item.id
+            discount = (
+                round(
+                    max(0.0, original_unit_price - item_price)
+                    / original_unit_price * 100,
+                    2,
+                )
+                if original_unit_price > 0
+                else 0.0
+            )
+            order_item = OrderItem(
+                order_id=new_order.id,
+                item_name=menu_item.name,
+                quantity=qty,
+                price=item_price,
+                food_item_id=food_item_id,
+                original_unit_price=original_unit_price,
+                mrp=saved_mrp,
+                discount=discount,
+                weight=(coupon_verified[i]["variant"]["weight"] if requested_coupon else (weights[i] if i < len(weights) else "")),
+                category=(menu_item.category or "Others") if requested_coupon else (categories[i] if i < len(categories) else ""),
+            )
+            if requested_coupon:
+                order_item.unit = menu_item.unit
+                order_item.item_type = menu_item.item_type
+                order_item.item_image = menu_item.image_url
+            db.session.add(order_item)
+            db.session.flush()  # ensures order_item.id exists
+            # SettlementLine has no separate discount column. Use the actual
+            # discounted amount as the effective settlement price so the
+            # current calculation helper accepts discounted items and applies
+            # commission to the actual item amount charged.
+            create_settlement_line(
+                db,
+                SettlementLine,
+                new_order,
+                order_item,
+                restaurant_unit_price=item_price,
+                customer_unit_price=item_price,
+                commission_percent=(
+                    db.session.query(RestaurantSettlementTerms.commission_percent)
+                    .filter_by(restaurant_id=restaurant_id)
+                    .scalar()
+                    or DEFAULT_COMMISSION_PERCENT
+                ),
+            )
+        db.session.commit()
+    except CouponError as e:
+        return reject_coupon(e)
+    except Exception:
+        db.session.rollback()
+        if not requested_coupon:
+            raise
+        app.logger.exception("Website coupon order transaction failed")
+        return reject_coupon("Unable to place this coupon order. Please try again.")
 
     # ========================================================
     # RESTAURANT PARTNER PUSH NOTIFICATION — COD ORDERS
@@ -9762,7 +9392,6 @@ def place_order():
             from restaurant_partner_api import (
                 send_restaurant_partner_new_order_notification,
             )
-
             sent_count = send_restaurant_partner_new_order_notification(
                 new_order.restaurant_id,
                 new_order,
@@ -9779,7 +9408,6 @@ def place_order():
             # interrupt the customer checkout flow.
             import traceback
             traceback.print_exc()
-
     # ========================================================
     # FIRST-ORDER WHATSAPP CONFIRMATION — WEBSITE COD ORDERS
     # ========================================================
@@ -9789,8 +9417,6 @@ def place_order():
     ):
         try:
             if is_first_customer_order(new_order):
-                
-
                 # Keep sent_at empty until Meta accepts the message.
                 new_order.whatsapp_confirmation_status = "pending"
                 new_order.whatsapp_confirmation_sent_at = None
@@ -9799,9 +9425,7 @@ def place_order():
                 )
                 new_order.whatsapp_confirmation_responded_at = None
                 db.session.commit()
-
                 sent = send_whatsapp_first_order_confirmation(new_order)
-
                 if sent:
                     new_order.whatsapp_confirmation_sent_at = datetime.utcnow()
                     db.session.commit()
@@ -9825,58 +9449,31 @@ def place_order():
         except Exception as e:
             db.session.rollback()
             print("❌ WEBSITE FIRST-ORDER WHATSAPP ERROR:", e)
-
-
     # ONLINE PAYMENT
-
     # ========================================================
-
     if payment_type == "Online":
-
         return redirect(
-
             url_for(
-
                 "payment_page",
-
                 order_id=
-
                     new_order.id
-
             )
-
         )
-
     # ========================================================
-
     # COD
-
     # ========================================================
-
     flash(
-
         f"Order placed successfully! "
-
         f"Order ID: {new_order.order_id}",
-
         "success"
-
     )
-
     return redirect(
-
         url_for(
-
             "order_placed",
-
             order_id=
-
                 new_order.order_id
-
         )
-
     )
-
 
 @app.route("/order-placed/<order_id>")
 def order_placed(order_id):
@@ -21521,23 +21118,70 @@ def join_order(data):
     join_room(room)
 
     print("🟢 Joined room:", room)
-
 def reconcile_razorpay_payment(order):
 
     if not order:
         return False
 
-    if order.payment_status == "Paid":
-        return True
-
-    if not order.payment_order_id:
-        return False
-
     try:
+
+        # =====================================================
+        # LOCK ORDER - PREVENT CONCURRENT PAYMENT UPDATES
+        # =====================================================
+
+        order = (
+            Order.query
+            .filter_by(id=order.id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+
+        if not order:
+            return False
+
+        # =====================================================
+        # PAYMENT REVIEW PROTECTION
+        # =====================================================
+
+        if order.payment_review_required:
+
+            print(
+                "PAYMENT REVIEW REQUIRED:",
+                order.order_id,
+                order.payment_review_reason
+            )
+
+            return False
+
+        required_method = str(
+            order.coupon_required_payment_method or ""
+        ).strip().lower()
+
+        # =====================================================
+        # ALREADY PAID - NORMAL ORDERS
+        # =====================================================
+
+        if (
+            order.payment_status == "Paid"
+            and order.payment_verified
+            and order.status != "Pending Payment"
+            and not required_method
+        ):
+            return True
+
+        if not order.payment_order_id:
+            return False
+
+        # =====================================================
+        # FETCH ACTUAL RAZORPAY PAYMENTS
+        # =====================================================
 
         payments = razorpay_client.order.payments(
             order.payment_order_id
         )
+
+        captured_payments = {}
 
         for payment in payments.get("items", []):
 
@@ -21545,60 +21189,126 @@ def reconcile_razorpay_payment(order):
                 "RAZORPAY CHECK:",
                 order.order_id,
                 payment.get("id"),
-                payment.get("status")
+                payment.get("status"),
+                payment.get("method"),
+                payment.get("amount")
             )
 
-            if payment.get("status") == "captured":
+            if payment.get("status") != "captured":
+                continue
 
-                order.payment_status = "Paid"
-                order.payment_verified = True
-                order.payment_type = "Online"
+            # Validate gateway order ownership
+            if (
+                not payment.get("id")
+                or payment.get("order_id")
+                != order.payment_order_id
+            ):
 
-                order.payment_id = payment.get("id")
-
-                order.payment_method_used = (
-                    payment.get("method", "")
-                    .upper()
+                app.logger.error(
+                    "Razorpay order mismatch: %s",
+                    order.order_id
                 )
 
-                order.payment_source = "RazorpayReconcile"
+                return False
 
-                order.payment_time = datetime.utcnow()
+            captured_payments[payment["id"]] = payment
 
-                acquirer_data = payment.get(
-                    "acquirer_data",
-                    {}
-                )
+        captured = list(captured_payments.values())
 
-                order.transaction_reference = (
-                    acquirer_data.get("upi_transaction_id")
-                    or acquirer_data.get("rrn")
-                    or acquirer_data.get(
-                        "bank_transaction_id"
-                    )
-                )
+        # =====================================================
+        # NO CAPTURED PAYMENT
+        # =====================================================
 
-                # Payment succeeded.
-                # Don't leave active order as Pending Payment.
-                if order.status == "Pending Payment":
-                    order.status = "Pending"
+        if not captured:
+            return False
 
-                db.session.commit()
+        # =====================================================
+        # DUPLICATE CAPTURED PAYMENTS
+        # =====================================================
 
-                print(
-                    "✅ PAYMENT RECOVERED:",
-                    order.order_id,
-                    payment.get("id")
-                )
+        if len(captured) > 1:
 
-                return True
+            review_payment = next(
+                (
+                    payment for payment in captured
+                    if payment["id"] != order.payment_id
+                ),
+                captured[0]
+            )
+
+            _hold_captured_payment(
+                order,
+                review_payment,
+                "Multiple captured payments detected"
+            )
+
+            return False
+
+        payment = captured[0]
+
+        # =====================================================
+        # VALIDATE AND SAVE CAPTURED PAYMENT
+        # =====================================================
+
+        # Shared helper from the updated mobile payment code.
+        #
+        # Checks:
+        # - Razorpay order ID
+        # - Captured payment status
+        # - Expected payment amount
+        # - Currency
+        # - Actual payment method
+        # - UPI coupon eligibility
+        # - Refund records
+        # - Cancelled / invalid order status
+        # - Duplicate payment protection
+
+        _save_captured_payment(
+            order,
+            payment,
+            source="RazorpayReconcile"
+        )
+
+        # =====================================================
+        # CHECK PAYMENT REVIEW RESULT
+        # =====================================================
+
+        if order.payment_review_required:
+
+            print(
+                "PAYMENT HELD FOR REVIEW:",
+                order.order_id,
+                order.payment_review_reason
+            )
+
+            return False
+
+        # =====================================================
+        # SUCCESSFULLY RECOVERED PAYMENT
+        # =====================================================
+
+        if (
+            order.payment_status == "Paid"
+            and order.payment_verified
+            and order.payment_id == payment.get("id")
+            and order.status != "Pending Payment"
+        ):
+
+            print(
+                "PAYMENT RECOVERED:",
+                order.order_id,
+                payment.get("id"),
+                order.payment_method_used
+            )
+
+            return True
 
     except Exception as e:
 
         db.session.rollback()
 
-        print(
-            "❌ RAZORPAY RECONCILE ERROR:",
+        app.logger.exception(
+            "RAZORPAY RECONCILE ERROR: %s",
             repr(e)
         )
 
@@ -27285,24 +26995,26 @@ def api_validate_cart():
 # from flask_validate_cart_grocery_variants.py
 
 # above this route (or import them).
-
-# ============================================================
-
-@app.route(
-
-    "/api/place-order",
-
-    methods=["POST"],
-
-)
-
+@app.route("/api/place-order", methods=["POST"])
 def api_place_order():
+    app.logger.info("PLACE ORDER: matched api_place_order")
+    from coupon_service import CouponError, check_coupon, record_redemption, money
+    from models import SettlementLine, RestaurantSettlementTerms
+    from settlement_service import (
+        create_settlement_line,
+        get_restaurant_commission_percent,
+    )
 
     data = request.get_json(
 
         silent=True
 
     ) or {}
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "message": "Invalid order request.",
+        }), 400
 
     # ========================================================
     # MANDATORY VERIFIED CUSTOMER LOGIN
@@ -27463,6 +27175,16 @@ def api_place_order():
 
     )
 
+    # Normalize payment types so status and coupon eligibility agree.
+    payment_type = {"cod": "COD", "online": "Online"}.get(
+        payment_type.lower()
+    )
+    if payment_type is None:
+        return jsonify({
+            "success": False,
+            "message": "Invalid payment method.",
+        }), 400
+
     # ========================================================
 
     # BASIC VALIDATION
@@ -27571,6 +27293,12 @@ def api_place_order():
 
                 "Please confirm delivery location."
 
+        }), 400
+
+    if not (-90 <= customer_lat <= 90 and -180 <= customer_lng <= 180):
+        return jsonify({
+            "success": False,
+            "message": "Please confirm a valid delivery location.",
         }), 400
 
     # ========================================================
@@ -28120,7 +27848,28 @@ def api_place_order():
 
     # ========================================================
 
+    coupon = None
+    coupon_discount = 0.0
+
     try:
+        # Validate and lock the campaign in the same transaction as the order.
+        requested_coupon = data.get("coupon_code")
+        if requested_coupon is not None and requested_coupon != "":
+            coupon, discount = check_coupon(
+                requested_coupon,
+                authenticated_customer.id,
+                discounted_items_total,
+                restaurant.delivery_location_id,
+                payment_type,
+                lock=True,
+            )
+            # Reject changed savings instead of silently changing the bill.
+            if money(data.get("expected_coupon_discount")) != discount:
+                raise CouponError(
+                    "Coupon savings changed. Please apply the code again."
+                )
+            coupon_discount = float(discount)
+            final_total = float(money(final_total) - discount)
 
         new_order = Order(
 
@@ -28252,6 +28001,13 @@ def api_place_order():
 
         # Persist the restaurant offer details. The Order model's
         # get_final_total() subtracts this from the original items subtotal.
+        if coupon is not None:
+            new_order.discount = coupon_discount
+            new_order.coupon_used = coupon.code
+            # Snapshot the specific gateway-method restriction for this order.
+            new_order.coupon_required_payment_method = (
+                "upi" if coupon.payment_method == "upi" else None
+            )
         new_order.original_delivery_charge = original_delivery_charge
         new_order.restaurant_offer_discount = restaurant_offer_discount
         if restaurant_offer_id is not None:
@@ -28270,6 +28026,9 @@ def api_place_order():
         # ====================================================
 
         db.session.flush()
+
+        if coupon is not None:
+            record_redemption(coupon, new_order, discount)
 
         # ====================================================
 
@@ -28292,6 +28051,11 @@ def api_place_order():
         # CREATE ORDER ITEMS
 
         # ====================================================
+
+        # Snapshot the agreed commission once for this entire order.
+        commission_percent = get_restaurant_commission_percent(
+            RestaurantSettlementTerms, new_order.restaurant_id
+        )
 
         for verified in verified_items:
 
@@ -28430,10 +28194,24 @@ def api_place_order():
 
                 )
 
-            db.session.add(
+            # Keep the verified original variant price for audits and edits.
+            if hasattr(OrderItem, "original_unit_price"):
+                order_item.original_unit_price = verified["original_price"]
 
-                order_item
+            db.session.add(order_item)
+            db.session.flush()
 
+            # Use the restaurant's verified item offer price before any
+            # platform coupon. Never allocate order.discount or delivery
+            # charges to this food settlement snapshot.
+            create_settlement_line(
+                db=db,
+                SettlementLine=SettlementLine,
+                order=new_order,
+                order_item=order_item,
+                restaurant_unit_price=verified["original_price"],
+                customer_unit_price=verified["price"],
+                commission_percent=commission_percent,
             )
 
         # ====================================================
@@ -28443,6 +28221,14 @@ def api_place_order():
         # ====================================================
 
         db.session.commit()
+
+    except CouponError as e:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "coupon_error": True,
+            "message": str(e),
+        }), 409
 
     except Exception as e:
 
@@ -28569,6 +28355,8 @@ def api_place_order():
             items_total,
 
         "restaurant_offer_discount": restaurant_offer_discount,
+        "coupon_discount": coupon_discount,
+        "coupon_code": new_order.coupon_used if coupon is not None else None,
 
         "delivery_charge":
 
@@ -28728,37 +28516,81 @@ def _paid_response(order):
     }), 200
 
 
+# RucHiGO: replace _save_captured_payment and the four mobile payment routes.
+# Keep existing _locked_customer_payment_order, _payment_error, _payment_text,
+# _paid_response, and _payment_amount_paise helpers. Apply schema additions first.
+# Do NOT enable online/UPI coupons before all other payment paths are integrated.
+from datetime import datetime, timedelta
+from flask import request, jsonify
+from razorpay.errors import SignatureVerificationError
+
+
+def _coupon_method_required(order):
+    return str(order.coupon_required_payment_method or '').strip().lower()
+
+
+def _payment_review_response(order):
+    return jsonify({
+        'success': False, 'paid': False, 'review_required': True,
+        'sync_required': False, 'retry_allowed': False,
+        'order_id': order.order_id,
+        'message': 'Your payment needs review. Do not pay again. Contact RucHiGO support.'
+    }), 409
+
+
+def _hold_captured_payment(order, payment, reason):
+    # Called only with an authenticated, locked order and a captured payment
+    # belonging to its stored gateway order. Do not mark it failed or fulfilled.
+    order.payment_review_required = True
+    order.payment_review_reason = reason
+    order.payment_review_payment_id = payment['id']
+    db.session.commit()
+    app.logger.warning('Payment review: order=%s payment=%s reason=%s',
+                       order.order_id, payment['id'], reason)
+    return _payment_review_response(order)
+
+
+def _payment_capture_issue(order, payment):
+    if payment.get('currency') != 'INR':
+        return 'Currency mismatch'
+    if payment.get('amount') != _payment_amount_paise(order):
+        return 'Amount mismatch'
+    if payment.get('amount_refunded', 0) != 0:
+        return 'Payment has refund records'
+    actual = str(payment.get('method') or '').strip().lower()
+    required = _coupon_method_required(order)
+    if required not in ('', 'upi'):
+        return 'Unknown payment requirement'
+    if not actual:
+        return 'Gateway method missing'
+    if required and actual != required:
+        return 'Coupon requires UPI; gateway method differs'
+    return None
+
+
 def _save_captured_payment(order, payment, source, signature=None):
-    # A retry must not replace an already recorded successful payment.
-    if (
-        order.payment_status == "Paid"
-        and order.payment_id
-        and order.payment_id != payment["id"]
-    ):
-        return _payment_error("Recorded payment ID mismatch", 409)
-
-    already_recorded = (
-        order.payment_status == "Paid"
-        and order.payment_id == payment["id"]
-    )
-
-    acquirer = payment.get("acquirer_data") or {}
-    reference = (
-        acquirer.get("upi_transaction_id")
-        or acquirer.get("rrn")
-        or acquirer.get("bank_transaction_id")
-    )
-
-    order.payment_status = "Paid"
+    if order.payment_review_required:
+        return _payment_review_response(order)
+    if (not order.payment_order_id or not payment.get('id') or
+            payment.get('order_id') != order.payment_order_id or
+            payment.get('status') != 'captured'):
+        return _payment_error('Payment not confirmed. Sync payment status.', 409)
+    if order.payment_status == 'Paid' and order.payment_id != payment['id']:
+        return _hold_captured_payment(order, payment, 'Recorded payment ID mismatch')
+    issue = _payment_capture_issue(order, payment)
+    if issue:
+        return _hold_captured_payment(order, payment, issue)
+    already_recorded = (order.payment_status == 'Paid' and order.payment_id == payment['id'])
+    if not already_recorded and order.status != 'Pending Payment':
+        return _hold_captured_payment(order, payment, 'Order no longer awaiting payment')
+    acquirer = payment.get('acquirer_data') or {}
+    reference = (acquirer.get('upi_transaction_id') or acquirer.get('rrn') or
+                 acquirer.get('bank_transaction_id'))
+    order.payment_status = 'Paid'
     order.payment_verified = True
-    order.payment_type = "Online"
-    order.payment_id = payment["id"]
-
-    if payment.get("method"):
-        order.payment_method_used = payment["method"].upper()
-    elif not order.payment_method_used:
-        order.payment_method_used = "ONLINE"
-
+    order.payment_type = 'Online'
+    order.payment_id = payment['id']
+    order.payment_method_used = str(payment['method']).upper()
     if signature:
         order.payment_signature = signature
     if reference:
@@ -28767,259 +28599,175 @@ def _save_captured_payment(order, payment, source, signature=None):
         order.payment_time = datetime.utcnow()
     if not already_recorded or not order.payment_source:
         order.payment_source = source
-
-    # Only an order awaiting payment moves into the restaurant queue.
-    if order.status == "Pending Payment":
-        order.status = "Pending"
-
+    if order.status == 'Pending Payment':
+        order.status = 'Pending'
     db.session.commit()
     return _paid_response(order)
 
 
-@app.route("/api/app/payment/create", methods=["POST"])
+@app.route('/api/app/payment/create', methods=['POST'])
 def app_create_payment():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return _payment_error("JSON object required", 400)
-
+        return _payment_error('JSON object required', 400)
     try:
         order, error = _locked_customer_payment_order(data)
         if error is not None:
             return error
-
-        if order.status == "Cancelled":
-            return _payment_error("Cancelled order cannot be paid", 400)
-
-        if order.payment_status == "Paid":
-            return jsonify({
-                "success": False,
-                "paid": True,
-                "sync_required": order.status == "Pending Payment",
-                "order_id": order.order_id,
-                "message": "Order already paid",
-            }), 409
-
+        if order.payment_review_required:
+            return _payment_review_response(order)
+        if str(order.payment_type or '').lower() != 'online':
+            return _payment_error('Only online orders can be paid here', 409)
+        if order.payment_status == 'Paid':
+            return jsonify({'success': False, 'paid': True,
+                'sync_required': order.status == 'Pending Payment',
+                'order_id': order.order_id, 'message': 'Order already paid'}), 409
+        required = _coupon_method_required(order)
+        if required not in ('', 'upi'):
+            return _payment_error('Payment requirement needs review', 409)
+        # Do not start new restricted payments until every payment path is integrated.
+        if required == 'upi' and not app.config.get('RUCHIGO_UPI_COUPONS_ENABLED', False):
+            return _payment_error('UPI coupon payments are not enabled', 409)
         amount = _payment_amount_paise(order)
         if amount <= 0:
-            return _payment_error("Invalid order amount", 400)
-
+            return _payment_error('Invalid order amount', 400)
+        gateway_order = None
         if order.payment_order_id:
-            # Reuse the gateway order so a delayed callback still matches.
             gateway_order = razorpay_client.order.fetch(order.payment_order_id)
-            gateway_status = gateway_order.get("status")
-
-            if gateway_status == "paid":
-                return jsonify({
-                    "success": False,
-                    "sync_required": True,
-                    "order_id": order.order_id,
-                    "message": "Payment received. Sync payment status.",
-                }), 409
-
-            if (
-                gateway_status not in ("created", "attempted")
-                or gateway_order.get("amount") != amount
-                or gateway_order.get("amount_due") != amount
-                or gateway_order.get("currency") != "INR"
-            ):
-                return _payment_error("Existing payment order needs review", 409)
-
-            if gateway_status == "attempted":
+            gateway_status = gateway_order.get('status')
+            if gateway_status == 'paid':
+                return jsonify({'success': False, 'sync_required': True,
+                    'order_id': order.order_id,
+                    'message': 'Payment received. Sync payment status.'}), 409
+            if (gateway_status not in ('created', 'attempted') or
+                    gateway_order.get('amount') != amount or
+                    gateway_order.get('amount_due') != amount or
+                    gateway_order.get('currency') != 'INR'):
+                return _payment_error('Existing payment order needs review', 409)
+            if gateway_status == 'attempted':
                 attempts = razorpay_client.order.payments(order.payment_order_id)
-                if any(
-                    item.get("status") in ("authorized", "captured")
-                    for item in attempts["items"]
-                ):
-                    return jsonify({
-                        "success": False,
-                        "sync_required": True,
-                        "order_id": order.order_id,
-                        "message": "Payment is being confirmed. Sync payment status.",
-                    }), 409
-        else:
-            gateway_order = razorpay_client.order.create({
-                "amount": amount,
-                "currency": "INR",
-                "receipt": f"order_{order.id}",
-            })
-            order.payment_order_id = gateway_order["id"]
-
-        order.payment_type = "Online"
-        order.payment_status = "Pending"
-
-        if order.status in (None, "", "Pending"):
-            order.status = "Pending Payment"
-
+                if any(p.get('status') in ('authorized', 'captured') for p in attempts['items']):
+                    return jsonify({'success': False, 'sync_required': True,
+                        'order_id': order.order_id,
+                        'message': 'Payment is being confirmed. Sync payment status.'}), 409
+        if order.status not in ('Pending Payment',):
+            return _payment_error('Order is not awaiting payment', 409)
+        if datetime.utcnow() >= order.created_at + timedelta(minutes=15):
+            return _payment_error('Payment window expired. Sync any attempted payment.', 409)
+        if gateway_order is None:
+            gateway_order = razorpay_client.order.create({'amount': amount,
+                'currency': 'INR', 'receipt': f'order_{order.id}'})
+            order.payment_order_id = gateway_order['id']
+        order.payment_status = 'Pending'
         db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "key": RAZORPAY_KEY_ID,
-            "amount": gateway_order["amount"],
-            "currency": gateway_order["currency"],
-            "razorpay_order_id": gateway_order["id"],
-            "order_id": order.order_id,
-            "name": order.customer_name or "",
-            "email": order.email or "",
-            "contact": order.phone or "",
-        }), 200
-
+        return jsonify({'success': True, 'key': RAZORPAY_KEY_ID,
+            'amount': gateway_order['amount'], 'currency': gateway_order['currency'],
+            'razorpay_order_id': gateway_order['id'], 'order_id': order.order_id,
+            'name': order.customer_name or '', 'email': order.email or '',
+            'contact': order.phone or '', 'required_payment_method': required or None}), 200
     except Exception:
         db.session.rollback()
-        app.logger.exception("APP CREATE PAYMENT ERROR")
-        return _payment_error("Unable to create payment", 500)
+        app.logger.exception('APP CREATE PAYMENT ERROR')
+        return _payment_error('Unable to create payment', 500)
 
 
-@app.route("/api/app/payment/verify", methods=["POST"])
+@app.route('/api/app/payment/verify', methods=['POST'])
 def app_verify_payment():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return _payment_error("JSON object required", 400)
-
-    gateway_order_id = _payment_text(data, "razorpay_order_id")
-    payment_id = _payment_text(data, "razorpay_payment_id")
-    signature = _payment_text(data, "razorpay_signature")
-
+        return _payment_error('JSON object required', 400)
+    gateway_order_id = _payment_text(data, 'razorpay_order_id')
+    payment_id = _payment_text(data, 'razorpay_payment_id')
+    signature = _payment_text(data, 'razorpay_signature')
     if not all((gateway_order_id, payment_id, signature)):
-        return _payment_error("Incomplete payment verification data", 400)
-
+        return _payment_error('Incomplete payment verification data', 400)
     try:
         order, error = _locked_customer_payment_order(data)
         if error is not None:
             return error
-
+        if order.payment_review_required:
+            return _payment_review_response(order)
         if not order.payment_order_id or order.payment_order_id != gateway_order_id:
-            return _payment_error("Payment order mismatch", 400)
-
+            return _payment_error('Payment order mismatch', 400)
         razorpay_client.utility.verify_payment_signature({
-            "razorpay_order_id": order.payment_order_id,
-            "razorpay_payment_id": payment_id,
-            "razorpay_signature": signature,
-        })
-
+            'razorpay_order_id': order.payment_order_id,
+            'razorpay_payment_id': payment_id, 'razorpay_signature': signature})
         payment = razorpay_client.payment.fetch(payment_id)
-
-        if payment.get("id") != payment_id or not _captured_payment_matches(order, payment):
-            return jsonify({
-                "success": False,
-                "paid": False,
-                "sync_required": True,
-                "order_id": order.order_id,
-                "message": "Payment not confirmed. Sync payment status.",
-            }), 409
-
-        return _save_captured_payment(
-            order, payment, "FlutterCheckout", signature=signature
-        )
-
+        if (payment.get('id') != payment_id or
+                payment.get('order_id') != order.payment_order_id or
+                payment.get('status') != 'captured'):
+            return jsonify({'success': False, 'paid': False, 'sync_required': True,
+                'order_id': order.order_id,
+                'message': 'Payment not confirmed. Sync payment status.'}), 409
+        return _save_captured_payment(order, payment, 'FlutterCheckout', signature)
     except SignatureVerificationError:
         db.session.rollback()
-        return _payment_error("Invalid payment signature", 400)
-
+        return _payment_error('Invalid payment signature', 400)
     except Exception:
         db.session.rollback()
-        app.logger.exception("APP PAYMENT VERIFY ERROR")
-        return _payment_error("Unable to verify payment. Sync payment status.", 500)
+        app.logger.exception('APP PAYMENT VERIFY ERROR')
+        return _payment_error('Unable to verify payment. Sync payment status.', 500)
 
 
-@app.route("/api/app/payment/sync", methods=["POST"])
+@app.route('/api/app/payment/sync', methods=['POST'])
 def app_sync_payment():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return _payment_error("JSON object required", 400)
-
+        return _payment_error('JSON object required', 400)
     try:
         order, error = _locked_customer_payment_order(data)
         if error is not None:
             return error
-
-        if order.payment_status == "Paid":
-            if order.status != "Pending Payment" and order.payment_verified:
+        if order.payment_review_required:
+            return _payment_review_response(order)
+        if order.payment_status == 'Paid' and order.payment_id:
+            if (order.status != 'Pending Payment' and order.payment_verified and
+                    (not _coupon_method_required(order) or
+                     str(order.payment_method_used or '').lower() == _coupon_method_required(order))):
                 return _paid_response(order)
-
-        if not order.payment_order_id:
-            if order.payment_status == "Paid":
-                return _payment_error("Paid order is missing its gateway order ID", 409)
-            return jsonify({"success": True, "paid": False}), 200
-
-        if order.payment_status == "Paid" and order.payment_id:
-            # For a stuck paid order, check the exact payment already saved.
             payment = razorpay_client.payment.fetch(order.payment_id)
-            if (
-                payment.get("id") == order.payment_id
-                and _captured_payment_matches(order, payment)
-            ):
-                return _save_captured_payment(order, payment, "FlutterSync")
-
-            return _payment_error("Recorded payment needs review", 409)
-
+            if payment.get('id') != order.payment_id:
+                return _payment_error('Recorded payment needs review', 409)
+            return _save_captured_payment(order, payment, 'FlutterSync')
+        if order.payment_status == 'Paid':
+            return _payment_error('Paid order missing payment ID; review required', 409)
+        if not order.payment_order_id:
+            return jsonify({'success': True, 'paid': False}), 200
         attempts = razorpay_client.order.payments(order.payment_order_id)
-        for payment in attempts["items"]:
-            if _captured_payment_matches(order, payment):
-                return _save_captured_payment(order, payment, "FlutterSync")
-
-        if order.payment_status == "Paid":
-            return _payment_error("Recorded payment needs review", 409)
-
-        return jsonify({
-            "success": True,
-            "paid": False,
-            "order_id": order.order_id,
-        }), 200
-
+        captures = [p for p in attempts['items'] if p.get('status') == 'captured'
+                    and p.get('order_id') == order.payment_order_id and p.get('id')]
+        if len(captures) > 1:
+            return _hold_captured_payment(order, captures[0], 'Multiple captured payments')
+        if captures:
+            return _save_captured_payment(order, captures[0], 'FlutterSync')
+        return jsonify({'success': True, 'paid': False, 'order_id': order.order_id}), 200
     except Exception:
         db.session.rollback()
-        app.logger.exception("APP PAYMENT SYNC ERROR")
-        return _payment_error("Unable to sync payment", 500)
-@app.route(
-    "/api/app/payment/failed",
-    methods=["POST"]
-)
+        app.logger.exception('APP PAYMENT SYNC ERROR')
+        return _payment_error('Unable to sync payment', 500)
+
+
+@app.route('/api/app/payment/failed', methods=['POST'])
 def app_payment_failed():
-
-    data = request.get_json(
-        silent=True
-    ) or {}
-
-    public_order_id = (
-        data.get("order_id") or ""
-    ).strip()
-
-    order = (
-        Order.query
-        .filter_by(
-            order_id=public_order_id
-        )
-        .first()
-    )
-
-    if not order:
-        return jsonify({
-            "success": False
-        }), 404
-
-    # Already successfully paid.
-    if order.payment_status == "Paid":
-        return jsonify({
-            "success": True,
-            "paid": True
-        }), 200
-
-    # IMPORTANT:
-    # Closing/cancelling Razorpay does NOT cancel
-    # the RucHiGo order.
-    #
-    # Keep it payable until the 15-minute deadline.
-    order.status = "Pending Payment"
-    order.payment_status = "Pending"
-
-    db.session.commit()
-
-    return jsonify({
-        "success": True,
-        "paid": False,
-        "status": "Pending Payment"
-    }), 200
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _payment_error('JSON object required', 400)
+    try:
+        order, error = _locked_customer_payment_order(data)
+        if error is not None:
+            return error
+        if order.payment_review_required:
+            return _payment_review_response(order)
+        if order.payment_status == 'Paid':
+            return jsonify({'success': True, 'paid': True}), 200
+        # Client-side checkout closure is not evidence of payment failure.
+        # Never reset a cancelled, delivered, COD or otherwise advanced order.
+        return jsonify({'success': True, 'paid': False, 'status': order.status,
+            'sync_required': bool(order.payment_order_id)}), 200
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('APP PAYMENT FAILED CALLBACK ERROR')
+        return _payment_error('Unable to check order payment status', 500)
 
 
 @app.route(
@@ -40929,6 +40677,31 @@ refund_webhook = register_refunds(
     razorpay_client,
     get_authenticated_customer,
     admin_required,
+)
+
+
+# ============================================================
+# RUCHIGO COUPON MANAGEMENT SYSTEM
+# ============================================================
+from coupon_routes import register_coupon_routes
+
+# =====================================================
+# RUCHIGO COUPON PAYMENT SETTINGS
+# LOCAL TESTING ONLY
+# =====================================================
+
+app.config["RUCHIGO_ONLINE_COUPONS_ENABLED"] = True
+app.config["RUCHIGO_UPI_COUPONS_ENABLED"] = True
+app.config["RUCHIGO_WEBSITE_COUPON_PREVIEW"] = True
+app.config["RUCHIGO_WEBSITE_COUPONS_ENABLED"] = False
+# =====================================================
+# REGISTER COUPON ROUTES
+# =====================================================
+
+register_coupon_routes(
+    app,
+    admin_required,
+    get_authenticated_customer
 )
 # ==========================================================
 # RIDER APPLICATION ROUTE REGISTRATION

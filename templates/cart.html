@@ -3680,6 +3680,74 @@ box-shadow:
 
 }
 </style>
+
+<!-- RucHiGo campaign coupons: scoped styles only -->
+<style>
+.rg-coupon-card{margin:18px 0;padding:17px;background:#fff;border:1px solid #e5e7eb;border-radius:22px;box-shadow:0 6px 20px #0f172a08;color:#172238;font-family:inherit}
+.rg-coupon-card [hidden],.rg-coupon-bill[hidden]{display:none!important}
+.rg-coupon-heading{display:flex;align-items:center;gap:12px;margin-bottom:15px}
+.rg-coupon-icon{width:46px;height:46px;display:grid;place-items:center;flex:none;border-radius:15px;background:#fff1e6;color:#c2410c;font-size:25px;font-weight:800}
+.rg-coupon-heading h3{font-size:17px;font-weight:800;line-height:1.3;margin:0 0 3px}
+.rg-coupon-heading p,.rg-coupon-note{font-size:12px;line-height:1.5;color:#64748b}
+.rg-coupon-input-row{display:flex;gap:8px;align-items:stretch}
+.rg-coupon-input-row input{flex:1;min-width:0;width:100%;border:1px dashed #d2d6df;border-radius:12px;background:#fafbfc;padding:13px 12px;font:inherit;font-size:13px;color:#172238;text-transform:uppercase;letter-spacing:.5px}
+.rg-coupon-input-row input:focus{outline:2px solid #fb923c;outline-offset:1px}
+.rg-coupon-btn{border:0;border-radius:12px;padding:12px 18px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;background:#c2410c;color:#fff;min-height:44px}
+.rg-coupon-btn:disabled{opacity:.5;cursor:not-allowed}
+.rg-coupon-note{margin-top:10px}
+.rg-coupon-message{margin-top:10px;font-size:12px;font-weight:600;line-height:1.5;padding:10px 12px;border-radius:12px;background:#f8fafc;color:#475569;overflow-wrap:anywhere}
+.rg-coupon-message.is-error{background:#fff1f2;color:#b91c1c}
+.rg-coupon-applied{display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px;border-radius:14px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534}
+.rg-coupon-applied .rg-coupon-check{font-size:21px;flex:none}
+.rg-coupon-applied div{flex:1;min-width:0;overflow-wrap:anywhere}
+.rg-coupon-applied strong{display:block;font-size:14px}.rg-coupon-applied small{display:block;font-size:12px;margin-top:4px}
+.rg-coupon-remove{border:0;background:transparent;color:#166534;font:inherit;font-size:12px;font-weight:800;cursor:pointer;padding:8px 4px;flex:none;text-decoration:underline}
+.rg-coupon-bill span:last-child{color:#15803d!important}
+.rg-coupon-saving{margin-top:10px;padding:12px;border-radius:12px;background:#f0fdf4;color:#166534;font-weight:700;text-align:center;font-size:13px;line-height:1.5}
+#rg-coupon-celebration{position:fixed;inset:0;margin:auto;max-width:min(400px,calc(100% - 30px));width:100%;max-height:calc(100dvh - 30px);overflow:auto;border:0;border-radius:26px;padding:0;background:#fff;color:#172238;box-shadow:0 25px 70px #0f172a40;z-index:10001}
+#rg-coupon-celebration::backdrop{background:rgba(15,23,42,.6);backdrop-filter:blur(3px)}
+.rg-coupon-celebrate-inner{position:relative;text-align:center;padding:25px 20px 20px;overflow:hidden;animation:rgCouponEnter .28s ease-out}
+.rg-coupon-celebrate-badge{width:72px;height:72px;border-radius:24px;display:grid;place-items:center;margin:0 auto 15px;background:#dcfce7;color:#15803d;font-size:38px;animation:rgCouponPop .5s cubic-bezier(.2,.8,.2,1)}
+.rg-coupon-celebrate-inner h2{font-size:22px;font-weight:800;margin-bottom:6px}.rg-coupon-celebrate-inner p{font-size:13px;line-height:1.5;color:#64748b;margin:7px 0}
+.rg-coupon-amount{font-size:38px;font-weight:900;color:#15803d;margin:10px 0;font-variant-numeric:tabular-nums}
+.rg-coupon-code-pill{display:inline-block;max-width:100%;overflow-wrap:anywhere;background:#f0fdf4;border:1px dashed #86efac;color:#166534;font-size:12px;font-weight:800;padding:8px 14px;border-radius:10px}
+.rg-coupon-done{width:100%;margin-top:18px;background:#15803d;color:#fff;min-height:48px}
+.rg-coupon-sparks{display:flex;justify-content:space-between;color:#f59e0b;font-size:20px;pointer-events:none;position:absolute;top:30px;left:22px;right:22px}
+@keyframes rgCouponEnter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes rgCouponPop{0%{transform:scale(.6)}65%{transform:scale(1.12)}100%{transform:scale(1)}}
+@media(max-width:520px){ #rg-coupon-celebration{inset:auto 0 0;margin:0 auto;width:100%;max-width:100%;border-radius:26px 26px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}.rg-coupon-card{padding:15px}.rg-coupon-btn{padding:12px 14px}}
+@media(prefers-reduced-motion:reduce){.rg-coupon-celebrate-inner,.rg-coupon-celebrate-badge{animation:none}}
+</style>
+
+<!-- RucHiGo: detailed bill summary (scoped to this card) -->
+<style>
+#rg-bill{margin:0;padding:17px;border:1px solid #e4eaf3;border-radius:20px;background:#fff;box-shadow:0 6px 18px #1e3a8a08;color:#172238;font-variant-numeric:tabular-nums}
+#rg-bill [hidden]{display:none!important}
+#rg-bill .rg-bill-heading{display:flex;align-items:center;gap:11px;margin-bottom:15px}
+#rg-bill .rg-bill-icon{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:13px;background:#eff6ff;color:#1d4ed8;font-size:22px}
+#rg-bill h3{font-size:17px;line-height:1.3;font-weight:800;margin:0}
+#rg-bill .rg-bill-caption{font-size:11px;color:#64748b;margin:3px 0 0;line-height:1.5}
+#rg-bill .rg-bill-group{padding:10px 0;border-top:1px solid #edf2f7}
+#rg-bill .rg-bill-label{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.8px;color:#64748b;margin:0 0 6px}
+#rg-bill .total-row{padding:6px 0;gap:9px;font-size:12.5px;border:0;align-items:flex-start}
+#rg-bill .total-row>span:first-child{color:#475569;min-width:0;overflow-wrap:anywhere}
+#rg-bill .total-row>span:last-child{font-weight:700;color:#172238;white-space:nowrap;flex:none}
+#rg-bill .rg-bill-discount>span:last-child,#rg-bill .rg-bill-discount>span:first-child{color:#15803d!important}
+#rg-bill .rg-bill-net{font-weight:800;padding-top:9px}
+#rg-bill .rg-bill-net>span:first-child{font-weight:700;color:#172238}
+#rg-bill .rg-bill-comparison{background:#f8fafc;border:1px solid #e2e8f0;border-radius:13px;padding:11px;margin:8px 0 0}
+#rg-bill .rg-bill-before{color:#64748b;font-size:13px}
+#rg-bill .rg-bill-before.has-saving .rg-bill-value{text-decoration:line-through;color:#64748b}
+#rg-bill .rg-bill-final{margin-top:8px;padding:12px 0 3px;border-top:1px dashed #d1d9e6;align-items:center}
+#rg-bill .rg-bill-final>span:first-child{font-size:16px;font-weight:800;color:#172238}
+#rg-bill .rg-bill-final strong{font-size:25px;font-weight:900;color:#1d4ed8;white-space:nowrap}
+#rg-bill .rg-bill-saving{margin-top:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border:1px solid #bbf7d0;border-radius:13px;background:#f0fdf4;color:#166534;font-size:12px;font-weight:800}
+#rg-bill .rg-bill-saving strong{font-size:16px;white-space:nowrap}
+#rg-bill .rg-bill-note{margin-top:10px;font-size:11px;line-height:1.5;color:#64748b}
+#rg-bill .rg-bill-status{margin:9px 0 0;padding:9px 10px;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:10px;font-size:11px;line-height:1.5}
+@media(max-width:360px){ #rg-bill{padding:12px}#rg-bill .total-row{font-size:12px}#rg-bill .rg-bill-final strong{font-size:21px}}
+</style>
+
 </head>
 <body> 
 
@@ -3705,7 +3773,7 @@ box-shadow:
 
 
 
-<form method="POST" action="{{ url_for('place_order') }}" onsubmit="setMapLink(); return validateCart();">
+<form id="rg-checkout-form" method="POST" action="{{ url_for('place_order') }}" onsubmit="if (typeof setMapLink === 'function') setMapLink(); return validateCart();">
     <!-- Restaurant & Order Info -->
     <input type="hidden" name="restaurant_id" value="{{ restaurant.id }}">
     <input type="hidden" name="order_type" value="delivery">
@@ -4180,7 +4248,10 @@ box-shadow:
 <input type="hidden" name="device_fingerprint" id="device_fingerprint">
 
     <input type="hidden" name="apply_offer" id="apply_offer_input" value="false">
+    <!-- Legacy FIRST20 is not used by the new campaign system. -->
     <input type="hidden" name="apply_coupon" id="apply_coupon_input" value="false">
+    <input type="hidden" name="coupon_code" id="rg-coupon-code-hidden" value="">
+    <input type="hidden" name="expected_coupon_discount" id="rg-coupon-discount-hidden" value="0.00">
 
     <!-- Cart Items -->
 <!-- =========================================================
@@ -4248,19 +4319,25 @@ box-shadow:
     </div>
 
 </section>
-    <!-- Coupon Box -->
-    <div id="coupon-box" class="info-box active">
-        Click here to apply FIRST20 coupon
-    </div>
-
-   
-
-                <!-- Coupon Message -->
-                <div id="coupon-msg" class="soft-info" style="display:none;"></div>
-
-
-            
-
+    <!-- RucHiGo coupon campaigns (same account/API as the app). -->
+    <section class="rg-coupon-card" id="rg-coupon-card" aria-labelledby="rg-coupon-title">
+        <div class="rg-coupon-heading">
+            <div class="rg-coupon-icon" aria-hidden="true">%</div>
+            <div><h3 id="rg-coupon-title">Coupons &amp; savings</h3>
+                <p>Unlock extra savings on your order</p></div>
+        </div>
+        <div class="rg-coupon-input-row">
+            <input id="rg-coupon-input" type="text" maxlength="50" placeholder="Enter coupon code" aria-label="Coupon code" autocomplete="off" spellcheck="false" autocapitalize="characters" disabled>
+            <button id="rg-coupon-apply" class="rg-coupon-btn" type="button" disabled>Apply</button>
+        </div>
+        <div class="rg-coupon-applied" id="rg-coupon-applied" hidden>
+            <span class="rg-coupon-check" aria-hidden="true">✓</span>
+            <div><strong id="rg-coupon-applied-code"></strong><small id="rg-coupon-applied-saving"></small></div>
+            <button type="button" class="rg-coupon-remove" id="rg-coupon-remove">Remove</button>
+        </div>
+        <p class="rg-coupon-message" id="rg-coupon-message" role="status" aria-live="polite" hidden></p>
+        <p class="rg-coupon-note" id="rg-coupon-note">Sign in to apply a coupon. Final eligibility is checked when you place your order.</p>
+    </section>
 
             {% if active_offer and active_offer.offer_scope != "selected_items" %}
                 <div id="offer-section">
@@ -4293,27 +4370,34 @@ box-shadow:
         <div id="delivery-msg" class="info-box"></div>
           <div class="conv-social">
 
-<div class="total-box">
-    <div class="total-row">
-        <span>🛒 Items Total</span>
-        <span>₹<span id="items-total">0</span></span>
+<section class="total-box" id="rg-bill" aria-labelledby="rg-bill-title">
+    <div class="rg-bill-heading">
+        <div class="rg-bill-icon" aria-hidden="true">🧾</div>
+        <div><h3 id="rg-bill-title">Bill summary</h3><p class="rg-bill-caption">Original prices, discounts &amp; final payable</p></div>
     </div>
-
-    <div class="total-row">
-        <span>🚚 Delivery Charge</span>
-        <span>₹<span id="delivery-charge">0</span></span>
+    <div class="rg-bill-group">
+        <div class="rg-bill-label">Items</div>
+        <div class="total-row"><span>Original item value</span><span>₹<span id="rg-original-items">0.00</span></span></div>
+        <div class="total-row rg-bill-discount" id="rg-item-saving-row" hidden><span>Item price savings</span><span>− ₹<span id="rg-item-saving">0.00</span></span></div>
+        <div class="total-row rg-bill-net"><span>Items subtotal</span><span>₹<span id="items-total">0.00</span></span></div>
+        <div class="total-row rg-bill-discount" id="rg-offer-row" hidden><span>Restaurant offer</span><span>− ₹<span id="discount">0.00</span></span></div>
     </div>
-
-    <div class="total-row">
-        <span>🏷️ Discount</span>
-        <span>- ₹<span id="discount">0</span></span>
+    <div class="rg-bill-group">
+        <div class="rg-bill-label">Delivery &amp; coupon</div>
+        <div class="total-row" id="rg-original-delivery-row" hidden><span>Original delivery fee</span><span>₹<span id="rg-original-delivery">0.00</span></span></div>
+        <div class="total-row rg-bill-discount" id="rg-delivery-saving-row" hidden><span>Delivery savings</span><span>− ₹<span id="rg-delivery-saving">0.00</span></span></div>
+        <div class="total-row"><span>Delivery charge</span><span id="delivery-charge">—</span></div>
+        <div class="total-row rg-bill-discount" id="rg-coupon-bill" hidden><span id="rg-coupon-bill-label">Coupon discount</span><span>− ₹<span id="rg-coupon-bill-amount">0.00</span></span></div>
     </div>
-
-    <div class="total-row final">
-        <span>💰 Total</span>
-        <strong>₹<span id="final-total">0</span></strong>
+    <div class="rg-bill-comparison" aria-live="polite" aria-atomic="true">
+        <div class="total-row rg-bill-before" id="rg-bill-before"><span>Original bill total</span><span class="rg-bill-value">₹<span id="rg-original-bill">—</span></span></div>
+        <div class="total-row rg-bill-discount" id="rg-total-saving-row" hidden><span>Total savings</span><span>− ₹<span id="rg-total-saving">0.00</span></span></div>
+        <div class="total-row rg-bill-final"><span>Final payable</span><strong>₹<span id="final-total">—</span></strong></div>
     </div>
-</div>
+    <div id="rg-coupon-saving" class="rg-bill-saving" hidden><span>✓ You're saving on this order</span><strong id="rg-saving-highlight">₹0.00</strong></div>
+    <p class="rg-bill-status" id="rg-bill-status" role="status" hidden></p>
+    <p class="rg-bill-note" id="rg-bill-note">Savings are based on available original prices. Final charges are verified at checkout.</p>
+</section>
 <!-- =========================================================
      SAVED DELIVERY DETAILS SUMMARY
 ========================================================== -->
@@ -4771,8 +4855,7 @@ or choose
 <button
     type="submit"
     class="conv-cta"
-    id="confirm-order-btn"
-    onclick="lockOrderBtn(this)">
+    id="confirm-order-btn">
 
     🍔 Confirm Order
 
@@ -4783,6 +4866,18 @@ or choose
 
 
     </form>
+    <dialog id="rg-coupon-celebration" aria-labelledby="rg-coupon-celebrate-title">
+        <div class="rg-coupon-celebrate-inner">
+            <div class="rg-coupon-sparks" aria-hidden="true"><span>✦</span><span>✧</span></div>
+            <div class="rg-coupon-celebrate-badge" aria-hidden="true">✓</div>
+            <h2 id="rg-coupon-celebrate-title">Coupon applied!</h2>
+            <p>Estimated savings on this order</p>
+            <div class="rg-coupon-amount" id="rg-coupon-celebrate-amount"></div>
+            <div class="rg-coupon-code-pill" id="rg-coupon-celebrate-code"></div>
+            <p>Final eligibility and usage limits are checked when you place your order.</p>
+            <button type="button" id="rg-coupon-done" class="rg-coupon-btn rg-coupon-done">Continue checkout</button>
+        </div>
+    </dialog>
 </div>
 
 <script>
@@ -4803,7 +4898,12 @@ document.getElementById("device_fingerprint").value = btoa([
 ============================================================ */
 let liveLocationClicked = false;
 let locationSelected = false;
-let currentDeliveryCharge = null
+let currentDeliveryCharge = null;
+let rgOriginalDeliveryCharge = null;
+let rgDeliveryGeneration = 0;
+let rgDeliveryPending = false;
+let rgDeliveryFailed = false;
+let rgDeliveryQuoteKey = null;
 let freeDeliveryReason = "";
 let messageLocked = false;
 let offerMsgLocked = false;
@@ -4857,8 +4957,14 @@ let minOrder = {{ active_offer.min_order_amount if active_offer else 0 }};
 let offerScope = "{{ active_offer.offer_scope if active_offer else '' }}";
 let offerAlreadyUsed = {{ 'true' if offer_already_used else 'false' }};
 
-let couponApplied = false;
-let couponDiscount = 0;
+// Production gate: turn on ONLY after /place_order uses atomic coupon redemption.
+const WEBSITE_COUPONS_READY = {{ (config.get('RUCHIGO_WEBSITE_COUPONS_ENABLED', false) if config is defined else false)|tojson }};
+// Local/staging UI test only. An applied preview cannot be submitted as an order.
+const WEBSITE_COUPON_PREVIEW = {{ (config.get('RUCHIGO_WEBSITE_COUPON_PREVIEW', false) if config is defined else false)|tojson }};
+let rgCoupon = null;
+let rgCouponBusy = false;
+let rgCouponGeneration = 0;
+let rgCouponController = null;
 
 // Restaurant-level claim offer starts OFF
 let offerApplied = false;
@@ -4967,6 +5073,7 @@ function renderCart() {
 
 
             <!-- SEND ITEM DATA TO BACKEND -->
+            ${cart.items.every(i => Number.isSafeInteger(Number(i.id)) && Number(i.id) > 0) ? `<input type="hidden" name="food_item_id[]" value="${Number(item.id)}">` : ''}
 
             <input
                 type="hidden"
@@ -5029,6 +5136,11 @@ function renderCart() {
     // ========================================================
 
     updateTotals();
+    if (locationSelected && Number.isFinite(confirmedLat) && Number.isFinite(confirmedLng)) {
+        const subtotal = rgCartPricing().itemsTotal;
+        const key = rgDeliveryKey(subtotal, confirmedLat, confirmedLng);
+        if (key !== rgDeliveryQuoteKey) calculateDeliveryForCurrentLocation();
+    }
 
 }
 
@@ -5112,6 +5224,10 @@ function changeDeliveryLocationFromPopup() {
    DELIVERY FROM BACKEND
 ============================================================ */
 
+function rgDeliveryKey(itemsTotal, lat, lng) {
+    return JSON.stringify([rgMoney(itemsTotal), Number(lat), Number(lng)]);
+}
+
 async function fetchDistanceDelivery(itemsTotal) {
 
     const latInput =
@@ -5161,6 +5277,15 @@ async function fetchDistanceDelivery(itemsTotal) {
     // ========================================================
     // SHOW CALCULATING MESSAGE
     // ========================================================
+
+    const quoteGeneration = ++rgDeliveryGeneration;
+    rgDeliveryQuoteKey = rgDeliveryKey(itemsTotal, lat, lng);
+    rgDeliveryPending = true;
+    rgDeliveryFailed = false;
+    deliveryRadiusBlocked = false;
+    currentDeliveryCharge = null;
+    rgOriginalDeliveryCharge = null;
+    updateTotals();
 
     const deliveryMsg =
         document.getElementById(
@@ -5236,7 +5361,8 @@ async function fetchDistanceDelivery(itemsTotal) {
 
         const data =
             await res.json();
-
+        if (quoteGeneration !== rgDeliveryGeneration) return;
+        rgDeliveryPending = false;
 
         console.log(
             "DELIVERY RESPONSE:",
@@ -5258,7 +5384,9 @@ if (!res.ok || data.success === false) {
     ) {
         deliveryRadiusBlocked = true;
 
-        currentDeliveryCharge = 0;
+        currentDeliveryCharge = null;
+        rgOriginalDeliveryCharge = null;
+        updateTotals();
 
         const deliveryChargeElement =
             document.getElementById("delivery-charge");
@@ -5345,30 +5473,20 @@ if (confirmBtn) {
         // DELIVERY CHARGE
         // ====================================================
 
-        currentDeliveryCharge =
-            Number(
-                data.delivery_charge
-            );
-
-
-        if (
-            isNaN(
-                currentDeliveryCharge
-            )
-        ) {
-
-            currentDeliveryCharge =
-                0;
-
+        if (data.delivery_charge == null || data.delivery_charge === '' ||
+            !Number.isFinite(Number(data.delivery_charge)) || Number(data.delivery_charge) < 0) {
+            throw new Error('Invalid delivery charge');
         }
-
+        currentDeliveryCharge = rgMoney(Number(data.delivery_charge));
+        // Only count delivery savings when the backend supplies a reference fee.
+        const originalDelivery = data.original_delivery_charge;
+        rgOriginalDeliveryCharge = originalDelivery != null && originalDelivery !== '' &&
+            Number.isFinite(Number(originalDelivery)) && Number(originalDelivery) >= currentDeliveryCharge
+            ? rgMoney(Number(originalDelivery)) : null;
 
         if (deliveryChargeElement) {
 
-            deliveryChargeElement.innerText =
-                currentDeliveryCharge.toFixed(
-                    2
-                );
+            deliveryChargeElement.innerText = `₹${currentDeliveryCharge.toFixed(2)}`;
 
         }
 
@@ -5398,6 +5516,12 @@ if (confirmBtn) {
     }
 
     catch (e) {
+        if (quoteGeneration !== rgDeliveryGeneration) return;
+        rgDeliveryPending = false;
+        rgDeliveryFailed = true;
+        currentDeliveryCharge = null;
+        rgOriginalDeliveryCharge = null;
+        updateTotals();
 
         console.error(
             "Delivery fetch failed:",
@@ -5432,9 +5556,23 @@ if (confirmBtn) {
 let formSubmitting = false;
 
 
-document.querySelector("form").addEventListener(
+document.getElementById("rg-checkout-form").addEventListener(
     "submit",
     function (e) {
+
+        if (e.defaultPrevented) return;
+        if (rgDeliveryPending || rgDeliveryFailed || currentDeliveryCharge === null || deliveryRadiusBlocked) {
+            e.preventDefault();
+            document.getElementById('rg-bill').scrollIntoView({block:'center', behavior:'smooth'});
+            return;
+        }
+        // Fail closed even if the inline validation hook did not run.
+        if (rgCouponBusy || (rgCoupon && (!WEBSITE_COUPONS_READY ||
+            rgPaymentType() !== 'cod' || rgCoupon.signature !== rgCouponSignature()))) {
+            e.preventDefault();
+            rgCouponMessage('Review your coupon before submitting your order.', true);
+            return;
+        }
 
         if (formSubmitting) {
 
@@ -5597,13 +5735,17 @@ window.addEventListener(
 /* ============================================================
    TOTALS (Backend Delivery + Offers + Coupons)
 ============================================================ */
-function updateTotals() {
-    const itemsTotal = cart.items.reduce(
-        (sum, item) => sum + item.price * item.quantity, 0
-    );
+function rgMoney(value) {
+    return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
 
+function rgCartPricing() {
+    const itemsTotal = rgMoney(cart.items.reduce(
+        (sum, item) => sum + Number(item.price) * Number(item.quantity), 0
+    ));
     let offerDiscount = 0;
     let deliveryCharge = Number(currentDeliveryCharge);
+    let freeDelivery = false;
 
     // ================= 1️⃣ OFFERS (ONLY ALLOWED OVERRIDE)
     if (offerApplied && !offerAlreadyUsed && itemsTotal >= minOrder) {
@@ -5613,34 +5755,97 @@ function updateTotals() {
             offerDiscount = restaurantOffer;
         } else if (offerType === "free_delivery") {
             deliveryCharge = 0;
-            freeDeliveryReason = "offer";
+            freeDelivery = true;
         }
     }
+    offerDiscount = rgMoney(Math.min(Math.max(offerDiscount, 0), Math.max(itemsTotal, 0)));
+    return {itemsTotal, offerDiscount, deliveryCharge, freeDelivery,
+            foodSubtotal: rgMoney(itemsTotal - offerDiscount)};
+}
 
-    // ================= 2️⃣ COUPON
-    const totalDiscount = (couponDiscount || 0) + offerDiscount;
+function rgPaymentType() {
+    return String(document.getElementById('payment_type')?.value || 'COD').trim().toLowerCase();
+}
 
-    // ================= 3️⃣ FINAL TOTAL
-    const finalTotal = itemsTotal + deliveryCharge - totalDiscount;
+function rgCouponSignature(pricing = rgCartPricing()) {
+    return JSON.stringify({
+        restaurant: RESTAURANT_ID,
+        payment: rgPaymentType(),
+        items: cart.items.map(i => [i.id ?? null, i.name, i.weight ?? '', i.category ?? '', Number(i.quantity), Number(i.price)]),
+        offer: [offerApplied, offerAlreadyUsed, offerType, restaurantOffer, minOrder, offerScope],
+        foodSubtotal: pricing.foodSubtotal,
+    });
+}
 
-    // ================= 4️⃣ UPDATE UI
-    document.getElementById("items-total").innerText = itemsTotal.toFixed(2);
-    document.getElementById("discount").innerText = totalDiscount.toFixed(2);
-    document.getElementById("delivery-charge").innerText = deliveryCharge.toFixed(2);
-    document.getElementById("final-total").innerText = finalTotal.toFixed(2);
+function updateTotals() {
+    const pricing = rgCartPricing();
+    const {itemsTotal, offerDiscount, deliveryCharge, freeDelivery} = pricing;
+    if (freeDelivery) freeDeliveryReason = 'offer';
+    else if (freeDeliveryReason === 'offer') freeDeliveryReason = '';
+    if (rgCoupon && rgCoupon.signature !== rgCouponSignature(pricing)) {
+        rgClearCoupon('Your cart or payment method changed. Apply the coupon again.', false);
+    }
+    const couponDiscount = rgCoupon ? rgCoupon.discount : 0;
 
-    document.getElementById("delivery_charge_input").value = deliveryCharge;
-    // ================= 4️⃣ UPDATE UI
-document.getElementById("items-total").innerText = itemsTotal.toFixed(2);
-document.getElementById("discount").innerText = totalDiscount.toFixed(2);
-document.getElementById("delivery-charge").innerText = deliveryCharge.toFixed(2);
-document.getElementById("final-total").innerText = finalTotal.toFixed(2);
+    // Coupon is subtracted once. Reference prices are DISPLAY ONLY.
+    const deliveryReady = !deliveryRadiusBlocked && !rgDeliveryPending && !rgDeliveryFailed &&
+        currentDeliveryCharge !== null && Number.isFinite(currentDeliveryCharge) &&
+        Number.isFinite(deliveryCharge) && deliveryCharge >= 0;
+    const originalItems = rgMoney(cart.items.reduce((sum, item) => {
+        const price = Number(item.price);
+        const qty = Number(item.quantity);
+        // Menu carts save original_price and/or mrp. Older items may have neither.
+        const reference = [item.original_price, item.mrp].filter(v => v != null && v !== '')
+            .map(Number).filter(v => Number.isFinite(v) && v >= price);
+        return sum + Math.max(price, ...reference) * qty;
+    }, 0));
+    const itemSavings = rgMoney(Math.max(0, originalItems - itemsTotal));
+    const originalDelivery = deliveryReady
+        ? rgMoney(Math.max(deliveryCharge, currentDeliveryCharge, rgOriginalDeliveryCharge ?? 0)) : null;
+    const deliverySavings = deliveryReady ? rgMoney(originalDelivery - deliveryCharge) : 0;
+    const finalTotal = rgMoney(Math.max(0, itemsTotal + deliveryCharge - offerDiscount - couponDiscount));
+    const originalBill = deliveryReady ? rgMoney(originalItems + originalDelivery) : null;
+    const totalSavings = rgMoney(itemSavings + offerDiscount + deliverySavings + couponDiscount);
+    const payableText = deliveryReady ? finalTotal.toFixed(2) : '—';
+    const moneyText = amount => rgMoney(amount).toFixed(2);
+    const write = (id, value) => { document.getElementById(id).textContent = value; };
+    const show = (id, visible) => { document.getElementById(id).hidden = !visible; };
 
-// mini-total should match final total
-document.getElementById("mini-total").innerText = finalTotal.toFixed(2);
-
-document.getElementById("delivery_charge_input").value = deliveryCharge;
-
+    write('rg-original-items', moneyText(originalItems));
+    write('rg-item-saving', moneyText(itemSavings));
+    show('rg-item-saving-row', itemSavings > 0);
+    write('items-total', moneyText(itemsTotal));
+    write('discount', moneyText(offerDiscount));
+    show('rg-offer-row', offerDiscount > 0);
+    write('rg-original-delivery', originalDelivery === null ? '—' : moneyText(originalDelivery));
+    show('rg-original-delivery-row', deliveryReady && deliverySavings > 0);
+    write('rg-delivery-saving', moneyText(deliverySavings));
+    show('rg-delivery-saving-row', deliveryReady && deliverySavings > 0);
+    write('delivery-charge', deliveryRadiusBlocked ? 'Unavailable' :
+        deliveryReady ? (deliveryCharge === 0 ? 'FREE (₹0.00)' : `₹${moneyText(deliveryCharge)}`) :
+        rgDeliveryPending ? 'Calculating…' : 'Not confirmed');
+    write('rg-coupon-bill-label', rgCoupon ? `Coupon · ${rgCoupon.code}` : 'Coupon discount');
+    write('rg-coupon-bill-amount', moneyText(couponDiscount));
+    show('rg-coupon-bill', !!rgCoupon);
+    write('rg-original-bill', originalBill === null ? '—' : moneyText(originalBill));
+    write('rg-total-saving', moneyText(totalSavings));
+    show('rg-total-saving-row', totalSavings > 0);
+    document.getElementById('rg-bill-before').classList.toggle('has-saving', deliveryReady && totalSavings > 0);
+    write('final-total', payableText);
+    write('mini-total', payableText);
+    document.getElementById('delivery_charge_input').value = deliveryReady ? deliveryCharge : '';
+    const ctaTotal = document.getElementById('cta-total');
+    if (ctaTotal) ctaTotal.textContent = payableText;
+    write('rg-saving-highlight', `₹${moneyText(totalSavings)}`);
+    show('rg-coupon-saving', totalSavings > 0);
+    const status = deliveryRadiusBlocked ? 'Outside the delivery area. Change your delivery location.' :
+        rgDeliveryPending ? 'Calculating your delivery fee. Final payable will appear shortly.' :
+        rgDeliveryFailed ? 'Delivery charge could not be calculated. Please confirm your location again.' :
+        !deliveryReady ? 'Confirm your delivery location to calculate the final payable amount.' : '';
+    write('rg-bill-status', status);
+    show('rg-bill-status', !!status);
+    write('rg-bill-note', 'Original total uses available menu reference prices and the quoted delivery fee before known discounts. All amounts are checked at checkout.');
+    rgRenderCoupon();
 
     // ================= 5️⃣ DELIVERY / COUPON / OFFER MESSAGE
 // ============================================================
@@ -5655,7 +5860,7 @@ if (!msg) return;
 
 
 // Only update when coupon/offer message is not locked
-if (!couponMsgLocked && !offerMsgLocked) {
+if (!offerMsgLocked && deliveryReady) {
 
     // ========================================================
     // FREE DELIVERY OFFER
@@ -5691,69 +5896,143 @@ if (!couponMsgLocked && !offerMsgLocked) {
 }
 }
 
-let couponMsgLocked = false; // add at top
-
-async function applyCoupon() {
-    const phone = document.querySelector('input[name="phone"]').value.trim();
-    const fingerprint = document.getElementById("device_fingerprint").value;
-    const itemsTotal = cart.items.reduce((s, i) => s + i.price * i.quantity, 0);
-    const msg = document.getElementById("delivery-msg");
-
-    // reset
-    couponMsgLocked = false;
-    msg.innerText = "";
-    msg.className = "";
-    couponApplied = false;
-    couponDiscount = 0;
-
-    if (!phone) {
-        msg.innerText = "📱 Enter mobile number to unlock coupon";
-        msg.className = "soft-info";
-        couponMsgLocked = true;
-        return;
-    }
-
-    const res = await fetch("/apply_coupon", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            phone,
-            device_fingerprint: fingerprint,
-            coupon_code: "FIRST20",
-            items_total: itemsTotal
-        })
-    });
-
-    const data = await res.json();
-
-    if (!data.success) {
-        msg.innerText = data.message;
-        msg.className = "soft-warning";
-        couponMsgLocked = true; // ✅ lock the message
-        updateTotals();
-        return;
-    }
-
-    // success
-    couponApplied = true;
-    couponDiscount = data.discount;
-
-    document.getElementById("apply_coupon_input").value = "true";
-    document.getElementById("coupon-box").innerText = "✅ FIRST20 Applied";
-    document.getElementById("coupon-box").classList.add("disabled");
-
-    msg.innerText = `🎉 Coupon applied · Saved ₹${couponDiscount}`;
-    msg.className = "soft-success";
-    couponMsgLocked = true; // lock success message
-
-    updateTotals();
+/* ============================================================
+   RUCHIGO CAMPAIGN COUPONS — PREVIEW ONLY UNTIL ORDER COMMIT
+============================================================ */
+function rgCouponMessage(message = '', error = false) {
+    const el = document.getElementById('rg-coupon-message');
+    el.textContent = message;
+    el.hidden = !message;
+    el.classList.toggle('is-error', error);
 }
 
+function rgRenderCoupon() {
+    const available = (WEBSITE_COUPONS_READY || WEBSITE_COUPON_PREVIEW) && rgPaymentType() === 'cod' && !offerApplied;
+    const input = document.getElementById('rg-coupon-input');
+    const button = document.getElementById('rg-coupon-apply');
+    input.disabled = !available || rgCouponBusy || !!rgCoupon;
+    button.disabled = !available || rgCouponBusy || !!rgCoupon || !cart.items.length || formSubmitting;
+    button.textContent = rgCouponBusy ? 'Checking…' : 'Apply';
+    document.getElementById('rg-coupon-applied').hidden = !rgCoupon;
+    document.getElementById('rg-coupon-remove').disabled = rgCouponBusy || formSubmitting;
+    document.getElementById('rg-coupon-applied-code').textContent = rgCoupon ? `${rgCoupon.code} applied!` : '';
+    document.getElementById('rg-coupon-applied-saving').textContent = rgCoupon ? `Estimated extra savings ₹${rgCoupon.discount.toFixed(2)}` : '';
+    document.getElementById('rg-coupon-code-hidden').value = rgCoupon ? rgCoupon.code : '';
+    document.getElementById('rg-coupon-discount-hidden').value = rgCoupon ? rgCoupon.discount.toFixed(2) : '0.00';
+    document.getElementById('rg-coupon-note').textContent =
+        !WEBSITE_COUPONS_READY && !WEBSITE_COUPON_PREVIEW ? 'Website coupons are not available yet.' :
+        rgPaymentType() !== 'cod' ? 'Coupons on the website currently require Cash on Delivery.' :
+        offerApplied ? 'Coupons cannot be combined with a manually applied restaurant offer.' :
+        !WEBSITE_COUPONS_READY ? 'Staging preview only. Coupon orders cannot be submitted.' :
+        'Sign in to apply a coupon. Final eligibility is checked when you place your order.';
+}
+
+function rgClearCoupon(message = '', refreshTotals = true) {
+    rgCouponGeneration++;
+    rgCouponController?.abort();
+    rgCouponController = null;
+    rgCouponBusy = false;
+    rgCoupon = null;
+    const modal = document.getElementById('rg-coupon-celebration');
+    if (modal.open) modal.close();
+    rgCouponMessage(message);
+    rgRenderCoupon();
+    if (refreshTotals) updateTotals();
+}
+
+async function applyCoupon() {
+    if (rgCouponBusy || rgCoupon || formSubmitting ||
+        !(WEBSITE_COUPONS_READY || WEBSITE_COUPON_PREVIEW)) return;
+    if (rgPaymentType() !== 'cod') {
+        rgCouponMessage('Choose Cash on Delivery to apply a coupon.', true);
+        return;
+    }
+    if (offerApplied) {
+        rgCouponMessage('Coupons cannot be combined with a manually applied restaurant offer.', true);
+        return;
+    }
+    const input = document.getElementById('rg-coupon-input');
+    const code = input.value.trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{3,50}$/.test(code)) {
+        rgCouponMessage('Enter a valid coupon code.', true);
+        return;
+    }
+    const pricing = rgCartPricing();
+    if (!cart.items.length || !Number.isFinite(pricing.foodSubtotal) || pricing.foodSubtotal <= 0) {
+        rgCouponMessage('Add eligible items to your cart first.', true);
+        return;
+    }
+    const signature = rgCouponSignature(pricing);
+    const generation = ++rgCouponGeneration;
+    const controller = new AbortController();
+    rgCouponController = controller;
+    rgCouponBusy = true;
+    rgCouponMessage();
+    rgRenderCoupon();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+        const headers = {'Content-Type': 'application/json', 'Accept': 'application/json'};
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.content ||
+            document.querySelector('input[name="csrf_token"]')?.value;
+        if (csrf) headers['X-CSRFToken'] = csrf;
+        const response = await fetch('/api/app/coupons/validate', {
+            method: 'POST', credentials: 'same-origin', headers,
+            signal: controller.signal, cache: 'no-store',
+            body: JSON.stringify({code, restaurant_id: RESTAURANT_ID,
+                food_subtotal: pricing.foodSubtotal, payment_type: rgPaymentType()})
+        });
+        if (generation !== rgCouponGeneration) return;
+        if (response.status === 401 || response.status === 403) {
+            rgCouponMessage('Sign in to your RucHiGo account before applying a coupon. Then return to your cart.', true);
+            return;
+        }
+        const data = await response.json();
+        if (generation !== rgCouponGeneration) return;
+        if (signature !== rgCouponSignature() || formSubmitting) {
+            rgCouponMessage('Your cart changed. Please apply the coupon again.', true);
+            return;
+        }
+        if (!response.ok || data.success !== true) {
+            rgCouponMessage(typeof data.message === 'string' ? data.message : 'This coupon is not available.', true);
+            return;
+        }
+        const amount = Number(data.discount);
+        const returnedCode = String(data.code || '').trim().toUpperCase();
+        if (returnedCode !== code || !Number.isFinite(amount) || amount <= 0 || amount > pricing.foodSubtotal ||
+            data.required_payment_method === 'upi') {
+            rgCouponMessage('Unable to verify this coupon for the current payment method.', true);
+            return;
+        }
+        rgCoupon = {code: returnedCode, discount: rgMoney(amount), signature};
+        input.value = returnedCode;
+        updateTotals();
+        document.getElementById('rg-coupon-celebrate-amount').textContent = `₹${rgCoupon.discount.toFixed(2)}`;
+        document.getElementById('rg-coupon-celebrate-code').textContent = rgCoupon.code;
+        const modal = document.getElementById('rg-coupon-celebration');
+        if (typeof modal.showModal === 'function' && !modal.open) modal.showModal();
+    } catch (error) {
+        if (generation === rgCouponGeneration && !rgCoupon) {
+            rgCouponMessage('Unable to validate the coupon. Please try again.', true);
+        }
+    } finally {
+        clearTimeout(timeout);
+        if (generation === rgCouponGeneration) {
+            rgCouponController = null;
+            rgCouponBusy = false;
+            rgRenderCoupon();
+        }
+    }
+}
 
 /* ============================================================
    APPLY RESTAURANT OFFER
 ============================================================ */
 async function applyRestaurantOffer() {
+    if (rgCoupon || rgCouponBusy) {
+        rgCouponMessage('Remove your coupon before applying a restaurant offer.', true);
+        document.getElementById('rg-coupon-card').scrollIntoView({block: 'center', behavior: 'smooth'});
+        return;
+    }
     const phone = document.querySelector('input[name="phone"]').value.trim();
     const fingerprint = document.getElementById("device_fingerprint").value;
     const itemsTotal = cart.items.reduce((s, i) => s + i.price * i.quantity, 0);
@@ -5789,6 +6068,7 @@ async function applyRestaurantOffer() {
         return;
     }
 
+    if (rgCoupon || rgCouponBusy || formSubmitting) return;
     offerApplied = true;
     offerType = data.offer_type;
     restaurantOffer = data.offer_value;
@@ -8097,6 +8377,20 @@ function showRestaurantDistanceError() {
 ============================================================ */
 
 function validateCart() {
+    if (rgCouponBusy) {
+        rgCouponMessage('Please finish checking your coupon before placing the order.', true);
+        return false;
+    }
+    if (rgCoupon && (!WEBSITE_COUPONS_READY || rgPaymentType() !== 'cod')) {
+        rgCouponMessage('Coupon redemption is not enabled for this checkout. Remove the preview coupon to continue.', true);
+        document.getElementById('rg-coupon-card').scrollIntoView({block:'center', behavior:'smooth'});
+        return false;
+    }
+    if (rgCoupon && rgCoupon.signature !== rgCouponSignature()) {
+        rgClearCoupon('Your cart changed. Please review the bill and apply the coupon again.');
+        return false;
+    }
+    if (rgCoupon) rgRenderCoupon();
 
     // CART
     if (!cart.items.length) {
@@ -8149,7 +8443,22 @@ if (deliveryRadiusBlocked) {
 /* ============================================================
    EVENTS & INIT
 ============================================================ */
-document.getElementById("coupon-box").addEventListener("click", applyCoupon);
+document.getElementById('rg-coupon-apply').addEventListener('click', applyCoupon);
+document.getElementById('rg-coupon-input').addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); applyCoupon(); }
+});
+document.getElementById('rg-coupon-remove').addEventListener('click', () => {
+    if (formSubmitting) return;
+    document.getElementById('rg-coupon-input').value = '';
+    rgClearCoupon('Coupon removed.');
+});
+document.getElementById('rg-coupon-done').addEventListener('click', () => {
+    const dialog = document.getElementById('rg-coupon-celebration');
+    if (dialog.open) dialog.close();
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted) rgClearCoupon('Please apply your coupon again.');
+});
 document.getElementById("apply-offer-btn")?.addEventListener("click", applyRestaurantOffer);
 
 window.getUserLocation = getUserLocation;
@@ -8175,7 +8484,8 @@ window.addEventListener("load", function () {
 <script>
 function syncTotals() {
     const miniTotal = document.getElementById("mini-total").innerText;
-    document.getElementById("cta-total").innerText = miniTotal;
+    const ctaTotal = document.getElementById("cta-total");
+    if (ctaTotal) ctaTotal.innerText = miniTotal;
 }
 </script>
 
@@ -8212,11 +8522,14 @@ function selectPayment(type) {
     // SAVE SELECTED PAYMENT METHOD
     // ========================================================
 
+    const previousPayment = rgPaymentType();
     if (paymentInput) {
-
-        paymentInput.value =
-            type;
-
+        paymentInput.value = type;
+    }
+    if (previousPayment !== rgPaymentType()) {
+        rgClearCoupon(rgCoupon || rgCouponBusy ? 'Payment method changed. Apply the coupon again.' : '');
+    } else {
+        rgRenderCoupon();
     }
 
 

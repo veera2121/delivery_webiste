@@ -1037,6 +1037,114 @@ def send_restaurant_partner_new_order_notification(restaurant_id, order):
         return 0
 
 
+# Append this block at module level in restaurant_partner_api.py.
+# Keep the existing blueprint, authentication and registration unchanged.
+from decimal import Decimal, ROUND_HALF_UP
+from datetime import timedelta, datetime, timezone
+from flask import request, jsonify
+from models import (Order, OrderItem, SettlementLine, RestaurantSettlement,
+                    SettlementPayout, RuchigoCouponRedemption)
+
+
+def _partner_settlement_money(value):
+    return Decimal(str(value or 0)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+def _partner_settlement_response(data):
+    response = jsonify(data)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@restaurant_partner_api.route('/settlements', methods=['GET'])
+@restaurant_partner_required
+def partner_settlement_overview():
+    # Never use a restaurant ID provided by the browser.
+    rid = request.restaurant_partner_restaurant.id
+    days = request.args.get('days', 30, type=int)
+    page = request.args.get('page', 1, type=int)
+    history_page = request.args.get('history_page', 1, type=int)
+    if days not in (7, 30, 90) or not (1 <= page <= 10000 and 1 <= history_page <= 10000):
+        return _partner_settlement_response({'success': False, 'message': 'Invalid range or page.'}), 400
+    m = _partner_settlement_money
+    # The existing application stores UTC-naive order timestamps.
+    start = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
+    query = Order.query.filter(Order.restaurant_id == rid, Order.created_at >= start)
+    order_page = query.order_by(Order.id.desc()).paginate(page=page, per_page=30, error_out=False)
+    ids = [o.id for o in order_page.items]
+    items_by = {}
+    lines_by = {}
+    redemptions_by = {}
+    if ids:
+        for item in OrderItem.query.filter(OrderItem.order_id.in_(ids), OrderItem.is_removed.is_(False)).all():
+            items_by.setdefault(item.order_id, []).append(item)
+        for line in SettlementLine.query.filter(SettlementLine.restaurant_id == rid, SettlementLine.order_id.in_(ids)).all():
+            lines_by.setdefault(line.order_id, []).append(line)
+        for redemption in RuchigoCouponRedemption.query.filter(RuchigoCouponRedemption.order_id.in_(ids)).all():
+            redemptions_by.setdefault(redemption.order_id, []).append(redemption)
+    rows = []
+    for order in order_page.items:
+        items = items_by.get(order.id, [])
+        by_item = {line.order_item_id: line for line in lines_by.get(order.id, [])}
+        lines = [by_item[i.id] for i in items if i.id in by_item]
+        complete = bool(items) and len(lines) == len(items) and all(
+            line.quantity == item.quantity and m(line.customer_unit_price) == m(item.price)
+            and m(line.restaurant_payable) == m(line.restaurant_gross) - m(line.commission_amount)
+            for item, line in ((i, by_item[i.id]) for i in items if i.id in by_item)
+        )
+        gross = sum((m(l.restaurant_gross) for l in lines), Decimal('0.00'))
+        commission = sum((m(l.commission_amount) for l in lines), Decimal('0.00'))
+        payable = sum((m(l.restaurant_payable) for l in lines), Decimal('0.00'))
+        food = sum((m(i.price) * i.quantity for i in items), Decimal('0.00'))
+        complete = complete and gross == food and payable == gross - commission
+        reds = redemptions_by.get(order.id, [])
+        # Only identify a platform coupon from the coupon ledger, not all legacy discounts.
+        coupon = m(reds[0].discount_amount) if len(reds) == 1 else None
+        coupon_verified = coupon is not None and coupon > 0 and coupon == m(order.discount)
+        status = str(order.status or '').strip().lower()
+        review = bool(getattr(order, 'payment_review_required', False))
+        attached = {l.settlement_id for l in lines if l.settlement_id is not None}
+        if status in ('cancelled', 'canceled', 'rejected', 'cna', 'customer not available', 'refunded', 'failed'):
+            stage = 'Closed — not an earnings estimate'
+        elif review or str(order.payment_status or '').lower() == 'refunded':
+            stage = 'Payment review / refund'
+        elif not complete:
+            stage = 'Missing or inconsistent snapshot'
+        elif attached:
+            stage = 'Linked to settlement — see history'
+        elif status == 'delivered':
+            stage = 'Delivered — awaiting settlement checks'
+        else:
+            stage = 'Estimated — delivery / collection pending'
+        rows.append({'order_id': order.order_id, 'created_at': order.created_at.isoformat() + ('Z' if order.created_at.tzinfo is None else '') if order.created_at else None,
+                     'status': order.status, 'payment_status': order.payment_status,
+                     'food_value': str(food) if items else None,
+                     'coupon_code': order.coupon_used, 'sponsored_coupon': str(coupon) if coupon_verified else None,
+                     'coupon_unconfirmed': bool(order.coupon_used) and not coupon_verified,
+                     'snapshot_complete': complete, 'gross': str(gross) if complete else None,
+                     'commission': str(commission) if complete else None,
+                     'payable': str(payable) if complete and not review and status not in ('cancelled','canceled','rejected','cna','customer not available','refunded','failed') and str(order.payment_status or '').lower() != 'refunded' else None,
+                     'stage': stage, 'settlement_ids': sorted(attached)})
+    # History is independent of the order-date filter and uses stored settlement totals.
+    history_query = RestaurantSettlement.query.filter_by(restaurant_id=rid)
+    hp = history_query.order_by(RestaurantSettlement.period_end.desc(), RestaurantSettlement.id.desc()).paginate(page=history_page, per_page=20, error_out=False)
+    payout_by = {p.settlement_id: p for p in SettlementPayout.query.filter(SettlementPayout.settlement_id.in_([s.id for s in hp.items])).all()} if hp.items else {}
+    history = []
+    for s in hp.items:
+        p = payout_by.get(s.id)
+        history.append({'id': s.id, 'period_start': s.period_start.isoformat(), 'period_end': s.period_end.isoformat(),
+                        'status': s.status, 'order_count': s.order_count, 'food_gross': str(m(s.food_gross)),
+                        'commission': str(m(s.commission_total)), 'adjustment': str(m(s.adjustment_total)),
+                        'payout': str(m(s.payout_total)), 'missing_count': s.missing_snapshot_count,
+                        'paid_amount': str(m(p.amount)) if p and s.status == 'paid' else None,
+                        'paid_on': p.paid_on.isoformat() if p and s.status == 'paid' else None,
+                        'payment_reference': p.payment_reference if p and s.status == 'paid' else None,
+                        'payment_method': p.payment_method if p and s.status == 'paid' else None})
+    return _partner_settlement_response({'success': True, 'days': days, 'orders': rows, 'page': page,
+        'has_next': order_page.has_next, 'total_orders': order_page.total, 'history': history,
+        'history_page': history_page, 'history_has_next': hp.has_next})
+
+
 def register_restaurant_partner_api(app, socketio, csrf=None):
     """
     Register routes and exempt this bearer-token API blueprint from Flask-WTF

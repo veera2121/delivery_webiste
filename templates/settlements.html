@@ -1,128 +1,22 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RucHiGO Restaurant Settlements</title>
-<style>
-:root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#172033;background:#f4f6fb}
-*{box-sizing:border-box}body{margin:0;padding:22px}.wrap{max-width:1240px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
-h1{margin:0;font-size:27px}h2{margin:0 0 8px}.muted{color:#657089;font-size:13px}.panel{background:#fff;border:1px solid #e5e9f2;border-radius:16px;padding:18px;margin:18px 0;box-shadow:0 4px 16px #1b31500a}
-.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric{background:#f8faff;border:1px solid #e7ebf5;padding:14px;border-radius:12px}.metric strong{display:block;font-size:23px;margin-top:5px}
-form.inline{display:flex;gap:10px;align-items:end;flex-wrap:wrap}label{display:block;font-size:12px;color:#657089;margin-bottom:5px}input,select{border:1px solid #d9dfeb;border-radius:9px;padding:10px;background:white;max-width:100%}
-button,.btn{border:0;border-radius:9px;padding:10px 14px;background:#142b52;color:#fff;text-decoration:none;font-weight:650;cursor:pointer;display:inline-block;font-size:13px}
-.btn-light{background:#eef2f9;color:#142b52}.btn-green{background:#087f69}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:780px}th,td{text-align:left;padding:12px;border-bottom:1px solid #edf0f6;font-size:13px}th{color:#66718a;background:#fafbfe}
-.status{padding:5px 9px;border-radius:30px;background:#eef2f9;font-size:12px}.paid{background:#e3f8ed;color:#087748}.approved{background:#fff2d9;color:#895500}.draft{background:#eaf0ff;color:#2448a3}.warning{color:#a33d22;font-weight:650}
-.flash{padding:12px;border-radius:10px;background:#edf6ff;margin:10px 0}.empty{padding:28px;text-align:center;color:#6a7488}.filter-grid{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.field{min-width:150px}.field select,.field input{width:100%}
-@media(max-width:760px){body{padding:12px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.top{align-items:flex-start}h1{font-size:23px}.panel{padding:13px}}
-</style>
-</head>
-<body><div class="wrap">
-<div class="top">
- <div><h1>Restaurant Settlements</h1><div class="muted">Weekly payout reconciliation · RucHiGO Admin</div></div>
- <div style="display:flex;gap:8px;flex-wrap:wrap">
-  <a class="btn btn-green" href="{{ url_for('admin_cod_handover') }}">💰 COD Bulk Handover</a>
-  <a class="btn btn-light" href="{{ url_for('admin_settlement_reports', location_id=location_filter) }}">Payment history</a>
-  <a class="btn btn-light" href="{{ url_for('admin_dashboard') }}">← Admin dashboard</a>
- </div>
-</div>
-{% with messages = get_flashed_messages(with_categories=true) %}
-{% for category, message in messages %}<div class="flash">{{ message }}</div>{% endfor %}
-{% endwith %}
+<html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Weekly settlements | RucHiGO</title><style>
+:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2c3f;background:#f5f7fa;font-size:14px;--navy:#183b65;--green:#18734e;--line:#dfe5ed;--muted:#526479}*{box-sizing:border-box}body{margin:0}main{max-width:1320px;margin:auto;padding:28px clamp(14px,3vw,38px) 60px}header{background:#fff;border-bottom:1px solid var(--line)}header .bar{max-width:1320px;margin:auto;padding:16px clamp(14px,3vw,38px);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.brand{font-weight:800;font-size:21px;letter-spacing:-.8px;color:var(--navy)}.brand b{color:var(--green)}.eyebrow{font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted)}h1{font-size:clamp(25px,3vw,34px);letter-spacing:-1px;line-height:1.15;margin:7px 0 10px}h2{font-size:19px;margin:0 0 8px;letter-spacing:-.3px}h3{font-size:15px;margin:0 0 8px}p{line-height:1.6;margin:7px 0}.muted,small{color:var(--muted);font-size:12px}.top,.actions,.inline,.between{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top,.between{justify-content:space-between}.panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:22px;margin:16px 0}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}.metric{background:#fff;border:1px solid var(--line);border-radius:13px;padding:18px;min-width:0}.metric strong{display:block;font-size:clamp(19px,2.2vw,27px);letter-spacing:-.7px;margin:9px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.metric .positive,.positive{color:var(--green)}.metric .muted{display:block}.btn,button{font:inherit;font-weight:650;border:1px solid transparent;border-radius:9px;padding:10px 15px;background:var(--navy);color:#fff;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.3}.secondary{background:white;border-color:#ccd7e4;color:var(--navy)}.green{background:var(--green);color:white}.btn:hover,button:hover{filter:brightness(.94)}button:disabled{opacity:.5;cursor:not-allowed}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #84b0ef;outline-offset:2px}.fields{display:flex;gap:14px;flex-wrap:wrap;align-items:end}.field{flex:1;min-width:145px}label{display:block;font-size:12px;font-weight:650;color:var(--muted);margin-bottom:6px}input,select,textarea{font:inherit;padding:10px;border:1px solid #cbd6e1;border-radius:8px;max-width:100%;background:#fff;color:#1c2c3f}.field input,.field select,.field textarea{width:100%}input[readonly]{background:#f0f3f7}table{border-collapse:collapse;width:100%;min-width:750px}th,td{padding:14px 12px;border-bottom:1px solid #e8edf3;text-align:left;vertical-align:middle}th{font-size:11px;letter-spacing:.3px;text-transform:uppercase;background:#f6f8fb;color:#526479}td{font-size:13px}tbody tr:last-child td{border-bottom:0}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.scroll{overflow-x:auto;margin-top:16px}.status{display:inline-block;border-radius:20px;padding:5px 9px;font-size:12px;font-weight:650;background:#edf0f5;color:#526479;white-space:nowrap}.status.paid{background:#e7f4ec;color:#176640}.status.approved{background:#fff0d7;color:#85510b}.status.draft{background:#e9effb;color:#244e8e}.warning{color:#9a4c10}.notice{border-left:3px solid #c88724;padding:10px 14px;background:#fff9ef;border-radius:5px;margin:14px 0;color:#72440d}.note{padding:12px 15px;background:#f0f4fa;border-radius:9px;color:#405771;margin:14px 0}.flash{padding:12px 15px;border:1px solid #d9e3ee;background:#edf4fc;border-radius:10px;margin:10px 0}.flash.danger,.flash.error{background:#fff0ef;color:#9a3027;border-color:#f3c9c5}.flash.success{background:#edf8f0;color:#176640}.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}.step{padding:13px 10px;border:1px solid var(--line);background:white;border-radius:11px;color:var(--navy);text-decoration:none;display:flex;gap:9px;align-items:center;font-weight:650}.step span{display:inline-grid;place-items:center;flex-shrink:0;width:27px;height:27px;border-radius:50%;background:#e9eff7;font-size:12px}.step.active{border-color:#7997be}.step.done span{background:#e5f4ea;color:var(--green)}.empty{text-align:center;color:var(--muted);padding:28px}details>summary{cursor:pointer;font-weight:700;font-size:16px;padding:4px 0}details>summary small{font-weight:400;margin-left:10px}.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.total{font-size:clamp(28px,4vw,40px);font-weight:800;letter-spacing:-1.4px;line-height:1.2}.moneyline{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:11px 0;border-bottom:1px solid #e7ecf3}.moneyline:last-child{border-bottom:0}.mono{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.divider{border:0;border-top:1px solid var(--line);margin:18px 0}.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}.hero>div:first-child{padding:5px}.hero>div:last-child{border-left:1px solid var(--line);padding-left:22px}.tiny{font-size:11px;color:var(--muted)}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}@media(max-width:850px){.metrics,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:16px}.hero{grid-template-columns:1fr}.hero>div:last-child{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}}@media(max-width:520px){.row{grid-template-columns:1fr}.metric{padding:13px}.step{font-size:12px}.actions{align-items:stretch}.field{min-width:130px}.panel{padding:14px}}@media print{header,.no-print,form,button,.btn{display:none!important}main{padding:0;max-width:none}.panel,.metric{break-inside:avoid}.scroll{overflow:visible}table{min-width:0}body{background:white}}
+</style></head><body>
+{% macro rupees(value) -%}₹{{ '%.2f'|format(value or 0) }}{%- endmacro %}
+{% macro state(value) -%}<span class="status {{ value|lower }}">{{ {'draft':'Draft · review','approved':'Approved · awaiting payout','paid':'Paid'}.get(value|lower, value|replace('_',' ')|title) }}</span>{%- endmacro %}
+{% macro csrf() -%}{% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}{%- endmacro %}
+<header><div class="bar"><div><span class="brand">RucHi<b>GO</b></span> <span class="muted"> / Finance administration</span></div><div class="actions no-print"><a class="btn secondary" href="{{ url_for('admin_dashboard') }}">Admin dashboard</a></div></div></header><main>
+{% with messages = get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}" role="status">{{ message }}</div>{% endfor %}{% endwith %}
 
-<div class="panel">
- <form class="filter-grid" method="get" action="{{ url_for('admin_settlements') }}">
-  <div class="field"><label for="start">Week start</label><input id="start" type="date" name="start" value="{{ period_start.isoformat() }}" required></div>
-  <div class="field"><label for="end">Week end</label><input id="end" type="date" name="end" value="{{ period_end.isoformat() }}" required></div>
-  <div class="field"><label for="location_id">Restaurant location</label>
-   <select id="location_id" name="location_id">
-    <option value="all" {% if location_filter == 'all' %}selected{% endif %}>All locations</option>
-    {% for loc in locations %}
-    <option value="{{ loc.id }}" {% if location_filter|string == loc.id|string %}selected{% endif %}>{{ loc.location }}</option>
-    {% endfor %}
-    <option value="unassigned" {% if location_filter == 'unassigned' %}selected{% endif %}>Unassigned restaurants</option>
-   </select>
-  </div>
-  <button type="submit">Apply filters</button>
-  <a class="btn btn-light" href="{{ url_for('admin_settlements', start=period_start.isoformat(), end=period_end.isoformat(), location_id='all') }}">Clear location</a>
- </form>
- <form class="inline" method="post" style="margin-top:14px">
-  <input type="hidden" name="start" value="{{ period_start.isoformat() }}">
-  <input type="hidden" name="end" value="{{ period_end.isoformat() }}">
-  <input type="hidden" name="location_id" value="{{ location_filter }}">
-  <input type="hidden" name="action" value="generate">
-  <button type="submit" onclick="return confirm('Generate or refresh draft settlements for this date range? The current generator processes all locations.')">Generate / refresh drafts</button>
-  <a class="btn btn-light" href="{{ url_for('admin_settlement_export', start=period_start.isoformat(), end=period_end.isoformat(), location_id=location_filter) }}">Export filtered CSV</a>
- </form>
- <p class="muted" style="margin-bottom:0">Location filters apply to the report, commission list, COD pending list, and CSV export. Draft generation currently processes all locations for the selected dates.</p>
-</div>
+<div class="top"><div><div class="eyebrow">Restaurant finance</div><h1>Weekly settlements</h1><p class="muted">Review delivered orders, verify collections and record restaurant payouts.</p></div><a class="btn secondary" href="{{ url_for('admin_settlement_reports', location_id=location_filter) }}">Payment history</a></div>
+<nav class="steps no-print" aria-label="Settlement workflow"><a class="step" href="#period"><span>1</span>Select period</a><a class="step" href="#collections"><span>2</span>Reconcile COD</a><a class="step" href="#statements"><span>3</span>Generate &amp; review</a><a class="step" href="#statements"><span>4</span>Approve &amp; record payout</a></nav>
+<section id="period" class="panel"><h2>1. Select settlement period</h2><p class="muted">These filters determine the statements and COD records shown below.</p><form method="get" action="{{ url_for('admin_settlements') }}" class="fields"><div class="field"><label for="start">From date</label><input id="start" type="date" name="start" value="{{ period_start.isoformat() }}" required></div><div class="field"><label for="end">To date (inclusive)</label><input id="end" type="date" name="end" value="{{ period_end.isoformat() }}" required></div><div class="field"><label for="location_id">Restaurant location</label><select id="location_id" name="location_id"><option value="all" {% if location_filter=='all' %}selected{% endif %}>All locations</option>{% for loc in locations %}<option value="{{ loc.id }}" {% if location_filter|string==loc.id|string %}selected{% endif %}>{{ loc.location }}</option>{% endfor %}<option value="unassigned" {% if location_filter=='unassigned' %}selected{% endif %}>Unassigned restaurants</option></select></div><button>Apply filters</button><a class="btn secondary" href="{{ url_for('admin_settlements', start=period_start.isoformat(), end=period_end.isoformat(), location_id='all') }}">Clear location</a></form></section>
+{% set draft_rows=settlements|selectattr('status','equalto','draft')|list %}{% set approved_rows=settlements|selectattr('status','equalto','approved')|list %}{% set paid_rows=settlements|selectattr('status','equalto','paid')|list %}
+<div class="metrics"><div class="metric"><span class="muted">Draft payout value</span><strong>{{ rupees(draft_rows|sum(attribute='payout_total')) }}</strong><small>{{ summary.draft }} awaiting review</small></div><div class="metric"><span class="muted">Approved, not yet paid</span><strong>{{ rupees(approved_rows|sum(attribute='payout_total')) }}</strong><small>{{ summary.approved }} approved statements</small></div><div class="metric"><span class="muted">Recorded paid value</span><strong class="positive">{{ rupees(paid_rows|sum(attribute='payout_total')) }}</strong><small>{{ summary.paid }} paid statements</small></div><div class="metric"><span class="muted">COD orders needing review</span><strong>{{ cod_pending|length }}</strong><small>Selected dates and location</small></div></div>
+<section id="collections" class="panel"><div class="between"><div><h2>2. Confirm cash collection</h2><p class="muted">Reconcile actual cash received from riders before generating or refreshing drafts.</p></div><a class="btn green" href="{{ url_for('admin_cod_handover') }}">COD bulk handover</a></div><details {% if cod_pending %}open{% endif %}><summary>Manual COD reconciliation <small>{{ cod_pending|length }} order(s)</small></summary><div class="scroll"><table><thead><tr><th>Order</th><th>Restaurant</th><th class="num">Expected customer cash</th><th>Actual cash and reference</th></tr></thead><tbody>{% for order in cod_pending %}{% set expected=order.get_final_total() if order.get_final_total is defined else (order.final_total or 0) %}<tr><td><strong>{{ order.order_id or order.id }}</strong></td><td>{{ order.restaurant.name if order.restaurant else ('Restaurant #' ~ order.restaurant_id) }}</td><td class="num">{{ rupees(expected) }}</td><td><form method="post" action="{{ url_for('admin_reconcile_cod', order_id=order.id) }}" class="inline" onsubmit="return confirm('Record the actual cash received for this order?')">{{ csrf() }}<input type="hidden" name="expected_amount" value="{{ expected }}"><input type="hidden" name="collected_by" value="rider"><input aria-label="Actual cash received" name="collected_amount" type="number" min="0" step="0.01" required placeholder="Actual cash" style="width:130px"><input aria-label="Handover reference" name="handover_reference" maxlength="160" placeholder="Handover reference" style="width:170px"><button>Reconcile</button></form></td></tr>{% else %}<tr><td colspan="4" class="empty">No delivered COD orders awaiting reconciliation in this selection.</td></tr>{% endfor %}</tbody></table></div></details><p class="tiny">Delivery status alone is not proof of collection. Online payments must also be verified by the existing settlement workflow.</p></section>
+<section id="statements" class="panel"><div class="between"><div><h2>3. Generate &amp; review restaurant statements</h2><p class="muted">{{ period_start }} to {{ period_end }} · {{ summary.count }} statements in this view</p></div><div class="actions"><form method="post" onsubmit="return confirm('Generate or refresh draft settlements for ALL locations in the selected date range?')">{{ csrf() }}<input type="hidden" name="start" value="{{ period_start.isoformat() }}"><input type="hidden" name="end" value="{{ period_end.isoformat() }}"><input type="hidden" name="location_id" value="{{ location_filter }}"><input type="hidden" name="action" value="generate"><button>Generate / refresh drafts</button></form><a class="btn secondary" href="{{ url_for('admin_settlement_export',start=period_start.isoformat(),end=period_end.isoformat(),location_id=location_filter) }}">Export CSV</a></div></div><div class="note">Draft generation processes <strong>all locations</strong> for these dates. Your location filter controls display and CSV export, not generation.</div><div class="between"><p class="muted">Food value excludes delivery charges. Restaurant payouts use saved settlement figures.</p><label class="no-print">Show status <select id="statusFilter"><option value="all">All statements</option><option value="draft">Draft</option><option value="approved">Approved</option><option value="paid">Paid</option><option value="review">Review required</option></select></label></div><div class="scroll"><table id="statementsTable"><thead><tr><th>Restaurant</th><th class="num">Orders</th><th class="num">Food value</th><th class="num">Commission</th><th class="num">Adjustments</th><th class="num">Restaurant payout</th><th>Status / review</th><th>Next action</th></tr></thead><tbody>{% for s in settlements %}<tr data-status="{{ s.status }}" data-review="{{ 1 if s.missing_snapshot_count else 0 }}"><td><strong>{{ s.restaurant.name if s.restaurant else 'Restaurant #' ~ s.restaurant_id }}</strong><div class="muted">Settlement #{{ s.id }}</div></td><td class="num">{{ s.order_count or 0 }}</td><td class="num">{{ rupees(s.food_gross) }}</td><td class="num">{{ rupees(s.commission_total) }}</td><td class="num">{{ rupees(s.adjustment_total|default(0,true)) }}</td><td class="num"><strong>{{ rupees(s.payout_total) }}</strong></td><td>{{ state(s.status) }}{% if s.missing_snapshot_count %}<div class="warning">{{ s.missing_snapshot_count }} review issue(s)</div>{% endif %}</td><td><a class="btn secondary" href="{{ url_for('admin_settlement_detail',settlement_id=s.id) }}">{% if s.status=='draft' %}Review{% elif s.status=='approved' %}Record payout{% else %}View statement{% endif %}</a></td></tr>{% else %}<tr><td colspan="8" class="empty">No statements yet. Check the dates, reconcile collections, then generate drafts.</td></tr>{% endfor %}<tr id="noStatus" hidden><td colspan="8" class="empty">No statements match this status.</td></tr></tbody></table></div><p class="muted">All displayed statements total {{ rupees(summary.payout) }} (includes drafts, approved and paid records). This is not an amount currently due.</p></section>
+<section class="panel"><h2>4. Approve &amp; record payout</h2><p>Open the relevant statement above. Check the food value, commission and review warnings. Approve only after verification, transfer the approved amount separately, then enter the actual payment reference.</p><p class="muted">RucHiGO-sponsored coupons are intended to be platform expenses, not a deduction from restaurant earnings. Verify any missing or inconsistent snapshots before approving.</p></section>
+<details class="panel" id="commission"><summary>Restaurant commission agreements <small>Settings · {{ restaurants|length }} restaurants</small></summary><p class="muted">Changes apply to new price snapshots. Existing snapshots retain their saved rate.</p><div class="scroll"><table><thead><tr><th>Restaurant</th><th>Current commission</th><th>New rate</th></tr></thead><tbody>{% for restaurant in restaurants %}<tr><td>{{ restaurant.name }}<div class="muted">#{{ restaurant.id }}</div></td><td>{{ '%.2f'|format(commission_terms.get(restaurant.id,10)) }}%</td><td><form method="post" class="inline" onsubmit="return confirm('Save this commission rate for future orders?')">{{ csrf() }}<input type="hidden" name="start" value="{{ period_start.isoformat() }}"><input type="hidden" name="end" value="{{ period_end.isoformat() }}"><input type="hidden" name="location_id" value="{{ location_filter }}"><input type="hidden" name="action" value="save_commission"><input type="hidden" name="restaurant_id" value="{{ restaurant.id }}"><input aria-label="New commission percentage" name="commission_percent" type="number" min="0" max="100" step="0.01" value="{{ '%.2f'|format(commission_terms.get(restaurant.id,10)) }}" required style="width:100px"><button>Save rate</button></form></td></tr>{% else %}<tr><td colspan="3" class="empty">No restaurants in this location.</td></tr>{% endfor %}</tbody></table></div></details>
+<script>const filter=document.getElementById('statusFilter');filter.addEventListener('change',()=>{const rows=[...document.querySelectorAll('#statementsTable tbody tr[data-status]')];let shown=0;for(const row of rows){row.hidden=!(filter.value==='all'||(filter.value==='review'?row.dataset.review==='1':row.dataset.status===filter.value));if(!row.hidden)shown++;}document.getElementById('noStatus').hidden=!rows.length||shown>0;});</script>
 
-<div class="cards">
- <div class="metric"><span class="muted">Restaurants with settlements</span><strong>{{ summary.count }}</strong></div>
- <div class="metric"><span class="muted">Draft</span><strong>{{ summary.draft }}</strong></div>
- <div class="metric"><span class="muted">Approved</span><strong>{{ summary.approved }}</strong></div>
- <div class="metric"><span class="muted">Payout total</span><strong>₹{{ '%.2f'|format(summary.payout) }}</strong><span class="muted">{{ summary.paid }} paid</span></div>
-</div>
-
-<div class="panel">
- <h2>Weekly restaurant statements</h2>
- <div class="muted">Only delivered orders with confirmed payment collection and price snapshots are eligible. Review flags must be resolved before approval.</div>
- <div class="table-wrap"><table>
- <thead><tr><th>Restaurant</th><th>Orders</th><th>Original food sales</th><th>Markup</th><th>Commission</th><th>Payable</th><th>Status</th><th>Review</th><th></th></tr></thead>
- <tbody>
- {% for s in settlements %}
- <tr>
-  <td><strong>{{ s.restaurant.name if s.restaurant else 'Restaurant #' ~ s.restaurant_id }}</strong><div class="muted">Settlement #{{ s.id }}</div></td>
-  <td>{{ s.order_count or 0 }}</td><td>₹{{ '%.2f'|format(s.food_gross or 0) }}</td><td>₹{{ '%.2f'|format(s.markup_total or 0) }}</td><td>₹{{ '%.2f'|format(s.commission_total or 0) }}</td><td><strong>₹{{ '%.2f'|format(s.payout_total or 0) }}</strong></td>
-  <td><span class="status {{ s.status }}">{{ s.status|upper }}</span></td>
-  <td>{% if s.missing_snapshot_count %}<span class="warning">{{ s.missing_snapshot_count }} item/order(s)</span>{% else %}—{% endif %}</td>
-  <td><a class="btn btn-light" href="{{ url_for('admin_settlement_detail', settlement_id=s.id) }}">Open</a></td>
- </tr>
- {% else %}
- <tr><td colspan="9" class="empty">No settlements for this week and location. Try another filter or generate drafts.</td></tr>
- {% endfor %}
- </tbody></table></div>
-</div>
-
-<div class="panel">
- <h2>Restaurant commission agreements</h2>
- <div class="muted">Set the agreed commission per restaurant. New order price snapshots should use this rate. Existing snapshots remain unchanged.</div>
- <div class="table-wrap"><table>
- <thead><tr><th>Restaurant</th><th>Current commission</th><th>Update rate</th></tr></thead><tbody>
- {% for restaurant in restaurants %}
- <tr><td>{{ restaurant.name }}<div class="muted">Restaurant #{{ restaurant.id }}</div></td><td>{{ '%.2f'|format(commission_terms.get(restaurant.id, 10)) }}%</td>
- <td><form method="post" class="inline">
- <input type="hidden" name="start" value="{{ period_start.isoformat() }}">
- <input type="hidden" name="end" value="{{ period_end.isoformat() }}">
- <input type="hidden" name="location_id" value="{{ location_filter }}">
- <input type="hidden" name="action" value="save_commission">
- <input type="hidden" name="restaurant_id" value="{{ restaurant.id }}">
- <input name="commission_percent" type="number" min="0" max="100" step="0.01" value="{{ '%.2f'|format(commission_terms.get(restaurant.id, 10)) }}" required style="width:110px">
- <button type="submit">Save</button>
- </form></td></tr>
- {% else %}<tr><td colspan="3" class="empty">No restaurants found for this location.</td></tr>{% endfor %}
- </tbody></table></div>
-</div>
-
-<div class="panel">
- <h2>COD collection reconciliation</h2>
- <div class="muted">For delivered COD orders in this week and location, enter the amount physically handed over by the rider. Delivery status alone does not prove cash collection. For many orders, use COD Bulk Handover above.</div>
- <div class="table-wrap"><table>
- <thead><tr><th>Order</th><th>Restaurant</th><th>Customer total</th><th>Collected amount / reference</th><th>Action</th></tr></thead>
- <tbody>
- {% for order in cod_pending %}
- <tr><td>{{ order.order_id or order.id }}</td><td>{{ order.restaurant.name if order.restaurant else ('Restaurant #' ~ order.restaurant_id) }}</td>
- <td>₹{{ '%.2f'|format(order.get_final_total() if order.get_final_total is defined else (order.final_total or 0)) }}</td>
- <td>
- <form method="post" action="{{ url_for('admin_reconcile_cod', order_id=order.id) }}" class="inline">
- <input type="hidden" name="expected_amount" value="{{ order.get_final_total() if order.get_final_total is defined else (order.final_total or 0) }}">
- <input name="collected_amount" type="number" min="0" step="0.01" required placeholder="Actual cash" style="width:140px">
- <input name="handover_reference" maxlength="160" placeholder="Handover reference" style="min-width:160px">
- <input type="hidden" name="collected_by" value="rider">
- <button type="submit">Reconcile</button>
- </form></td><td>Manual COD</td></tr>
- {% else %}<tr><td colspan="5" class="empty">No delivered COD orders awaiting reconciliation for this week and location.</td></tr>{% endfor %}
- </tbody></table></div>
-</div>
-<div class="muted">Do not approve a settlement until COD handovers, online payment confirmations, and original menu prices have been reconciled.</div>
-</div></body></html>
+</main></body></html>

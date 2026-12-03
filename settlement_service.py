@@ -99,6 +99,8 @@ def online_payment_confirmed(order):
 
 
 def order_collection_verified(order, CODCollection):
+    if getattr(order, "payment_review_required", False):
+        return False
     if is_online(order):
         return online_payment_confirmed(order)
     cod = CODCollection.query.filter_by(order_id=order.id).first()
@@ -113,122 +115,196 @@ def get_order_lines(order, SettlementLine):
     return SettlementLine.query.filter_by(order_id=order.id).all()
 
 
+def _lock_settlement_generation(db):
+    """Serialize generation across periods, including overlapping date ranges."""
+    from sqlalchemy import text
+
+    if db.session.get_bind().dialect.name != "postgresql":
+        raise RuntimeError("Settlement generation requires PostgreSQL transaction locking.")
+    # A fixed application-specific two-integer advisory lock. Released on commit/rollback.
+    db.session.execute(text("SELECT pg_advisory_xact_lock(784621, 31001)"))
+
+
 def generate_weekly_drafts(db, Order, Restaurant, SettlementLine, RestaurantSettlement,
                            CODCollection, period_start, period_end):
+    """Refresh one open draft per restaurant/period, or create a supplementary draft.
+
+    Approved and paid statements and their lines are never reassigned. Do not split
+    an order across statements. Existing draft lines are retained if they need review.
+    The date convention is unchanged: stored delivered_time, falling back to updated_at.
     """
-    Create or refresh draft settlements for the week.
-    Period is inclusive. Only delivered, collected orders qualify.
-    Drafts with assigned lines are not silently rewritten.
-    """
+    from sqlalchemy import select
+    from models import OrderItem
+
     if period_end < period_start:
         raise ValueError("Week end cannot be before week start.")
 
-    # Settlement period is based on delivery date, not order-placement date.
-    # The existing model has delivered_time; updated_at is a fallback for older rows.
-    start_dt = datetime.combine(period_start, datetime.min.time())
-    end_dt_exclusive = datetime.combine(period_end + timedelta(days=1), datetime.min.time())
-    orders = Order.query.all()
+    try:
+        _lock_settlement_generation(db)
 
-    eligible_by_restaurant = {}
-    missing_by_restaurant = {}
-    blocked_by_restaurant = {}
+        # Lock existing statements in a deterministic order. This also coordinates
+        # with approve_settlement / record_payout, which lock the same table rows.
+        table = RestaurantSettlement.__table__
+        statement_ids = db.session.execute(
+            select(table.c.id).where(
+                table.c.period_start == period_start,
+                table.c.period_end == period_end,
+            ).order_by(table.c.id).with_for_update()
+        ).scalars().all()
+        statements = RestaurantSettlement.query.options(lazyload("*")).filter(
+            RestaurantSettlement.id.in_(statement_ids)
+        ).populate_existing().all()
+        drafts = {}
+        closed_restaurants = set()
+        for statement in statements:
+            rid = statement.restaurant_id
+            if statement.status == "draft":
+                if rid in drafts:
+                    raise ValueError(f"Restaurant {rid} has multiple drafts for this period. Review before generating.")
+                drafts[rid] = statement
+            elif statement.status in ("approved", "paid"):
+                closed_restaurants.add(rid)
+            else:
+                raise ValueError(f"Unexpected settlement status on #{statement.id}.")
 
-    for order in orders:
-        rid = getattr(order, "restaurant_id", None)
-        if not rid or not is_delivered(order):
-            continue
+        # Read only current values; a long-running shell may otherwise hold stale ORM objects.
+        orders = Order.query.options(lazyload("*")).populate_existing().all()
+        order_by_id = {o.id: o for o in orders}
+        all_lines = SettlementLine.query.populate_existing().all()
+        by_order = {}
+        by_statement = {}
+        for line in all_lines:
+            by_order.setdefault(line.order_id, []).append(line)
+            if line.settlement_id is not None:
+                by_statement.setdefault(line.settlement_id, []).append(line)
 
-        delivered_at = getattr(order, "delivered_time", None) or getattr(order, "updated_at", None)
-        if delivered_at is None:
-            # Do not silently guess which week a delivered order belongs to.
-            missing_by_restaurant[rid] = missing_by_restaurant.get(rid, 0) + 1
-            continue
-        delivered_date = delivered_at.date() if hasattr(delivered_at, "date") else delivered_at
-        if delivered_date < period_start or delivered_date > period_end:
-            continue
+        active_ids = {}
+        for oid, item_id in db.session.query(OrderItem.order_id, OrderItem.id).filter(
+            OrderItem.is_removed.is_(False)
+        ).all():
+            active_ids.setdefault(oid, set()).add(item_id)
 
-        lines = get_order_lines(order, SettlementLine)
-        if not lines:
-            missing_by_restaurant[rid] = missing_by_restaurant.get(rid, 0) + 1
-            continue
+        selected = {rid: list(by_statement.get(s.id, [])) for rid, s in drafts.items()}
+        issues = {}
+        def flag(rid, oid, reason):
+            issues.setdefault(rid, {}).setdefault(oid, set()).add(reason)
 
-        if not order_collection_verified(order, CODCollection):
-            blocked_by_restaurant[rid] = blocked_by_restaurant.get(rid, 0) + 1
-            continue
+        def in_period(order):
+            dt = getattr(order, "delivered_time", None) or getattr(order, "updated_at", None)
+            if dt is None:
+                return False
+            day = dt.date() if hasattr(dt, "date") else dt
+            return period_start <= day <= period_end
 
-        # A refresh must retain lines already attached to this same draft,
-        # while never pulling lines from another settlement.
-        draft_for_week = RestaurantSettlement.query.filter_by(
-            restaurant_id=rid,
-            period_start=period_start,
-            period_end=period_end,
-        ).first()
-        if draft_for_week and draft_for_week.status != "draft":
-            continue
-        allowed_settlement_id = draft_for_week.id if draft_for_week else None
-        unsettled = [
-            line for line in lines
-            if line.settlement_id is None or line.settlement_id == allowed_settlement_id
-        ]
-        if not unsettled:
-            continue
-        eligible_by_restaurant.setdefault(rid, []).append((order, unsettled))
+        def problem(order, lines):
+            if not order or not is_delivered(order) or not in_period(order):
+                return "delivery status/date invalid"
+            if getattr(order, "payment_review_required", False):
+                return "payment review required"
+            if not order_collection_verified(order, CODCollection):
+                return "collection not verified"
+            ids = active_ids.get(order.id, set())
+            if not ids or ids != {line.order_item_id for line in lines} or len(ids) != len(lines):
+                return "missing or inconsistent item snapshots"
+            if any(line.restaurant_id != order.restaurant_id for line in lines):
+                return "restaurant mismatch"
+            if any(money(line.restaurant_gross) - money(line.commission_amount)
+                   != money(line.restaurant_payable) for line in lines):
+                return "snapshot payout mismatch"
+            return None
 
-    all_restaurant_ids = set(eligible_by_restaurant) | set(missing_by_restaurant) | set(blocked_by_restaurant)
-    created_or_updated = []
+        # Keep already assigned draft lines in the totals, but block approval if
+        # the order is no longer eligible or if its snapshots are split.
+        for rid, statement in drafts.items():
+            for oid in {line.order_id for line in selected[rid]}:
+                order = order_by_id.get(oid)
+                lines = by_order.get(oid, [])
+                reason = problem(order, lines)
+                if not order or order.restaurant_id != rid:
+                    reason = "restaurant mismatch"
+                if any(line.settlement_id not in (None, statement.id) for line in lines):
+                    reason = "order split across settlements"
+                if reason:
+                    flag(rid, oid, reason)
 
-    for rid in sorted(all_restaurant_ids):
-        settlement = RestaurantSettlement.query.filter_by(
-            restaurant_id=rid,
-            period_start=period_start,
-            period_end=period_end,
-        ).first()
+        for order in orders:
+            rid = getattr(order, "restaurant_id", None)
+            if not rid or not is_delivered(order):
+                continue
+            lines = by_order.get(order.id, [])
+            if not in_period(order):
+                if not (getattr(order, "delivered_time", None) or getattr(order, "updated_at", None)) and (not lines or any(line.settlement_id is None for line in lines)):
+                    flag(rid, order.id, "delivery date missing")
+                continue
+            draft = drafts.get(rid)
+            draft_id = draft.id if draft else None
+            unassigned = [line for line in lines if line.settlement_id is None]
+            if lines and not unassigned and all(line.settlement_id != draft_id for line in lines):
+                # Entire order already assigned to another statement. Never take it again.
+                continue
+            if any(line.settlement_id not in (None, draft_id) for line in lines):
+                flag(rid, order.id, "order split across settlements")
+                continue
+            reason = problem(order, lines)
+            if reason:
+                flag(rid, order.id, reason)
+                continue
+            if unassigned:
+                selected.setdefault(rid, []).extend(unassigned)
 
-        if settlement and settlement.status != "draft":
+        created_or_updated = []
+        for rid in sorted(set(drafts) | set(selected) | set(issues)):
+            lines = selected.get(rid, [])
+            review = issues.get(rid, {})
+            settlement = drafts.get(rid)
+            if settlement is None:
+                if not lines and not review:
+                    continue
+                settlement = RestaurantSettlement(
+                    restaurant_id=rid,
+                    period_start=period_start,
+                    period_end=period_end,
+                    status="draft",
+                )
+                db.session.add(settlement)
+                db.session.flush()
+
+            for line in lines:
+                if line.settlement_id not in (None, settlement.id):
+                    raise ValueError(f"Settlement line {line.id} is already assigned.")
+                if line.settlement_id is None:
+                    line.settlement_id = settlement.id
+
+            def total(field):
+                return money(sum((money(getattr(line, field)) for line in lines), Decimal("0")))
+
+            settlement.order_count = len({line.order_id for line in lines})
+            settlement.food_gross = total("restaurant_gross")
+            settlement.customer_item_value = total("customer_item_value")
+            settlement.markup_total = total("markup_amount")
+            settlement.commission_total = total("commission_amount")
+            # Existing workflow does not support manual adjustments during generation.
+            if money(settlement.adjustment_total) != 0:
+                raise ValueError(f"Settlement #{settlement.id} has adjustments; review manually before refreshing.")
+            settlement.adjustment_total = Decimal("0.00")
+            settlement.payout_total = total("restaurant_payable")
+            settlement.missing_snapshot_count = len(review)
+            prefix = "Supplementary draft. " if rid in closed_restaurants else "Draft generated. "
+            if review:
+                details = "; ".join(
+                    f"order {oid}: {', '.join(sorted(reasons))}"
+                    for oid, reasons in sorted(review.items())
+                )
+                settlement.notes = prefix + "Review required before approval: " + details
+            else:
+                settlement.notes = prefix + "Review totals and payment reconciliation before approval."
             created_or_updated.append(settlement)
-            continue
 
-        if not settlement:
-            settlement = RestaurantSettlement(
-                restaurant_id=rid,
-                period_start=period_start,
-                period_end=period_end,
-                status="draft",
-            )
-            db.session.add(settlement)
-            db.session.flush()
-
-        rows = eligible_by_restaurant.get(rid, [])
-        lines = [line for order, order_lines in rows for line in order_lines]
-        order_ids = {order.id for order, order_lines in rows}
-
-        settlement.order_count = len(order_ids)
-        settlement.food_gross = money(sum((money(x.restaurant_gross) for x in lines), Decimal("0")))
-        settlement.customer_item_value = money(sum((money(x.customer_item_value) for x in lines), Decimal("0")))
-        settlement.markup_total = money(sum((money(x.markup_amount) for x in lines), Decimal("0")))
-        settlement.commission_total = money(sum((money(x.commission_amount) for x in lines), Decimal("0")))
-        settlement.adjustment_total = Decimal("0.00")
-        settlement.payout_total = money(settlement.food_gross - settlement.commission_total)
-        settlement.missing_snapshot_count = missing_by_restaurant.get(rid, 0) + blocked_by_restaurant.get(rid, 0)
-
-        for line in lines:
-            line.settlement_id = settlement.id
-
-        if settlement.missing_snapshot_count:
-            settlement.notes = (
-                f"Review required: {missing_by_restaurant.get(rid, 0)} delivered order(s) missing original-price snapshots; "
-                f"{blocked_by_restaurant.get(rid, 0)} order(s) have unverified collection. "
-                "Resolve before approval."
-            )
-        else:
-            settlement.notes = "Draft generated. Review totals and payment reconciliation before approval."
-
-        created_or_updated.append(settlement)
-
-    db.session.commit()
-    return created_or_updated
-
-
+        db.session.commit()
+        return created_or_updated
+    except Exception:
+        db.session.rollback()
+        raise
 
 
 def approve_settlement(db, RestaurantSettlement, settlement_id, admin_name=None):
@@ -247,7 +323,7 @@ def approve_settlement(db, RestaurantSettlement, settlement_id, admin_name=None)
         raise ValueError("Settlement not found.")
 
     # Load the ORM object separately; this query does not request a row lock.
-    settlement = RestaurantSettlement.query.filter_by(id=locked_id).first()
+    settlement = RestaurantSettlement.query.filter_by(id=locked_id).populate_existing().first()
 
     if not settlement:
         raise ValueError("Settlement not found.")
@@ -259,6 +335,9 @@ def approve_settlement(db, RestaurantSettlement, settlement_id, admin_name=None)
         raise ValueError(
             "Cannot approve: missing price snapshots or unverified payment collections must be resolved."
         )
+
+    if not settlement.order_count:
+        raise ValueError("Cannot approve a settlement without orders.")
 
     if settlement.payout_total < 0:
         raise ValueError("Cannot approve a negative payout.")
@@ -301,6 +380,7 @@ def record_payout(
     settlement = (
         RestaurantSettlement.query
         .filter_by(id=locked_id)
+        .populate_existing()
         .first()
     )
 

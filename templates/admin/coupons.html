@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RucHiGO • Coupons</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #f6f7fa; color: #172033; font: 14px system-ui, sans-serif; }
+        main { max-width: 1280px; margin: auto; padding: 28px; }
+        h1, h2, h3 { margin: 0 0 10px; }
+        p { color: #596579; line-height: 1.5; }
+        small { color: #667085; line-height: 1.5; }
+        .eyebrow { color: #a13424; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; }
+        header, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+        section { background: white; border: 1px solid #e4e7ec; border-radius: 18px; padding: 24px; margin: 20px 0; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 14px; margin: 22px 0; }
+        .stat { background: white; border: 1px solid #e4e7ec; border-radius: 14px; padding: 18px; }
+        .stat strong { display: block; font-size: 26px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+        label { font-size: 13px; font-weight: 650; display: block; }
+        input, select { display: block; width: 100%; padding: 11px; border: 1px solid #d0d5dd; border-radius: 9px; margin-top: 6px; font: inherit; background: white; color: #172033; }
+        input:focus, select:focus { outline: 2px solid #f4b5a7; outline-offset: 1px; }
+        input[type=checkbox] { width: auto; display: inline; margin-right: 6px; }
+        button, .button { display: inline-block; border: 1px solid transparent; padding: 10px 15px; background: #bd402d; color: white; border-radius: 9px; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; white-space: nowrap; }
+        button:hover, .button:hover { filter: brightness(.95); }
+        .secondary { background: #344054; }
+        .outline { background: white; color: #a13424; border-color: #edb8ab; }
+        .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .actions form { margin: 0; }
+        .alert { padding: 12px 16px; border-radius: 10px; background: #fdf0e8; color: #8a3524; }
+        .alert.success { background: #e8f7ed; color: #166534; }
+        .alert.danger, .alert.error { background: #fef2f2; color: #991b1b; }
+        .campaign { border: 1px solid #e4e7ec; border-radius: 16px; padding: 20px; margin-top: 16px; }
+        .campaign-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+        .coupon-code { font-size: 20px; font-weight: 850; letter-spacing: .5px; color: #a13424; overflow-wrap: anywhere; }
+        .campaign-name { margin-top: 4px; font-weight: 600; overflow-wrap: anywhere; }
+        .pill { display: inline-block; background: #edf1f6; color: #475467; padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; }
+        .pill.active { background: #def7e7; color: #11612d; }
+        .pill.scheduled { background: #eaf2ff; color: #2455a4; }
+        .pill.expired, .pill.exhausted { background: #fcece8; color: #a13424; }
+        .details { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 18px 0; }
+        .detail { padding: 12px; border-radius: 10px; background: #f8fafc; }
+        .detail span { display: block; color: #596579; font-size: 12px; }
+        .detail strong { display: block; font-size: 17px; margin-top: 5px; overflow-wrap: anywhere; }
+        .location-detail { background: #f0f7f5; border: 1px solid #d3e9e0; }
+        .location-detail strong { color: #17634c; }
+        .location-detail small, .location-help { display: block; margin-top: 5px; font-weight: 500; }
+        .customer-limit { background: #eff6ff; border: 1px solid #bfdbfe; }
+        .customer-limit strong { color: #1d4ed8; font-size: 21px; }
+        .customer-limit small { display: block; margin-top: 4px; }
+        .validity { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+        .usage { background: #f8fafc; border-radius: 12px; padding: 14px; margin: 14px 0; }
+        .usage-line { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+        progress { width: 100%; height: 10px; margin: 10px 0; border: 0; border-radius: 8px; overflow: hidden; accent-color: #16803d; }
+        progress::-webkit-progress-bar { background: #e3e8ee; border-radius: 8px; }
+        progress::-webkit-progress-value { background: #16803d; border-radius: 8px; }
+        progress::-moz-progress-bar { background: #16803d; border-radius: 8px; }
+        .note { background: #fff8ef; border: 1px solid #f3dfc8; padding: 12px; border-radius: 10px; }
+        .empty { text-align: center; padding: 24px; color: #667085; }
+        @media (max-width: 600px) { main { padding: 14px; } section { padding: 16px; } .campaign { padding: 14px; } .details { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <div>
+            <div class="eyebrow">RUCHIGO ADMIN / MARKETING</div>
+            <h1>Coupon management</h1>
+            <p>Create weekly codes and manage existing promotional campaigns.</p>
+        </div>
+        <a class="button" href="#create-campaign">+ Create new coupon</a>
+    </header>
+
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="alert {{ category }}" role="status">{{ message }}</div>
+    {% endfor %}
+
+    {# All existing campaign figures are read from the dashboard query. #}
+    {% set stats = namespace(total=0, active=0, used=0, spent=0) %}
+    {% for c, used, spent in rows %}
+        {% set stats.total = stats.total + 1 %}
+        {% set stats.used = stats.used + used %}
+        {% set stats.spent = stats.spent + spent %}
+        {% if c.is_active and c.starts_at <= now < c.expires_at and used < c.max_usage %}
+            {% set stats.active = stats.active + 1 %}
+        {% endif %}
+    {% endfor %}
+    <div class="stats">
+        <div class="stat"><small>Total campaigns</small><strong>{{ stats.total }}</strong></div>
+        <div class="stat"><small>Active campaigns</small><strong>{{ stats.active }}</strong></div>
+        <div class="stat"><small>Total redemptions</small><strong>{{ stats.used }}</strong></div>
+        <div class="stat"><small>Allocated coupon spend</small><strong>₹{{ '%.2f'|format(stats.spent) }}</strong></div>
+    </div>
+
+    <section id="existing-campaigns">
+        <div class="section-heading">
+            <div><h2>Existing campaigns</h2><p>Current saved settings from the database.</p></div>
+            <a class="button outline" href="{{ url_for('ruchigo_coupons.dashboard') }}">Refresh campaigns</a>
+        </div>
+        {% for c, used, spent in rows %}
+            {% set remaining = [c.max_usage - used, 0]|max %}
+            {% if now >= c.expires_at %}{% set status = 'Expired' %}
+            {% elif not c.is_active %}{% set status = 'Disabled' %}
+            {% elif used >= c.max_usage %}{% set status = 'Exhausted' %}
+            {% elif now < c.starts_at %}{% set status = 'Scheduled' %}
+            {% else %}{% set status = 'Active' %}{% endif %}
+            <article class="campaign" id="coupon-{{ c.id }}">
+                <div class="campaign-top">
+                    <div>
+                        <div class="coupon-code">{{ c.code }}</div>
+                        <div class="campaign-name">{{ c.title }}</div>
+                        <small>Campaign #{{ c.id }} · {{ 'Public' if c.is_public else 'Code only' }}</small>
+                    </div>
+                    <span class="pill {{ status|lower }}">{{ status }}</span>
+                </div>
+                <div class="details">
+                    <div class="detail"><span>Discount</span><strong>{{ '₹' if c.discount_type == 'flat' else '' }}{{ c.discount_value }}{{ '%' if c.discount_type == 'percent' else '' }}</strong></div>
+                    <div class="detail"><span>Minimum food order</span><strong>₹{{ c.min_order_amount }}</strong></div>
+                    <div class="detail"><span>Maximum discount</span><strong>₹{{ c.max_discount }}</strong></div>
+                    <div class="detail customer-limit">
+                        <span>Saved per-customer limit</span>
+                        <strong data-customer-limit="{{ c.per_customer_limit }}">{{ c.per_customer_limit }} {{ 'order' if c.per_customer_limit == 1 else 'orders' }}</strong>
+                        <small>Maximum redemptions per customer, not actual usage.</small>
+                    </div>
+                    <div class="detail"><span>Payment method</span><strong>{{ c.payment_method|upper }}</strong></div>
+                    <div class="detail location-detail">
+                        <span>Delivery location</span>
+                        {% if c.location_id is none %}
+                            <strong>All locations</strong>
+                            <small>Available in all eligible areas</small>
+                        {% else %}
+                            <strong>{{ location_names.get(c.location_id, 'Unknown location') }}</strong>
+                            <small>Location ID: {{ c.location_id }}</small>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="validity">
+                    <div><small>Starts (IST)</small><br><strong>{{ local(c.starts_at) }}</strong></div>
+                    <div><small>Expires (IST, exclusive)</small><br><strong>{{ local(c.expires_at) }}</strong></div>
+                </div>
+                <div class="usage">
+                    <div class="usage-line"><strong>Campaign usage: {{ used }} / {{ c.max_usage }}</strong><small>{{ remaining }} remaining</small></div>
+                    <progress value="{{ [used, c.max_usage]|min }}" max="{{ c.max_usage }}" aria-label="Campaign redemption usage"></progress>
+                    <div class="usage-line"><span>Allocated spend: <strong>₹{{ '%.2f'|format(spent) }}</strong></span><span>Maximum budget: <strong>₹{{ '%.2f'|format(c.max_usage * c.max_discount) }}</strong></span></div>
+                </div>
+                <div class="actions">
+                    <a class="button" href="{{ url_for('ruchigo_coupons.edit', coupon_id=c.id) }}">Edit coupon</a>
+                    <a class="button outline" href="{{ url_for('ruchigo_coupons.redemptions', coupon_id=c.id) }}">View orders</a>
+                    <form method="post" action="{{ url_for('ruchigo_coupons.toggle', coupon_id=c.id) }}">
+                        <input type="hidden" name="coupon_csrf" value="{{ coupon_csrf }}">
+                        {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+                        <button type="submit" class="secondary">{{ 'Disable' if c.is_active else 'Enable' }}</button>
+                    </form>
+                </div>
+            </article>
+        {% else %}
+            <div class="empty">No campaigns yet. Create your first coupon below.</div>
+        {% endfor %}
+        <p><small>Usage is consumed when an order is created. Cancellations and unpaid orders remain in the ledger in this version. Allocated spend is not the same as realized expense.</small></p>
+    </section>
+
+    <section id="create-campaign">
+        <h2>Create a new campaign</h2>
+        <p class="note">The values below are defaults for a NEW coupon only. To change an existing coupon, use its Edit coupon button above. All dates are Indian Standard Time. New campaigns start disabled.</p>
+        <form method="post" action="{{ url_for('ruchigo_coupons.dashboard') }}">
+            <input type="hidden" name="coupon_csrf" value="{{ coupon_csrf }}">
+            {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+            <div class="grid">
+                <label>Campaign name<input name="title" maxlength="120" required value="RucHiGO Sunday Special"></label>
+                <label>Coupon code (optional)<input name="code" maxlength="50" placeholder="Auto-generate if blank"></label>
+                <label>Discount type<select name="discount_type"><option value="flat">Flat ₹</option><option value="percent">Percentage</option></select></label>
+                <label>Discount value<input type="number" name="discount_value" step="0.01" min="0.01" required value="20"></label>
+                <label>Minimum food order (₹)<input type="number" name="minimum" step="0.01" min="1" required value="299"></label>
+                <label>Maximum discount (₹)<input type="number" name="cap" step="0.01" min="0.01" required value="20"></label>
+                <label>Total usage limit<input type="number" name="max_usage" min="1" max="100000" required value="30"></label>
+                <label>Per-customer limit for NEW coupon<input type="number" name="per_customer_limit" min="1" max="100000" required value="1"></label>
+                <label>Starts (IST)<input type="datetime-local" name="starts_at" required></label>
+                <label>Expires (IST, exclusive)<input type="datetime-local" name="expires_at" required></label>
+                <label>Delivery location
+                    <select name="location_id" aria-describedby="location-help">
+                        <option value="">All delivery locations</option>
+                        {% for loc in delivery_locations %}
+                            <option value="{{ loc.id }}" {% if not loc.selectable %}disabled{% endif %}>{{ loc.name }} — ID: {{ loc.id }}{% if loc.note %} ({{ loc.note }}){% endif %}</option>
+                        {% endfor %}
+                    </select>
+                    <small id="location-help" class="location-help">Choose one delivery area or all locations. Only areas with assigned restaurants can be newly selected.</small>
+                </label>
+                <label>Payment method<select name="payment_method"><option value="cod">Cash on delivery</option><option value="online">Online (requires backend enablement)</option><option value="all">All (online requires enablement)</option><option value="upi">UPI exclusive (requires backend enablement)</option></select></label>
+            </div>
+            <p><label><input type="checkbox" name="is_public" value="1"> Include code in public coupons API</label></p>
+            <button type="submit">Create coupon</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>

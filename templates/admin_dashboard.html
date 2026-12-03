@@ -1693,6 +1693,708 @@ color:#b91c1c;
         width: 100% !important;
     }
 }
+
+
+
+
+
+/* ============================================================
+   RUCHIGO ADMIN CONTROL CENTRE
+   INDEPENDENT CLASS SYSTEM
+============================================================ */
+
+.rg-admin-dashboard {
+    --rg-text: #172033;
+    --rg-muted: #64748b;
+    --rg-border: #e2e8f0;
+
+    width: 100%;
+    max-width: 1600px;
+
+    margin: 25px auto;
+    padding: 24px;
+
+    box-sizing: border-box;
+
+    background: #f4f7fb;
+    border: 1px solid #e2e8f0;
+    border-radius: 26px;
+
+    font-family: inherit;
+}
+
+.rg-admin-dashboard *,
+.rg-admin-dashboard *::before,
+.rg-admin-dashboard *::after {
+    box-sizing: border-box;
+}
+
+
+/* ============================================================
+   MAIN DASHBOARD HEADER
+============================================================ */
+
+.rg-admin-header {
+    position: relative;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 24px;
+    padding: 32px;
+    margin-bottom: 32px;
+
+    background: linear-gradient(
+        125deg,
+        #0f172a 0%,
+        #172554 60%,
+        #1d4ed8 100%
+    );
+
+    border-radius: 24px;
+    color: #ffffff;
+
+    overflow: hidden;
+
+    box-shadow: 0 12px 30px rgba(30, 64, 175, .15);
+}
+
+.rg-admin-header::before {
+    content: "";
+
+    position: absolute;
+    right: -80px;
+    top: -120px;
+
+    width: 320px;
+    height: 320px;
+
+    border: 45px solid rgba(255, 255, 255, .06);
+    border-radius: 50%;
+
+    pointer-events: none;
+}
+
+.rg-admin-header-content {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+}
+
+.rg-admin-brand {
+    display: inline-block;
+
+    margin-bottom: 12px;
+
+    color: #93c5fd;
+
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2.5px;
+}
+
+.rg-admin-header h1 {
+    margin: 0 0 10px;
+
+    color: #ffffff;
+
+    font-size: clamp(23px, 3vw, 34px);
+    font-weight: 800;
+    line-height: 1.25;
+}
+
+.rg-admin-header p {
+    margin: 0;
+
+    color: #cbd5e1;
+
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.rg-admin-header-icon {
+    position: relative;
+    z-index: 1;
+
+    width: 76px;
+    height: 76px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    border: 1px solid rgba(255, 255, 255, .2);
+    border-radius: 23px;
+
+    background: rgba(255, 255, 255, .12);
+
+    font-size: 38px;
+}
+
+
+/* ============================================================
+   SECTION COLOR THEMES
+============================================================ */
+
+.rg-admin-blue {
+    --rg-accent: #2563eb;
+    --rg-soft: #eff6ff;
+    --rg-accent-border: #bfdbfe;
+}
+
+.rg-admin-orange {
+    --rg-accent: #ea580c;
+    --rg-soft: #fff7ed;
+    --rg-accent-border: #fed7aa;
+}
+
+.rg-admin-green {
+    --rg-accent: #15803d;
+    --rg-soft: #f0fdf4;
+    --rg-accent-border: #bbf7d0;
+}
+
+.rg-admin-purple {
+    --rg-accent: #9333ea;
+    --rg-soft: #faf5ff;
+    --rg-accent-border: #e9d5ff;
+}
+
+.rg-admin-cyan {
+    --rg-accent: #0891b2;
+    --rg-soft: #ecfeff;
+    --rg-accent-border: #a5f3fc;
+}
+
+.rg-admin-indigo {
+    --rg-accent: #4f46e5;
+    --rg-soft: #eef2ff;
+    --rg-accent-border: #c7d2fe;
+}
+
+
+/* ============================================================
+   MANAGEMENT SECTIONS
+============================================================ */
+
+.rg-admin-section {
+    margin-bottom: 25px;
+    padding: 24px;
+
+    background: #ffffff;
+
+    border: 1px solid var(--rg-border);
+    border-radius: 23px;
+
+    box-shadow: 0 4px 16px rgba(15, 23, 42, .035);
+}
+
+
+/* ============================================================
+   SECTION HEADING
+============================================================ */
+
+.rg-admin-section-heading {
+    display: flex;
+    align-items: center;
+
+    gap: 13px;
+
+    padding-bottom: 18px;
+    margin-bottom: 19px;
+
+    border-bottom: 1px solid #edf2f7;
+}
+
+.rg-admin-section-icon {
+    width: 48px;
+    height: 48px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    background: var(--rg-soft);
+
+    border: 1px solid var(--rg-accent-border);
+    border-radius: 14px;
+
+    font-size: 23px;
+}
+
+.rg-admin-section-heading h2 {
+    margin: 0 0 4px;
+
+    color: var(--rg-text);
+
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.35;
+}
+
+.rg-admin-section-heading p {
+    margin: 0;
+
+    color: var(--rg-muted);
+
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+
+/* ============================================================
+   RESPONSIVE BUTTON GRID
+============================================================ */
+
+.rg-admin-grid {
+    display: grid;
+
+    grid-template-columns:
+        repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+
+    gap: 14px;
+}
+
+
+/* ============================================================
+   PREMIUM ADMIN CARDS
+============================================================ */
+
+.rg-admin-card,
+.rg-admin-card:visited {
+    position: relative;
+
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+
+    gap: 13px;
+
+    min-width: 0;
+    min-height: 150px;
+
+    padding: 19px 36px 19px 19px;
+
+    background: #ffffff;
+
+    border: 1px solid var(--rg-border);
+    border-radius: 17px;
+
+    color: var(--rg-text) !important;
+    text-decoration: none !important;
+
+    box-shadow: 0 3px 10px rgba(15, 23, 42, .025);
+
+    transition:
+        transform .22s ease,
+        border-color .22s ease,
+        background .22s ease,
+        box-shadow .22s ease;
+
+    overflow: hidden;
+}
+
+
+/* CARD RIGHT ARROW */
+
+.rg-admin-card::after {
+    content: "→";
+
+    position: absolute;
+
+    top: 20px;
+    right: 17px;
+
+    color: #94a3b8;
+
+    font-size: 20px;
+    font-weight: 500;
+
+    transition: .22s ease;
+}
+
+
+/* ============================================================
+   CARD ICONS
+============================================================ */
+
+.rg-admin-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 46px;
+    height: 46px;
+
+    flex-shrink: 0;
+
+    background: var(--rg-soft);
+
+    border: 1px solid var(--rg-accent-border);
+    border-radius: 13px;
+
+    font-size: 23px;
+
+    transition: transform .22s ease;
+}
+
+
+/* ============================================================
+   CARD CONTENT
+============================================================ */
+
+.rg-admin-card-content {
+    display: flex;
+    flex-direction: column;
+
+    width: 100%;
+    min-width: 0;
+
+    gap: 5px;
+}
+
+.rg-admin-card-content strong {
+    display: block;
+
+    color: var(--rg-text);
+
+    font-size: 14px;
+    font-weight: 800;
+
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.rg-admin-card-content small {
+    display: block;
+
+    color: var(--rg-muted);
+
+    font-size: 11.5px;
+    font-weight: 500;
+
+    line-height: 1.6;
+}
+
+
+/* ============================================================
+   HOVER & INTERACTION
+============================================================ */
+
+@media (hover: hover) {
+
+    .rg-admin-card:hover {
+        transform: translateY(-4px);
+
+        background: var(--rg-soft);
+        border-color: var(--rg-accent-border);
+
+        box-shadow:
+            0 10px 25px rgba(15, 23, 42, .07);
+    }
+
+    .rg-admin-card:hover::after {
+        color: var(--rg-accent);
+        transform: translateX(3px);
+    }
+
+    .rg-admin-card:hover .rg-admin-icon {
+        transform: scale(1.07);
+    }
+
+    .rg-admin-card:hover strong {
+        color: var(--rg-accent);
+    }
+
+}
+
+.rg-admin-card:active {
+    transform: scale(.98);
+}
+
+.rg-admin-card:focus-visible,
+.rg-admin-logout:focus-visible {
+    outline: 3px solid #60a5fa;
+    outline-offset: 3px;
+}
+
+
+/* ============================================================
+   ADMIN FOOTER
+============================================================ */
+
+.rg-admin-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 20px;
+
+    padding: 22px 24px;
+
+    background: #ffffff;
+
+    border: 1px solid #e2e8f0;
+    border-radius: 20px;
+}
+
+.rg-admin-footer-info {
+    display: flex;
+    flex-direction: column;
+
+    gap: 5px;
+}
+
+.rg-admin-footer-info strong {
+    color: #172033;
+
+    font-size: 14px;
+    font-weight: 800;
+}
+
+.rg-admin-footer-info small {
+    color: #64748b;
+
+    font-size: 12px;
+}
+
+
+/* ============================================================
+   LOGOUT BUTTON
+============================================================ */
+
+.rg-admin-logout,
+.rg-admin-logout:visited {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    gap: 9px;
+
+    padding: 13px 24px;
+
+    background: #fef2f2;
+
+    border: 1px solid #fecaca;
+    border-radius: 12px;
+
+    color: #b91c1c !important;
+
+    text-decoration: none !important;
+
+    font-size: 13px;
+    font-weight: 800;
+
+    transition: .2s ease;
+}
+
+.rg-admin-logout:hover {
+    background: #dc2626;
+    border-color: #dc2626;
+
+    color: #ffffff !important;
+}
+
+
+/* ============================================================
+   TABLET RESPONSIVE
+============================================================ */
+
+@media (max-width: 900px) {
+
+    .rg-admin-dashboard {
+        padding: 18px;
+        border-radius: 22px;
+    }
+
+    .rg-admin-grid {
+        grid-template-columns:
+            repeat(3, minmax(0, 1fr));
+    }
+
+    .rg-admin-section {
+        padding: 18px;
+    }
+
+}
+
+
+/* ============================================================
+   MOBILE RESPONSIVE
+============================================================ */
+
+@media (max-width: 600px) {
+
+    .rg-admin-dashboard {
+        margin: 12px auto;
+        padding: 10px;
+
+        border-radius: 18px;
+    }
+
+    .rg-admin-header {
+        padding: 23px 18px;
+        margin-bottom: 20px;
+
+        border-radius: 19px;
+    }
+
+    .rg-admin-header h1 {
+        font-size: 23px;
+    }
+
+    .rg-admin-header p {
+        font-size: 11px;
+    }
+
+    .rg-admin-brand {
+        font-size: 9px;
+        letter-spacing: 1.7px;
+    }
+
+    .rg-admin-header-icon {
+        width: 48px;
+        height: 48px;
+
+        border-radius: 14px;
+
+        font-size: 25px;
+    }
+
+    .rg-admin-section {
+        padding: 13px;
+        margin-bottom: 15px;
+
+        border-radius: 18px;
+    }
+
+    .rg-admin-section-heading {
+        gap: 10px;
+        padding-bottom: 13px;
+        margin-bottom: 13px;
+    }
+
+    .rg-admin-section-heading h2 {
+        font-size: 15px;
+    }
+
+    .rg-admin-section-heading p {
+        font-size: 10px;
+    }
+
+    .rg-admin-section-icon {
+        width: 40px;
+        height: 40px;
+
+        font-size: 19px;
+    }
+
+    .rg-admin-grid {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+
+        gap: 10px;
+    }
+
+    .rg-admin-card {
+        min-height: 146px;
+
+        padding: 13px;
+        gap: 10px;
+
+        border-radius: 14px;
+    }
+
+    .rg-admin-card::after {
+        top: 13px;
+        right: 11px;
+
+        font-size: 17px;
+    }
+
+    .rg-admin-icon {
+        width: 39px;
+        height: 39px;
+
+        font-size: 20px;
+
+        border-radius: 11px;
+    }
+
+    .rg-admin-card-content strong {
+        font-size: 12px;
+    }
+
+    .rg-admin-card-content small {
+        font-size: 10px;
+        line-height: 1.5;
+    }
+
+    .rg-admin-footer {
+        padding: 15px;
+        gap: 10px;
+    }
+
+    .rg-admin-footer-info strong {
+        font-size: 12px;
+    }
+
+    .rg-admin-footer-info small {
+        font-size: 10px;
+    }
+
+    .rg-admin-logout {
+        padding: 12px 16px;
+        font-size: 12px;
+    }
+
+}
+
+
+/* ============================================================
+   SMALL SCREEN SUPPORT
+============================================================ */
+
+@media (max-width: 350px) {
+
+    .rg-admin-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .rg-admin-header-icon {
+        display: none;
+    }
+
+    .rg-admin-footer {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+}
+
+
+/* ============================================================
+   REDUCED MOTION ACCESSIBILITY
+============================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .rg-admin-dashboard *,
+    .rg-admin-dashboard *::before,
+    .rg-admin-dashboard *::after {
+        transition: none !important;
+        animation: none !important;
+    }
+
+}
+
 </style>
 
 
@@ -1705,168 +2407,544 @@ color:#b91c1c;
 <h1>❤️ Heart of the RucHiGo</h1>
 
 
-<div class="admin-dashboard">
 
-    <a href="{{ url_for('add_restaurant') }}" class="admin-card">🍽 Add Restaurant</a>
-    <a href="{{ url_for('add_restaurant_user') }}" class="admin-card">👤 Add Restaurant User</a>
-    <a href="{{ url_for('add_delivery_person') }}" class="admin-card">🚚 Add Delivery Person</a>
-    <a href="{{ url_for('admin_reports') }}" class="admin-card green">📊 Reports</a>
+<div class="rg-admin-dashboard">
 
-<a href="{{ url_for('payment_status') }}"
-   class="admin-card pink">
+    <!-- DASHBOARD HEADER -->
+    <div class="rg-admin-header">
+        <div class="rg-admin-header-content">
+            <span class="rg-admin-brand">
+                RUCHIGO MANAGEMENT
+            </span>
 
-    💳 Payment Status
+            <h1>Admin Control Centre</h1>
 
-</a>
-
-
-    <a href="{{ url_for('update_menus') }}" class="admin-card">🔄 Update Menus</a>
-    <a href="{{ url_for('admin_feedback') }}" class="admin-card">📝 Feedback / Issues</a>
-    <a href="{{ url_for('admin_delivery_settings') }}" class="admin-card">💰 Delivery Charge Control</a>
-    <a href="{{ url_for('admin_min_delivery') }}" class="admin-card">📦 Minimum Delivery</a>
-
-    <a href="{{ url_for('manage_reward_badges') }}" class="admin-card">🏅 Reward Badges</a>
-    <a href="{{ url_for('manage_categories') }}" class="admin-card">➕ Manage Categories</a>
-    <a href="{{ url_for('super_delivery_boys_summary') }}" class="admin-card">📋 Delivery Summary</a>
-    
-    <a href="{{ url_for('admin_offers') }}" class="admin-card blue">
-    🎁 Manage Offers
-</a>
-<a href="/admin/otps" class="admin-card">🔐 View OTPs</a> 
-<a href="{{ url_for('admin_employees') }}" class="admin-card">
-    👨‍💼 Manage Employees
-</a>
-<a href="/admin/rider-applications" class="admin-card">
-    <span class="icon">🚴</span>
-    <span class="title">Rider Applications</span>
-    <span class="subtitle">Approve riders & manage password resets</span>
-</a>
-
-<div style="margin: 25px 0; text-align: center;">
-    <a href="/admin/app-updates"
-       style="
-         display: inline-block;
-         background: #16803c;
-         color: white;
-         padding: 14px 25px;
-         border-radius: 12px;
-         text-decoration: none;
-         font-weight: 700;
-       ">
-        📱 Manage App Updates
-    </a>
-</div>
-<a href="{{ url_for('admin_home_content') }}" class="admin-card"> 📢 Home Content </a>
-<a
-    href="{{ url_for('restaurant_pickup_qr') }}"
-    class="admin-card"
->
-    <span>📱</span>
-    <div>
-        <strong>Restaurant Pickup QR</strong>
-        <small>Generate & manage pickup QR</small>
-    </div>
-</a>
-<a href="/admin/rider-applications" class="admin-card">
-    <span class="icon">🚴</span>
-    <span>
-        <strong>Delivery Partner Applications</strong>
-        <small>Review and approve rider applications</small>
-    </span>
-</a>
-<a href="{{ url_for('homepage_restaurant_ranking') }}"
-   class="admin-card">
-    🍽️ Homepage Ranking
-</a>
-<a href="{{ url_for('admin_orders.index') }}" class="admin-card">
-    Restaurant Orders
-</a>
-
-<a href="{{ url_for('admin_reviews.index') }}"
-   class="admin-card">
-    ⭐ Ratings & Reviews
-</a>
-<a href="{{ url_for('admin_menu_alerts') }}"
-   class="admin-card">
-    <span>⚠️</span>
-    <span>Menu Alerts</span>
-</a>
-<a
-    href="{{ url_for('restaurant_control') }}"
-    class="admin-card"
->
-    <div class="admin-card">
-       Central Controll🏢
-    </div>
-
-
-</a>
-
-<!-- Restaurant Settlements -->
-<!-- Restaurant Settlements -->
-<a href="{{ url_for('admin_settlements') }}" class="admin-card">
-    💰 Restaurant Settlements
-</a>
-
-<!-- Settlement Reports & Payment History -->
-<a href="{{ url_for('admin_settlement_reports') }}" class="admin-card">
-    📊 Settlement Reports & Payment History
-</a>
-<a href="{{ url_for('admin_cod_handover') }}"
-   class="admin-card">
-    💰 COD Bulk Handover
-</a>
-<a class="btn btn-light"
-   href="{{ url_for('admin_settlement_reports') }}">
-   View Settlement Reports
-</a>
-<a
-    href="{{ url_for('admin_rider_settlements') }}"
-    style="
-        display:flex;
-        align-items:center;
-        gap:10px;
-        padding:15px 18px;
-        border-radius:14px;
-        background:#19bade;
-        color:#111827;
-        text-decoration:none;
-        font-weight:800;
-        box-shadow:0 5px 18px rgba(0,0,0,.07);
-    "
->
-
-    <span style="font-size:22px;">
-        💰
-    </span>
-
-    <div>
-
-        <div>
-            Rider Cash & Settlements
+            <p>
+                Manage restaurants, deliveries, payments,
+                customers and business operations.
+            </p>
         </div>
 
-        <small
-            style="
-                color:#6b7280;
-                font-weight:500;
-            "
-        >
-            Cash collection, earnings & payouts
-        </small>
+        <div class="rg-admin-header-icon">
+            ⚙️
+        </div>
+    </div>
+
+
+    <!-- =========================================
+         RESTAURANT & STORE MANAGEMENT
+    ========================================== -->
+
+    <section class="rg-admin-section rg-admin-blue">
+
+        <div class="rg-admin-section-heading">
+            <span class="rg-admin-section-icon">🍽️</span>
+
+            <div>
+                <h2>Restaurant & Store Management</h2>
+                <p>Manage restaurant partners, menus and stores</p>
+            </div>
+        </div>
+
+        <div class="rg-admin-grid">
+
+            <a href="{{ url_for('add_restaurant') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🍽️</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Add Restaurant</strong>
+                    <small>Register a new restaurant or store</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('add_restaurant_user') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">👤</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Restaurant Users</strong>
+                    <small>Create partner login accounts</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('update_menus') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🔄</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Update Menus</strong>
+                    <small>Manage items, prices and availability</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('manage_categories') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🗂️</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Manage Categories</strong>
+                    <small>Organize menu categories</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('restaurant_control') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🏢</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Central Control</strong>
+                    <small>Manage restaurant operations</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('restaurant_pickup_qr') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">📲</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Restaurant Pickup QR</strong>
+                    <small>Generate and manage pickup QR codes</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_menu_alerts') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">⚠️</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Menu Alerts</strong>
+                    <small>Manage important menu announcements</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('grocery_sync_page') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🛒</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Grocery Sync</strong>
+                    <small>Synchronize grocery products</small>
+                </div>
+
+            </a>
+
+        </div>
+
+    </section>
+
+
+    <!-- =========================================
+         ORDERS & DELIVERY OPERATIONS
+    ========================================== -->
+
+    <section class="rg-admin-section rg-admin-orange">
+
+        <div class="rg-admin-section-heading">
+            <span class="rg-admin-section-icon">🚚</span>
+
+            <div>
+                <h2>Orders & Delivery Operations</h2>
+                <p>Control orders and delivery services</p>
+            </div>
+        </div>
+
+        <div class="rg-admin-grid">
+
+            <a href="{{ url_for('admin_orders.index') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🧾</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Restaurant Orders</strong>
+                    <small>Monitor and manage orders</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_delivery_settings') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">💰</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Delivery Charge Control</strong>
+                    <small>Configure delivery pricing</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_min_delivery') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">📦</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Minimum Delivery</strong>
+                    <small>Manage minimum delivery settings</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('super_delivery_boys_summary') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">📋</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Delivery Summary</strong>
+                    <small>View delivery performance</small>
+                </div>
+
+            </a>
+
+        </div>
+
+    </section>
+
+
+    <!-- =========================================
+         FINANCE & SETTLEMENTS
+    ========================================== -->
+
+    <section class="rg-admin-section rg-admin-green">
+
+        <div class="rg-admin-section-heading">
+            <span class="rg-admin-section-icon">💳</span>
+
+            <div>
+                <h2>Finance & Settlements</h2>
+                <p>Manage payments, cash collection and payouts</p>
+            </div>
+        </div>
+
+        <div class="rg-admin-grid">
+
+            <a href="{{ url_for('payment_status') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">💳</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Payment Status</strong>
+                    <small>Monitor customer payments</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_reports') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">📊</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Business Reports</strong>
+                    <small>Revenue and business analytics</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_settlements') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🏦</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Restaurant Settlements</strong>
+                    <small>Manage partner payouts</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_settlement_reports') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">📈</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Settlement Reports</strong>
+                    <small>Settlement reports and payment history</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_cod_handover') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">💵</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>COD Bulk Handover</strong>
+                    <small>Reconcile collected delivery cash</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_rider_settlements') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">💰</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Rider Cash & Settlements</strong>
+                    <small>Cash collection, earnings and payouts</small>
+                </div>
+
+            </a>
+
+        </div>
+
+    </section>
+
+
+    <!-- =========================================
+         OFFERS & CUSTOMER EXPERIENCE
+    ========================================== -->
+
+    <section class="rg-admin-section rg-admin-purple">
+
+        <div class="rg-admin-section-heading">
+            <span class="rg-admin-section-icon">🎁</span>
+
+            <div>
+                <h2>Offers & Customer Experience</h2>
+                <p>Manage campaigns, rewards and customer feedback</p>
+            </div>
+        </div>
+
+        <div class="rg-admin-grid">
+
+            <a href="{{ url_for('ruchigo_coupons.dashboard') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🎟️</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Coupons & Rewards</strong>
+                    <small>Manage campaigns and coupon redemptions</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_offers') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🎁</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Manage Offers</strong>
+                    <small>Configure restaurant discounts</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('manage_reward_badges') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🏅</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Reward Badges</strong>
+                    <small>Manage customer reward badges</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_reviews.index') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">⭐</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Ratings & Reviews</strong>
+                    <small>Review and moderate customer ratings</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_feedback') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">📝</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Feedback & Issues</strong>
+                    <small>Manage complaints and suggestions</small>
+                </div>
+
+            </a>
+
+        </div>
+
+    </section>
+
+
+    <!-- =========================================
+         EMPLOYEES & DELIVERY PARTNERS
+    ========================================== -->
+
+    <section class="rg-admin-section rg-admin-cyan">
+
+        <div class="rg-admin-section-heading">
+            <span class="rg-admin-section-icon">👥</span>
+
+            <div>
+                <h2>Team & Delivery Partners</h2>
+                <p>Manage employees and rider accounts</p>
+            </div>
+        </div>
+
+        <div class="rg-admin-grid">
+
+            <a href="{{ url_for('admin_employees') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">👨‍💼</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Manage Employees</strong>
+                    <small>Manage staff accounts and access</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('add_delivery_person') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🚚</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Add Delivery Person</strong>
+                    <small>Register new delivery partners</small>
+                </div>
+
+            </a>
+
+            <a href="/admin/rider-applications"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🚴</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Rider Applications</strong>
+                    <small>Approve riders and manage password resets</small>
+                </div>
+
+            </a>
+
+        </div>
+
+    </section>
+
+
+    <!-- =========================================
+         APP & PLATFORM MANAGEMENT
+    ========================================== -->
+
+    <section class="rg-admin-section rg-admin-indigo">
+
+        <div class="rg-admin-section-heading">
+            <span class="rg-admin-section-icon">📱</span>
+
+            <div>
+                <h2>App & Platform Management</h2>
+                <p>Control your application and homepage content</p>
+            </div>
+        </div>
+
+        <div class="rg-admin-grid">
+
+            <a href="/admin/app-updates"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">📱</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Manage App Updates</strong>
+                    <small>Configure app versions and updates</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('admin_home_content') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">📢</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Home Content</strong>
+                    <small>Manage banners and announcements</small>
+                </div>
+
+            </a>
+
+            <a href="{{ url_for('homepage_restaurant_ranking') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🏆</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Homepage Ranking</strong>
+                    <small>Manage restaurant display positions</small>
+                </div>
+
+            </a>
+
+            <a href="/admin/otps"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🔐</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>View OTPs</strong>
+                    <small>Authorized OTP management</small>
+                </div>
+
+            </a>
+
+        </div>
+
+    </section>
+
+
+    <!-- =========================================
+         ADMIN SESSION
+    ========================================== -->
+
+    <div class="rg-admin-footer">
+
+        <div class="rg-admin-footer-info">
+            <strong>Administrator Session</strong>
+            <small>RucHiGo Administration Portal</small>
+        </div>
+
+        <a href="{{ url_for('admin_logout') }}"
+           class="rg-admin-logout">
+
+            <span>🚪</span>
+            Logout
+
+        </a>
 
     </div>
 
-</a>
-<a
-
-    href="{{ url_for('grocery_sync_page') }}"
-    class="admin-card"
->
-    🛒 Grocery Sync
-</a>
-<a href="{{ url_for('admin_logout') }}" class="admin-card red">🚪 Logout</a> 
-</div> 
+</div>
 
 <!-- ===== GLOBAL FILTER ===== -->
 <form class="global-filter" method="GET">

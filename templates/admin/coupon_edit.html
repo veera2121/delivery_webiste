@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Edit coupon · RucHiGO</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7fa;color:#172033;font:15px system-ui,sans-serif}main{max-width:920px;margin:auto;padding:28px 18px 48px}a{color:#a13424}header{margin:22px 0}h1{font-size:30px;margin:8px 0}h2{font-size:18px;margin:0 0 14px}p{line-height:1.55;color:#596579}small{color:#667085}section{background:white;border:1px solid #e4e7ec;border-radius:18px;padding:22px;margin:16px 0}.stats,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:16px}.stat{background:#f8fafb;border-radius:12px;padding:14px}.stat b{font-size:22px;display:block;margin-top:6px}.notice{background:#fff7e8;border:1px solid #efdcb4;border-radius:12px;padding:14px;color:#805613;margin:16px 0}.alert{padding:12px;background:#fdf0e8;border-radius:9px}label{font-size:13px;font-weight:650;display:block}input,select{display:block;width:100%;padding:12px;border:1px solid #d0d5dd;border-radius:9px;margin-top:6px;font:inherit;color:#172033;background:white}input:disabled,select:disabled{background:#f2f4f7;color:#667085;opacity:1}input:focus,select:focus{outline:2px solid #ffb8a9;outline-offset:1px}input[type=checkbox]{width:auto;display:inline;margin-right:8px}.actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center}button,.button{border:0;padding:13px 19px;background:#bd402d;color:white;border-radius:10px;font-weight:700;cursor:pointer;text-decoration:none;font-size:14px}.secondary{background:#e9edf2;color:#344054}.pill{display:inline-block;background:#eef2f6;border-radius:30px;padding:5px 10px;font-size:12px;font-weight:700}.active{background:#def7e7;color:#11612d}.muted{font-size:12px;margin:8px 0 0} @media(max-width:540px){main{padding:20px 12px}section{padding:16px}.grid,.stats{grid-template-columns:1fr}h1{font-size:25px}}
+</style></head><body><main>
+<a href="{{ url_for('ruchigo_coupons.dashboard') }}">← Back to coupons</a>
+<header><small>RUCHIGO ADMIN / MARKETING</small><h1>Edit {{ coupon.code }}</h1><p>{{ coupon.title }} · <span class="pill {{ 'active' if coupon.is_active else '' }}">{{ 'Enabled' if coupon.is_active else 'Disabled' }}</span></p></header>
+{% for category,message in get_flashed_messages(with_categories=true) %}<p class="alert" role="alert">{{ message }}</p>{% endfor %}
+<section class="stats"><div class="stat"><small>Redemptions recorded</small><b>{{ used }} / {{ coupon.max_usage }}</b></div><div class="stat"><small>Highest customer usage</small><b>{{ highest }}</b></div><div class="stat"><small>Remaining uses</small><b>{{ coupon.max_usage-used }}</b></div></section>
+{% if locked %}<div class="notice"><strong>Redemption history protected</strong><br>This campaign has already been used. Code, original discount terms and start date are locked. Delivery location and payment method can be changed for future orders. Existing orders and redemption counts are never reset by editing.</div>{% endif %}
+<form method="post"><input type="hidden" name="coupon_csrf" value="{{ coupon_csrf }}">{% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+<section><h2>Campaign details</h2><div class="grid">
+<label>Campaign name<input name="title" maxlength="120" required value="{{ coupon.title }}"></label>
+<label>Coupon code<input name="code" maxlength="50" required value="{{ coupon.code }}" {% if locked %}disabled{% endif %}></label>
+<label>Discount type<select name="discount_type" {% if locked %}disabled{% endif %}><option value="flat" {% if coupon.discount_type=='flat' %}selected{% endif %}>Flat ₹</option><option value="percent" {% if coupon.discount_type=='percent' %}selected{% endif %}>Percentage</option></select></label>
+<label>Discount value<input name="discount_value" type="number" step="0.01" min="0.01" required value="{{ coupon.discount_value }}" {% if locked %}disabled{% endif %}></label>
+<label>Minimum food order (₹)<input name="minimum" type="number" step="0.01" min="0.01" required value="{{ coupon.min_order_amount }}" {% if locked %}disabled{% endif %}></label>
+<label>Maximum discount (₹)<input name="cap" type="number" step="0.01" min="0.01" required value="{{ coupon.max_discount }}" {% if locked %}disabled{% endif %}></label>
+</div></section>
+<section><h2>Usage & validity</h2><div class="grid">
+<label>Total usage limit<input name="max_usage" type="number" min="{{ [used,1]|max }}" max="100000" required value="{{ coupon.max_usage }}"></label>
+<label>Per customer limit<input name="per_customer_limit" type="number" min="{{ [highest,1]|max }}" max="100000" required value="{{ coupon.per_customer_limit }}"></label>
+<label>Starts (IST)<input name="starts_at" type="datetime-local" required value="{{ local_input(coupon.starts_at) }}" {% if locked %}disabled{% endif %}></label>
+<label>Expires (IST, exclusive)<input name="expires_at" type="datetime-local" required value="{{ local_input(coupon.expires_at) }}"></label>
+</div><p class="muted">All dates are Indian Standard Time. Usage limits include existing redemptions.</p></section>
+<section><h2>Eligibility & visibility</h2><div class="grid">
+<label>Delivery location
+<select name="location_id" aria-describedby="location-help">
+    <option value="" {% if coupon.location_id is none %}selected{% endif %}>All delivery locations</option>
+    {% if coupon.location_id is not none and coupon.location_id not in location_names %}
+        <option value="{{ coupon.location_id }}" selected>Unknown location — ID: {{ coupon.location_id }} (previously saved)</option>
+    {% endif %}
+    {% for loc in delivery_locations %}
+        <option value="{{ loc.id }}" {% if coupon.location_id == loc.id %}selected{% elif not loc.selectable %}disabled{% endif %}>{{ loc.name }} — ID: {{ loc.id }}{% if loc.note %} ({{ loc.note }}){% endif %}</option>
+    {% endfor %}
+</select>
+<small id="location-help" class="muted" style="display:block">Choose one delivery area or all locations. Changes apply to future orders only. Areas without assigned restaurants cannot be newly selected.</small>
+</label>
+<label>Payment method<select name="payment_method" required>{% for key,label in [('cod','Cash on delivery'),('online','Online (requires backend enablement)'),('all','All (online requires enablement)'),('upi','UPI exclusive (requires backend enablement)')] %}<option value="{{ key }}" {% if coupon.payment_method==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+</div><p><label><input type="checkbox" name="is_public" value="1" {% if coupon.is_public %}checked{% endif %}> Include code in public coupons API</label></p><p class="muted">Enable or disable the campaign from the dashboard. Payment eligibility changes apply to future orders only. Online coupons remain subject to backend configuration.</p></section>
+<div class="actions"><button type="submit">Save changes</button><a class="button secondary" href="{{ url_for('ruchigo_coupons.dashboard') }}">Cancel</a></div></form></main></body></html>

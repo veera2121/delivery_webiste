@@ -611,7 +611,35 @@ class Order(db.Model):
         nullable=True,
         index=True
     )
+    # =====================================================
+    # COUPON PAYMENT RESTRICTION
+    # =====================================================
 
+    coupon_required_payment_method = db.Column(
+        db.String(20),
+        nullable=True
+    )
+
+    # =====================================================
+    # PAYMENT REVIEW SYSTEM
+    # =====================================================
+
+    payment_review_required = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+        server_default=db.false()
+    )
+
+    payment_review_reason = db.Column(
+        db.String(255),
+        nullable=True
+    )
+
+    payment_review_payment_id = db.Column(
+        db.String(100),
+        nullable=True
+    )
     payment_status = db.Column(
         db.String(20),
         default="Pending"
@@ -3473,4 +3501,47 @@ class MenuItemFavourite(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     __table_args__ = (
         db.UniqueConstraint('customer_id', 'menu_item_id', name='uq_menu_item_favourite_customer_item'),
+    )
+
+
+
+
+class RuchigoCoupon(db.Model):
+    __tablename__ = 'ruchigo_coupon'
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(50), unique=True, nullable=False)
+    title = db.Column(db.String(120), nullable=False)
+    discount_type = db.Column(db.String(10), nullable=False)
+    discount_value = db.Column(db.Numeric(12, 2), nullable=False)
+    min_order_amount = db.Column(db.Numeric(12, 2), nullable=False)
+    max_discount = db.Column(db.Numeric(12, 2), nullable=False)
+    max_usage = db.Column(db.Integer, nullable=False)
+    per_customer_limit = db.Column(db.Integer, nullable=False, default=1)
+    starts_at = db.Column(db.DateTime, nullable=False)  # UTC, naive
+    expires_at = db.Column(db.DateTime, nullable=False)
+    location_id = db.Column(db.Integer, nullable=True, index=True)
+    payment_method = db.Column(db.String(10), nullable=False, default='cod')
+    is_active = db.Column(db.Boolean, nullable=False, default=False)
+    is_public = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    __table_args__ = (
+        db.CheckConstraint("discount_type in ('flat','percent')"),
+        db.CheckConstraint('discount_value > 0 AND min_order_amount > 0 AND max_discount > 0'),
+        db.CheckConstraint('max_usage > 0 AND per_customer_limit > 0'),
+        db.CheckConstraint('expires_at > starts_at'),
+        db.CheckConstraint("payment_method in ('cod','online','all')"),
+    )
+
+
+class RuchigoCouponRedemption(db.Model):
+    __tablename__ = 'ruchigo_coupon_redemption'
+    id = db.Column(db.Integer, primary_key=True)
+    coupon_id = db.Column(db.Integer, db.ForeignKey('ruchigo_coupon.id'), nullable=False, index=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('order.id'), nullable=False, unique=True)
+    discount_amount = db.Column(db.Numeric(12, 2), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    __table_args__ = (
+        db.Index('ix_ruchigo_coupon_customer', 'coupon_id', 'customer_id'),
+        db.CheckConstraint('discount_amount > 0'),
     )
