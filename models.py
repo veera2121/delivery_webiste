@@ -590,7 +590,24 @@ class Order(db.Model):
     device_fingerprint = db.Column(db.Text, nullable=True)
 
     restaurant_offer_discount = db.Column(db.Float, default=0)
-    
+    # ========================================================
+    # WHATSAPP ORDER PLACED NOTIFICATION
+    # ========================================================
+
+    whatsapp_order_placed_state = db.Column(
+        db.String(20),
+        nullable=True
+    )
+
+    whatsapp_order_placed_sent_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    whatsapp_order_placed_message_id = db.Column(
+        db.String(255),
+        nullable=True
+    )
     # ---------------- ORDER STATUS ----------------
     status = db.Column(db.String(50), default="Pending")    # Pending / Completed / Cancelled
     otp = db.Column(db.String(10))

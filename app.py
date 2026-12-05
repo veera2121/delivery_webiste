@@ -259,10 +259,10 @@ from home_coupon_routes import register_home_coupon_routes
 
 register_home_coupon_routes(app)
 # ================= RESTAURANT PARTNERS FLUTTER API =================
+from whatsapp_order_placed import (
+    send_whatsapp_order_placed
+)
 
-from restaurant_partner_api import register_restaurant_partner_api
-
-register_restaurant_partner_api(app, socketio, csrf)
 from dotenv import load_dotenv
 import os
 
@@ -1071,318 +1071,109 @@ def send_rider_whatsapp_otp(phone, otp):
 
     return result
 
-def send_whatsapp_order_update(order, status_text):
-    """
-    Send WhatsApp order-status notifications using approved templates.
-
-    Accepted / Confirmed:
-        ruchigo_order_upadte
-        {{1}} Customer name
-        {{2}} Order ID
-        {{3}} Restaurant name
-        {{4}} Status
-        {{5}} Total amount
-
-    Other statuses:
-        ruchigo_short_status
-        {{1}} Customer name
-        {{2}} Order ID
-        {{3}} Status
-
-    Delivered:
-        ruchigo_order_delivered
-        {{1}} Customer name
-        {{2}} Order ID
-        {{3}} Restaurant name
-        {{4}} Total amount
-    """
-
-    try:
-        # ----------------------------------------------------
-        # ENABLE / DISABLE
-        # ----------------------------------------------------
-        enabled = os.getenv(
-            "WHATSAPP_AUTO_STATUS_ENABLED",
-            "true"
-        ).strip().lower() == "true"
-
-        if not enabled:
-            print("ℹ️ WhatsApp automatic order updates disabled.")
-            return False
-
-        # ----------------------------------------------------
-        # WHATSAPP ENVIRONMENT
-        # ----------------------------------------------------
-        access_token = os.getenv("WHATSAPP_ACCESS_TOKEN")
-        phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID")
-        api_version = os.getenv("WHATSAPP_API_VERSION", "v25.0")
-
-        if not access_token:
-            print("❌ WhatsApp access token missing.")
-            return False
-
-        if not phone_number_id:
-            print("❌ WhatsApp phone number ID missing.")
-            return False
-
-        # ----------------------------------------------------
-        # CUSTOMER PHONE
-        # ----------------------------------------------------
-        customer_phone = (
-            getattr(order, "phone", None)
-            or getattr(order, "customer_phone", None)
-        )
-
-        customer_phone = _normalize_whatsapp_phone(customer_phone)
-
-        if not customer_phone:
-            print(
-                f"❌ WhatsApp customer phone missing "
-                f"for order {order.order_id}"
-            )
-            return False
-
-        # ----------------------------------------------------
-        # CUSTOMER NAME
-        # ----------------------------------------------------
-        customer_name = (
-            getattr(order, "customer_name", None)
-            or "Customer"
-        )
-
-        # ----------------------------------------------------
-        # RESTAURANT NAME
-        # ----------------------------------------------------
-        restaurant_name = "RucHiGo"
-
-        try:
-            if order.restaurant:
-                restaurant_name = (
-                    getattr(order.restaurant, "name", None)
-                    or "RucHiGo"
-                )
-        except Exception:
-            restaurant_name = "RucHiGo"
-
-        # ----------------------------------------------------
-        # TOTAL AMOUNT
-        # ----------------------------------------------------
-        try:
-            total_amount = order.get_final_total()
-        except Exception:
-            total_amount = getattr(order, "final_total", 0)
-
-        if total_amount is None:
-            total_amount = 0
-
-        # ----------------------------------------------------
-        # SELECT TEMPLATE BY STATUS
-        # ----------------------------------------------------
-        normalized_status = str(
-            status_text or ""
-        ).strip().lower()
-
-        if normalized_status == "delivered":
-            # Full delivery message
-            template_name = os.getenv(
-                "WHATSAPP_DELIVERED_TEMPLATE_NAME",
-                "ruchigo_order_delivered"
-            )
-            template_language = os.getenv(
-                "WHATSAPP_DELIVERED_TEMPLATE_LANGUAGE",
-                "en_GB"
-            )
-
-            template_parameters = [
-                customer_name,
-                str(order.order_id),
-                restaurant_name,
-                str(total_amount),
-            ]
-
-        elif normalized_status in ("accepted", "confirmed"):
-            # Existing approved five-variable template
-            template_name = os.getenv(
-                "WHATSAPP_ORDER_TEMPLATE_NAME",
-                "ruchigo_order_upadte"
-            )
-            template_language = os.getenv(
-                "WHATSAPP_ORDER_TEMPLATE_LANGUAGE",
-                "en_US"
-            )
-
-            template_parameters = [
-                customer_name,
-                str(order.order_id),
-                restaurant_name,
-                str(status_text),
-                str(total_amount),
-            ]
-
-        else:
-            # Short message for other statuses
-            template_name = os.getenv(
-                "WHATSAPP_SHORT_STATUS_TEMPLATE_NAME",
-                "ruchigo_short_status"
-            )
-            template_language = os.getenv(
-                "WHATSAPP_SHORT_STATUS_TEMPLATE_LANGUAGE",
-                "en_GB"
-            )
-
-            template_parameters = [
-                customer_name,
-                str(order.order_id),
-                str(status_text or "Updated"),
-            ]
-
-        # ----------------------------------------------------
-        # WHATSAPP API URL
-        # ----------------------------------------------------
-        url = (
-            f"https://graph.facebook.com/"
-            f"{api_version}/{phone_number_id}/messages"
-        )
-
-        # ----------------------------------------------------
-        # BUILD TEMPLATE PAYLOAD
-        # ----------------------------------------------------
-        payload = {
-            "messaging_product": "whatsapp",
-            "to": customer_phone,
-            "type": "template",
-            "template": {
-                "name": template_name,
-                "language": {
-                    "code": template_language
-                },
-                "components": [
-                    {
-                        "type": "body",
-                        "parameters": [
-                            {
-                                "type": "text",
-                                "text": str(value)
-                            }
-                            for value in template_parameters
-                        ]
-                    }
-                ]
-            }
-        }
-
-        # ----------------------------------------------------
-        # SEND WHATSAPP MESSAGE
-        # ----------------------------------------------------
-        response = requests.post(
-            url,
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=30,
-        )
-
-        # ----------------------------------------------------
-        # SUCCESS
-        # ----------------------------------------------------
-        if response.status_code == 200:
-            result = response.json()
-            messages = result.get("messages", [])
-
-            wamid = (
-                messages[0].get("id")
-                if messages
-                else None
-            )
-
-            print("========================================")
-            print("✅ WHATSAPP CUSTOMER NOTIFICATION SENT")
-            print("Order:", order.order_id)
-            print("Customer:", customer_name)
-            print("Status:", status_text)
-            print("Template:", template_name)
-            print("Language:", template_language)
-            print("WAMID:", wamid)
-            print("========================================")
-
-            return True
-
-        # ----------------------------------------------------
-        # API ERROR
-        # ----------------------------------------------------
-        print("========================================")
-        print("❌ WHATSAPP CUSTOMER NOTIFICATION FAILED")
-        print("Order:", order.order_id)
-        print("Status:", status_text)
-        print("Template:", template_name)
-        print("Language:", template_language)
-        print("HTTP:", response.status_code)
-        print("Response:", response.text)
-        print("========================================")
-
-        return False
-
-    except Exception as e:
-        print("❌ WHATSAPP ORDER UPDATE ERROR:", e)
-        return False
-
-
-
 def send_delivery_otp_whatsapp(order):
-    """Send RucHiGo authentication OTP with Copy Code button."""
+    """
+    Send RucHiGo authentication OTP with Copy Code button.
+
+    This function should be called after sending the
+    Out for Delivery WhatsApp notification.
+    """
 
     try:
+
+        # ====================================================
+        # WHATSAPP CONFIGURATION
+        # ====================================================
+
         access_token = os.getenv("WHATSAPP_ACCESS_TOKEN")
+
         phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID")
-        api_version = os.getenv("WHATSAPP_API_VERSION", "v25.0")
+
+        api_version = os.getenv(
+            "WHATSAPP_API_VERSION",
+            "v25.0"
+        )
 
         if not access_token or not phone_number_id:
+
             print("❌ WhatsApp credentials missing.")
+
             return False
+
+        # ====================================================
+        # CUSTOMER PHONE
+        # ====================================================
 
         customer_phone = (
             getattr(order, "phone", None)
             or getattr(order, "customer_phone", None)
         )
 
-        customer_phone = _normalize_whatsapp_phone(customer_phone)
+        customer_phone = _normalize_whatsapp_phone(
+            customer_phone
+        )
 
         if not customer_phone:
+
             print(
-                "❌ Customer phone missing for order",
+                "❌ Customer phone missing for order:",
                 getattr(order, "order_id", None)
             )
+
             return False
+
+        # ====================================================
+        # DELIVERY OTP
+        # ====================================================
 
         otp = getattr(order, "otp", None)
 
         if not otp:
+
             print(
-                "❌ OTP missing for order",
+                "❌ OTP missing for order:",
                 getattr(order, "order_id", None)
             )
+
             return False
 
         otp = str(otp)
 
+        # ====================================================
+        # TEMPLATE LANGUAGE
+        # ====================================================
+
+        template_language = os.getenv(
+            "WHATSAPP_DELIVERY_OTP_LANGUAGE",
+            "en"
+        )
+
+        # ====================================================
+        # WHATSAPP PAYLOAD
+        # ====================================================
+
         payload = {
+
             "messaging_product": "whatsapp",
+
             "to": customer_phone,
+
             "type": "template",
+
             "template": {
+
                 "name": "ruchigo_delivery1_otp",
+
                 "language": {
-                    "code": os.getenv(
-                        "WHATSAPP_DELIVERY_OTP_LANGUAGE",
-                        "en"
-                    )
+                    "code": template_language
                 },
+
                 "components": [
-                    # Body: {{1}} = OTP
+
+                    # OTP BODY
                     {
                         "type": "body",
+
                         "parameters": [
                             {
                                 "type": "text",
@@ -1391,11 +1182,14 @@ def send_delivery_otp_whatsapp(order):
                         ]
                     },
 
-                    # Copy Code button: pass the same OTP again.
+                    # COPY CODE BUTTON
                     {
                         "type": "button",
+
                         "sub_type": "url",
+
                         "index": "0",
+
                         "parameters": [
                             {
                                 "type": "text",
@@ -1407,36 +1201,87 @@ def send_delivery_otp_whatsapp(order):
             }
         }
 
+        # ====================================================
+        # WHATSAPP API URL
+        # ====================================================
+
         url = (
             f"https://graph.facebook.com/"
             f"{api_version}/{phone_number_id}/messages"
         )
 
+        # ====================================================
+        # DEBUG LOGS
+        # ====================================================
+
+        print("========================================")
+        print("🔐 SENDING DELIVERY OTP WHATSAPP")
+        print("Order:", order.order_id)
+        print("Status:", order.status)
+        print("OTP exists:", bool(otp))
+        print("Template: ruchigo_delivery1_otp")
+        print("Language:", template_language)
+        print("========================================")
+
+        # ====================================================
+        # SEND WHATSAPP
+        # ====================================================
+
         response = requests.post(
+
             url,
+
             headers={
                 "Authorization": f"Bearer {access_token}",
                 "Content-Type": "application/json"
             },
+
             json=payload,
+
             timeout=30
+
         )
 
+        # ====================================================
+        # SUCCESS RESPONSE
+        # ====================================================
+
         if response.status_code == 200:
+
             result = response.json()
+
             messages = result.get("messages") or []
+
             message_id = (
                 messages[0].get("id")
                 if messages
                 else None
             )
 
-            print(
-                "✅ DELIVERY OTP WHATSAPP ACCEPTED",
-                "Order:", order.order_id,
-                "WAMID:", message_id
-            )
+            # VALIDATE WHATSAPP MESSAGE ID
+
+            if not message_id:
+
+                print(
+                    "❌ DELIVERY OTP MESSAGE ID MISSING:",
+                    order.order_id
+                )
+
+                return False
+
+            print("========================================")
+            print("✅ DELIVERY OTP WHATSAPP ACCEPTED")
+            print("Order:", order.order_id)
+            print("WAMID:", message_id)
+            print("========================================")
+
             return True
+
+        # ====================================================
+        # FAILED RESPONSE
+        # ====================================================
+
+        print("========================================")
 
         print(
             "❌ DELIVERY OTP WHATSAPP FAILED",
@@ -1444,11 +1289,743 @@ def send_delivery_otp_whatsapp(order):
             "HTTP:", response.status_code,
             "Response:", response.text[:1500]
         )
+
+        print("========================================")
+
         return False
 
-    except Exception as e:
-        print("❌ DELIVERY OTP WHATSAPP ERROR:", e)
+    # ========================================================
+    # TIMEOUT ERROR
+    # ========================================================
+
+    except requests.exceptions.Timeout:
+
+        print(
+            "⚠️ DELIVERY OTP WHATSAPP TIMEOUT:",
+            getattr(order, "order_id", None)
+        )
+
         return False
+
+    # ========================================================
+    # GENERAL ERROR
+    # ========================================================
+
+    except Exception as e:
+
+        print(
+            "❌ DELIVERY OTP WHATSAPP ERROR:",
+            type(e).__name__,
+            str(e)
+        )
+
+        return False
+
+def send_whatsapp_order_update(order, status_text):
+    """
+    Send WhatsApp order-status notifications using
+    approved RucHiGO templates.
+
+    Accepted / Confirmed:
+        ruchigo_order_update
+
+    Other statuses:
+        ruchigo_short_status
+
+    Delivered:
+        ruchigo_order_delivered
+
+    Order placement notifications are handled separately
+    by send_whatsapp_order_placed().
+    """
+
+    try:
+
+        # ====================================================
+        # ENABLE / DISABLE
+        # ====================================================
+
+        enabled = os.getenv(
+            "WHATSAPP_AUTO_STATUS_ENABLED",
+            "true"
+        ).strip().lower() == "true"
+
+        if not enabled:
+
+            print(
+                "ℹ️ WhatsApp automatic order updates disabled."
+            )
+
+            return False
+
+        if not order:
+            print("❌ WhatsApp order missing.")
+            return False
+
+        # ====================================================
+        # WHATSAPP ENVIRONMENT
+        # ====================================================
+
+        access_token = os.getenv(
+            "WHATSAPP_ACCESS_TOKEN"
+        )
+
+        phone_number_id = os.getenv(
+            "WHATSAPP_PHONE_NUMBER_ID"
+        )
+
+        api_version = os.getenv(
+            "WHATSAPP_API_VERSION",
+            "v25.0"
+        )
+
+        if not access_token:
+
+            print(
+                "❌ WhatsApp access token missing."
+            )
+
+            return False
+
+        if not phone_number_id:
+
+            print(
+                "❌ WhatsApp phone number ID missing."
+            )
+
+            return False
+
+        # ====================================================
+        # ORDER ID
+        # ====================================================
+
+        public_order_id = str(
+            getattr(order, "order_id", None)
+            or ""
+        ).strip()
+
+        if not public_order_id:
+
+            print("❌ Public order ID missing.")
+
+            return False
+
+        # ====================================================
+        # CUSTOMER PHONE
+        # ====================================================
+
+        customer_phone = (
+            getattr(order, "phone", None)
+            or getattr(order, "customer_phone", None)
+        )
+
+        customer_phone = _normalize_whatsapp_phone(
+            customer_phone
+        )
+
+        if (
+            not customer_phone
+            or not customer_phone.isdigit()
+            or len(customer_phone) != 12
+            or not customer_phone.startswith("91")
+        ):
+
+            print(
+                "❌ Invalid WhatsApp customer phone:",
+                public_order_id
+            )
+
+            return False
+
+        # ====================================================
+        # CUSTOMER NAME
+        # ====================================================
+
+        customer_name = (
+            getattr(order, "customer_name", None)
+            or "Customer"
+        )
+
+        customer_name = (
+            " ".join(str(customer_name).split())
+            or "Customer"
+        )
+
+        # ====================================================
+        # RESTAURANT NAME
+        # ====================================================
+
+        restaurant_name = "RucHiGo"
+
+        try:
+
+            if order.restaurant:
+
+                restaurant_name = (
+                    getattr(
+                        order.restaurant,
+                        "name",
+                        None
+                    )
+                    or "RucHiGo"
+                )
+
+        except Exception:
+
+            restaurant_name = "RucHiGo"
+
+        restaurant_name = (
+            " ".join(str(restaurant_name).split())
+            or "RucHiGo"
+        )
+
+        # ====================================================
+        # TOTAL AMOUNT
+        # ====================================================
+
+        try:
+
+            total_amount = order.get_final_total()
+
+        except Exception:
+
+            total_amount = getattr(
+                order,
+                "final_total",
+                None
+            )
+
+        if total_amount is None:
+
+            total_amount = getattr(
+                order,
+                "final_total",
+                None
+            )
+
+        # ====================================================
+        # NORMALIZE ORDER STATUS
+        # ====================================================
+
+        status_text = " ".join(
+            str(status_text or "").split()
+        )
+
+        normalized_status = (
+            status_text
+            .lower()
+            .replace("_", " ")
+            .strip()
+        )
+
+        if not normalized_status:
+
+            print(
+                "❌ WhatsApp order status missing:",
+                public_order_id
+            )
+
+            return False
+
+        # ====================================================
+        # CUSTOMER FRIENDLY STATUS TEXT
+        # ====================================================
+
+        status_labels = {
+
+            "accepted": "Accepted",
+
+            "confirmed": "Confirmed",
+
+            "preparing": "Being Prepared",
+
+            "ready": "Ready for Pickup",
+
+            "ready for pickup": "Ready for Pickup",
+
+            "assignment pending":
+                "Awaiting Delivery Partner",
+
+            "picked up": "Picked Up",
+
+            "started": "Out for Delivery",
+
+            "out for delivery": "Out for Delivery",
+
+            "delivered": "Delivered",
+
+            "cancelled": "Cancelled",
+
+            "canceled": "Cancelled",
+
+            "rejected": "Rejected",
+
+            "declined": "Rejected",
+
+            "refunded": "Refunded",
+
+            "cna": "Customer Not Available",
+
+        }
+
+        display_status = status_labels.get(
+            normalized_status,
+            status_text
+        )
+
+        # ====================================================
+        # PREVENT ORDER PLACED TEMPLATE FROM BEING SENT
+        # THROUGH THE STATUS UPDATE FUNCTION
+        # ====================================================
+
+        if normalized_status in {
+            "pending",
+            "placed",
+            "order placed",
+            "pending payment"
+        }:
+
+            print(
+                "ℹ️ Order placement is handled separately:",
+                public_order_id
+            )
+
+            return False
+
+        # ====================================================
+        # FORMAT AMOUNT FOR FULL TEMPLATES
+        # ====================================================
+
+        if normalized_status in {
+            "accepted",
+            "confirmed",
+            "delivered"
+        }:
+
+            from decimal import Decimal
+
+            if total_amount is None:
+
+                print(
+                    "❌ WhatsApp order amount missing:",
+                    public_order_id
+                )
+
+                return False
+
+            amount = Decimal(str(total_amount))
+
+            if not amount.is_finite() or amount < 0:
+
+                print(
+                    "❌ Invalid WhatsApp order amount:",
+                    public_order_id
+                )
+
+                return False
+
+            total_amount = f"{amount:.2f}"
+
+        # ====================================================
+        # TEMPLATE 1 — DELIVERED
+        # ====================================================
+
+        if normalized_status == "delivered":
+
+            template_name = os.getenv(
+                "WHATSAPP_DELIVERED_TEMPLATE_NAME",
+                "ruchigo_order_delivered"
+            )
+
+            template_language = os.getenv(
+                "WHATSAPP_DELIVERED_TEMPLATE_LANGUAGE",
+                "en_GB"
+            )
+
+            template_parameters = [
+
+                customer_name,
+
+                public_order_id,
+
+                restaurant_name,
+
+                total_amount,
+
+            ]
+
+        # ====================================================
+        # TEMPLATE 2 — ACCEPTED / CONFIRMED
+        # ====================================================
+
+        elif normalized_status in {
+            "accepted",
+            "confirmed"
+        }:
+
+            template_name = os.getenv(
+                "WHATSAPP_ORDER_TEMPLATE_NAME",
+                "ruchigo_order_update"
+            )
+
+            template_language = os.getenv(
+                "WHATSAPP_ORDER_TEMPLATE_LANGUAGE",
+                "en_US"
+            )
+
+            template_parameters = [
+
+                customer_name,
+
+                public_order_id,
+
+                restaurant_name,
+
+                display_status,
+
+                total_amount,
+
+            ]
+
+        # ====================================================
+        # TEMPLATE 3 — OTHER ORDER STATUS UPDATES
+        # ====================================================
+
+        else:
+
+            template_name = os.getenv(
+                "WHATSAPP_SHORT_STATUS_TEMPLATE_NAME",
+                "ruchigo_short_status"
+            )
+
+            template_language = os.getenv(
+                "WHATSAPP_SHORT_STATUS_TEMPLATE_LANGUAGE",
+                "en_GB"
+            )
+
+            template_parameters = [
+
+                customer_name,
+
+                public_order_id,
+
+                display_status,
+
+            ]
+
+        # ====================================================
+        # WHATSAPP API URL
+        # ====================================================
+
+        url = (
+            f"https://graph.facebook.com/"
+            f"{api_version}/"
+            f"{phone_number_id}/messages"
+        )
+
+        # ====================================================
+        # BUILD TEMPLATE PAYLOAD
+        # ====================================================
+
+        payload = {
+
+            "messaging_product": "whatsapp",
+
+            "recipient_type": "individual",
+
+            "to": customer_phone,
+
+            "type": "template",
+
+            "template": {
+
+                "name": template_name,
+
+                "language": {
+                    "code": template_language
+                },
+
+                "components": [
+
+                    {
+
+                        "type": "body",
+
+                        "parameters": [
+
+                            {
+                                "type": "text",
+
+                                "text": str(value)
+                            }
+
+                            for value
+                            in template_parameters
+
+                        ]
+
+                    }
+
+                ]
+
+            }
+
+        }
+
+        # ====================================================
+        # DEBUG BEFORE SENDING
+        # ====================================================
+
+        print(
+            "========================================"
+        )
+
+        print("📱 WHATSAPP ORDER UPDATE START")
+
+        print("Order:", public_order_id)
+
+        print("Status:", display_status)
+
+        print("Template:", template_name)
+
+        print("Language:", template_language)
+
+        print(
+            "Variables:",
+            len(template_parameters)
+        )
+
+        print(
+            "========================================"
+        )
+
+        # ====================================================
+        # SEND WHATSAPP MESSAGE
+        # ====================================================
+
+        response = requests.post(
+
+            url,
+
+            headers={
+
+                "Authorization":
+                    f"Bearer {access_token}",
+
+                "Content-Type":
+                    "application/json",
+
+            },
+
+            json=payload,
+
+            timeout=(5, 15),
+
+        )
+
+        # ====================================================
+        # READ META RESPONSE
+        # ====================================================
+
+        try:
+
+            result = response.json()
+
+        except ValueError:
+
+            result = {}
+
+        # ====================================================
+        # SUCCESS
+        # ====================================================
+
+        if response.ok:
+
+            messages = (
+                result.get("messages")
+                or []
+            )
+
+            wamid = (
+
+                messages[0].get("id")
+
+                if messages
+
+                else None
+
+            )
+
+            if not wamid:
+
+                print(
+                    "❌ WhatsApp message ID missing:",
+                    public_order_id
+                )
+
+                return False
+
+            print(
+                "========================================"
+            )
+
+            print(
+                "✅ WHATSAPP NOTIFICATION ACCEPTED BY META"
+            )
+
+            print("Order:", public_order_id)
+
+            print("Status:", display_status)
+
+            print("Template:", template_name)
+
+            print("Language:", template_language)
+
+            print("WAMID:", wamid)
+
+            print(
+                "========================================"
+            )
+
+            return True
+
+        # ====================================================
+        # WHATSAPP API ERROR
+        # ====================================================
+
+        error = result.get("error") or {}
+
+        print(
+            "========================================"
+        )
+
+        print(
+            "❌ WHATSAPP CUSTOMER NOTIFICATION FAILED"
+        )
+
+        print("Order:", public_order_id)
+
+        print("Status:", display_status)
+
+        print("Template:", template_name)
+
+        print("Language:", template_language)
+
+        print("HTTP:", response.status_code)
+
+        print("Error code:", error.get("code"))
+
+        print(
+            "Error subcode:",
+            error.get("error_subcode")
+        )
+
+        print(
+            "Error message:",
+            error.get("message")
+        )
+
+        print(
+            "========================================"
+        )
+
+        return False
+
+    # ========================================================
+    # NETWORK TIMEOUT
+    # ========================================================
+
+    except requests.exceptions.Timeout:
+
+        print(
+            "⚠️ WHATSAPP REQUEST TIMEOUT:",
+            getattr(order, "order_id", None)
+        )
+
+        return False
+
+    # ========================================================
+    # NETWORK CONNECTION ERROR
+    # ========================================================
+
+    except requests.exceptions.RequestException as e:
+
+        print(
+            "❌ WHATSAPP CONNECTION ERROR:",
+            type(e).__name__
+        )
+
+        return False
+
+    # ========================================================
+    # GENERAL ERROR
+    # ========================================================
+
+    except Exception as e:
+
+        print(
+            "❌ WHATSAPP ORDER UPDATE ERROR:",
+            e
+        )
+
+        return False
+def send_out_for_delivery_notifications(order):
+
+    if not order:
+        return False
+
+    if str(order.status or "").strip().lower() != "out for delivery":
+        return False
+
+    status_sent = False
+    otp_sent = False
+
+    # ========================================================
+    # STEP 1 — SEND OUT FOR DELIVERY STATUS FIRST
+    # ========================================================
+
+    try:
+
+        status_sent = send_whatsapp_order_update(
+            order=order,
+            status_text="Out for Delivery"
+        )
+
+        print(
+            "📱 OUT FOR DELIVERY WHATSAPP:",
+            order.order_id,
+            "SENT" if status_sent else "FAILED"
+        )
+
+    except Exception:
+
+        app.logger.exception(
+            "Out for delivery WhatsApp error"
+        )
+
+    # ========================================================
+    # STEP 2 — SEND DELIVERY OTP SECOND
+    # ========================================================
+
+    try:
+
+        otp_sent = send_delivery_otp_whatsapp(order)
+
+        print(
+            "🔐 DELIVERY OTP WHATSAPP:",
+            order.order_id,
+            "SENT" if otp_sent else "FAILED"
+        )
+
+    except Exception:
+
+        app.logger.exception(
+            "Delivery OTP WhatsApp error"
+        )
+
+    return status_sent and otp_sent
+
+
 
 
 def send_customer_login_whatsapp_otp(phone, otp):
@@ -9379,6 +9956,33 @@ def place_order():
         return reject_coupon("Unable to place this coupon order. Please try again.")
 
     # ========================================================
+    # CUSTOMER WHATSAPP — ORDER PLACED (WEBSITE COD)
+    # Only after order, items, coupons and settlement snapshots
+    # have been committed successfully. Online orders are handled
+    # by the successful payment verification / sync routes.
+    # ========================================================
+    if (
+        str(new_order.payment_type or "").strip().lower()
+        in {"cod", "cash", "cash on delivery"}
+        and str(new_order.status or "").strip().lower()
+        in {"pending", "placed"}
+    ):
+        try:
+            from whatsapp_order_placed import send_whatsapp_order_placed
+
+            whatsapp_sent = send_whatsapp_order_placed(new_order)
+            app.logger.info(
+                "Website order placed WhatsApp: order=%s result=%s",
+                new_order.order_id,
+                whatsapp_sent,
+            )
+        except Exception:
+            # The order is already committed. A notification failure
+            # must not interrupt checkout or the other notifications.
+            db.session.rollback()
+            app.logger.exception("Website order placed WhatsApp failed")
+
+    # ========================================================
     # RESTAURANT PARTNER PUSH NOTIFICATION — COD ORDERS
     # Send only after the order and its items are committed.
     # Online orders are still Pending Payment here; send their
@@ -10337,7 +10941,6 @@ def auto_assign_order(order):
 # + SOCKET UPDATE
 # + AUTO ASSIGN DELIVERY RIDER
 # ============================================================
-
 @app.route(
     "/restaurant/update_status/<int:order_id>",
     methods=["POST"]
@@ -10638,7 +11241,8 @@ def update_status(order_id):
         socketio.emit(
             "order_status_update",
             {
-                "order_id": order.order_id,
+                "order_id": order.id,
+                "public_order_id": order.order_id,
                 "status": order.status,
                 "delivery_person_id": (
                     order.delivery_person_id
@@ -10649,7 +11253,7 @@ def update_status(order_id):
                     else None
                 ),
             },
-            room=f"order_{order.order_id}"
+            room=f"order_{order.id}"
         )
 
         print(
@@ -10664,6 +11268,31 @@ def update_status(order_id):
             "⚠️ Socket status update error:",
             e
         )
+
+    # ========================================================
+    # CUSTOMER WHATSAPP ORDER UPDATE (BEFORE AUTO DISPATCH)
+    # ========================================================
+
+    try:
+        print(
+            f"📱 RESTAURANT WHATSAPP START: {order.order_id} | {new_status}",
+            flush=True
+        )
+
+        whatsapp_sent = send_whatsapp_order_update(
+            order=order,
+            status_text=new_status
+        )
+
+        print(
+            f"📱 RESTAURANT WHATSAPP RESULT: {order.order_id} | {new_status} | {whatsapp_sent}",
+            flush=True
+        )
+
+    except Exception:
+        import traceback
+        print("❌ RESTAURANT WHATSAPP ERROR:", flush=True)
+        traceback.print_exc()
 
     # ========================================================
     # AUTO ASSIGN DELIVERY
@@ -10861,28 +11490,6 @@ def update_status(order_id):
             status_key
         )
     # ========================================================
-    # CUSTOMER WHATSAPP ORDER UPDATE
-    # ========================================================
-
-    try:
-
-        whatsapp_sent = send_whatsapp_order_update(
-            order=order,
-            status_text=order.status
-        )
-
-        print(
-            "📱 RESTAURANT → CUSTOMER WHATSAPP:",
-            whatsapp_sent
-        )
-
-    except Exception as e:
-
-        print(
-            "❌ RESTAURANT WHATSAPP ERROR:",
-            e
-        )
-    # ========================================================
     # FINAL MESSAGE
     # ========================================================
 
@@ -10903,6 +11510,7 @@ def update_status(order_id):
     return redirect(
         url_for("restaurant_dashboard")
     )
+
 @app.route("/admin/logout")
 def admin_logout():
     session.pop("admin_logged_in", None)
@@ -11269,18 +11877,54 @@ def restaurant_update_status(order_id):
     # GET ORDER
     # ========================================================
 
-    order = Order.query.get_or_404(
-        order_id
-    )
+    order = Order.query.get_or_404(order_id)
 
-    new_status = request.form.get(
-        "status"
-    )
+    new_status = (
+        request.form.get("status") or ""
+    ).strip()
 
     if not new_status:
+
         flash(
             "Invalid order status.",
             "danger"
+        )
+
+        return redirect(
+            url_for("restaurant_dashboard")
+        )
+
+    # ========================================================
+    # LOCK FINAL STATUS
+    # ========================================================
+
+    if order.status in [
+        "Delivered",
+        "Cancelled"
+    ]:
+
+        flash(
+            "This order is already closed.",
+            "warning"
+        )
+
+        return redirect(
+            url_for("restaurant_dashboard")
+        )
+
+    # ========================================================
+    # PREVENT DUPLICATE STATUS AND NOTIFICATIONS
+    # ========================================================
+
+    old_status = (
+        order.status or ""
+    ).strip()
+
+    if old_status.lower() == new_status.lower():
+
+        flash(
+            "Order already has this status.",
+            "info"
         )
 
         return redirect(
@@ -11299,8 +11943,6 @@ def restaurant_update_status(order_id):
         "Delivered",
     ]
 
-    # If delivery process already started,
-    # restaurant cannot change status.
     if order.status in protected_states:
 
         flash(
@@ -11313,7 +11955,6 @@ def restaurant_update_status(order_id):
             url_for("restaurant_dashboard")
         )
 
-    # Restaurant cannot manually force delivery states.
     if new_status in protected_states:
 
         flash(
@@ -11332,12 +11973,68 @@ def restaurant_update_status(order_id):
 
     order.status = new_status
 
-    db.session.commit()
+    # ========================================================
+    # SAVE DATABASE FIRST
+    # ========================================================
 
-    print(
-        f"📦 ORDER STATUS UPDATED: "
-        f"{order.order_id} → {new_status}"
-    )
+    try:
+
+        db.session.commit()
+
+        print(
+            f"📦 RESTAURANT STATUS UPDATED: "
+            f"{order.order_id} | "
+            f"{old_status} → {new_status}"
+        )
+
+    except Exception as e:
+
+        db.session.rollback()
+
+        current_app.logger.exception(
+            "Restaurant status update failed"
+        )
+
+        flash(
+            "Unable to update order status.",
+            "danger"
+        )
+
+        return redirect(
+            url_for("restaurant_dashboard")
+        )
+
+    # ========================================================
+    # CUSTOMER WHATSAPP NOTIFICATION
+    # SAME AS EMPLOYEE STATUS UPDATE
+    # ========================================================
+
+    try:
+
+        whatsapp_sent = send_whatsapp_order_update(
+            order=order,
+            status_text=new_status
+        )
+
+        print(
+            f"📱 RESTAURANT → CUSTOMER WHATSAPP: "
+            f"{order.order_id} | "
+            f"{new_status} | "
+            f"Sent: {whatsapp_sent}"
+        )
+
+    except Exception as e:
+
+        print(
+            "❌ RESTAURANT WHATSAPP ERROR:",
+            e
+        )
+
+        current_app.logger.exception(
+            "Restaurant WhatsApp notification failed "
+            "for order %s",
+            order.order_id
+        )
 
     # ========================================================
     # AUTO DISPATCH WHEN RESTAURANT MARKS READY
@@ -11364,9 +12061,7 @@ def restaurant_update_status(order_id):
                 auto_assign_order
             )
 
-            success = auto_assign_order(
-                order
-            )
+            success = auto_assign_order(order)
 
             if success:
 
@@ -11385,6 +12080,8 @@ def restaurant_update_status(order_id):
 
         except Exception as e:
 
+            db.session.rollback()
+
             print(
                 "❌ AUTO DISPATCH ERROR:",
                 e
@@ -11399,20 +12096,30 @@ def restaurant_update_status(order_id):
     # REAL-TIME CUSTOMER UPDATE
     # ========================================================
 
-    socketio.emit(
-        "order_status_update",
-        {
-            "order_id": order.id,
-            "status": order.status,
-        },
-        room=f"order_{order.id}"
-    )
+    try:
 
-    print(
-        "📤 Emitted:",
-        order.id,
-        order.status
-    )
+        socketio.emit(
+            "order_status_update",
+            {
+                "order_id": order.id,
+                "public_order_id": order.order_id,
+                "status": order.status,
+            },
+            room=f"order_{order.id}"
+        )
+
+        print(
+            "📤 RESTAURANT STATUS EMITTED:",
+            order.id,
+            order.status
+        )
+
+    except Exception as e:
+
+        print(
+            "⚠️ RESTAURANT SOCKET ERROR:",
+            e
+        )
 
     # ========================================================
     # SUCCESS
@@ -11426,6 +12133,10 @@ def restaurant_update_status(order_id):
     return redirect(
         url_for("restaurant_dashboard")
     )
+
+
+
+
 @app.route("/restaurant/logout")
 def restaurant_logout():
     session.pop("restaurant_logged_in", None)
@@ -19910,11 +20621,17 @@ def employee_update_status(order_id):
 # EMPLOYEE ASSIGN DELIVERY PERSON
 # ============================================================
 
+
 @app.route(
     "/employee/assign-delivery/<int:order_id>",
     methods=["POST"]
 )
 def employee_assign_delivery(order_id):
+
+    print("========================================")
+    print("🚴 EMPLOYEE ASSIGN DELIVERY ROUTE HIT")
+    print("Database Order ID:", order_id)
+    print("========================================")
 
     # ========================================================
     # LOGIN CHECK
@@ -19927,143 +20644,181 @@ def employee_assign_delivery(order_id):
             "error": "Not logged in"
         }), 401
 
-
     # ========================================================
     # GET ORDER
     # ========================================================
 
-    order = Order.query.get_or_404(
-        order_id
-    )
+    order = db.session.get(Order, order_id)
 
+    if not order:
+
+        return jsonify({
+            "success": False,
+            "error": "Order not found"
+        }), 404
 
     # ========================================================
     # LOCK FINAL STATUS
     # ========================================================
 
-    if order.status in [
-        "Delivered",
-        "Cancelled"
-    ]:
+    if str(order.status or "").strip().lower() in {
+        "delivered",
+        "cancelled",
+        "canceled",
+        "refunded",
+        "rejected"
+    }:
 
         return jsonify({
             "success": False,
             "error": "Order locked"
-        })
-
+        }), 409
 
     # ========================================================
-    # DELIVERY PERSON
+    # ONLINE PAYMENT PROTECTION
     # ========================================================
 
-    dp_id = request.form.get(
-        "delivery_person_id"
-    )
+    if getattr(order, "payment_review_required", False):
 
+        return jsonify({
+            "success": False,
+            "error": "Order payment requires review"
+        }), 409
+
+    if str(order.payment_type or "").strip().lower() == "online":
+
+        if (
+            str(order.payment_status or "").strip().lower()
+            != "paid"
+            or not order.payment_verified
+        ):
+
+            return jsonify({
+                "success": False,
+                "error": "Online payment is not verified"
+            }), 409
+
+    # ========================================================
+    # GET DELIVERY PERSON ID
+    # ========================================================
+
+    dp_id = request.form.get("delivery_person_id")
 
     if not dp_id:
 
         return jsonify({
             "success": False,
             "error": "No delivery person selected"
-        })
+        }), 400
 
+    try:
 
-    dp = DeliveryPerson.query.get(
-        dp_id
-    )
+        dp_id = int(dp_id)
 
+    except (TypeError, ValueError):
+
+        return jsonify({
+            "success": False,
+            "error": "Invalid delivery person ID"
+        }), 400
+
+    # ========================================================
+    # GET DELIVERY PERSON
+    # ========================================================
+
+    dp = db.session.get(DeliveryPerson, dp_id)
 
     if not dp:
 
         return jsonify({
             "success": False,
             "error": "Invalid delivery person"
-        })
-
+        }), 404
 
     # ========================================================
-    # ASSIGN DELIVERY
+    # ASSIGN DELIVERY PERSON
     # ========================================================
 
-    order.delivery_person_id = (
-        dp.id
-    )
+    order.delivery_person_id = dp.id
 
-    order.delivery_boy_name = (
-        dp.name
-    )
+    order.delivery_boy_name = dp.name
 
-    order.delivery_boy_phone = (
-        dp.phone
-    )
-
+    order.delivery_boy_phone = dp.phone
 
     # ========================================================
     # AUTO STATUS CHANGE
     # ========================================================
 
-    order.status = (
-        "Out for Delivery"
+    order.status = "Out for Delivery"
+
+    # ========================================================
+    # SAVE DATABASE FIRST
+    # ========================================================
+
+    try:
+
+        db.session.commit()
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "EMPLOYEE DELIVERY ASSIGNMENT DATABASE ERROR"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to assign delivery person"
+        }), 500
+
+    print(
+        "✅ DELIVERY ASSIGNMENT SAVED:",
+        order.order_id
     )
 
-
     # ========================================================
-    # SAVE FIRST
-    # ========================================================
-    
-    # ========================================================
-    # WHATSAPP: DELIVERY OTP
+    # NOTIFICATION RESULT FLAGS
     # ========================================================
 
-    try:
-        sent = send_delivery_otp_whatsapp(order)
+    whatsapp_sent = False
 
-        if sent:
-            print(
-                "✅ DELIVERY OTP WHATSAPP SENT:",
-                order.order_id
-            )
-        else:
-            print(
-                "❌ DELIVERY OTP WHATSAPP FAILED:",
-                order.order_id
-            )
-
-    except Exception as e:
-        print("❌ DELIVERY OTP WHATSAPP ERROR:", e)
-
-
-    db.session.commit()
-
+    otp_sent = False
 
     # ========================================================
-    # CUSTOMER WHATSAPP — OUT FOR DELIVERY
+    # STEP 1 — OUT FOR DELIVERY WHATSAPP FIRST
     # ========================================================
 
     try:
 
-        whatsapp_sent = send_whatsapp_order_update(
-            order=order,
-            status_text="Out for Delivery"
+        print("========================================")
+        print("📱 STEP 1: OUT FOR DELIVERY WHATSAPP")
+        print("Order:", order.order_id)
+        print("========================================")
+
+        whatsapp_sent = bool(
+            send_whatsapp_order_update(
+                order=order,
+                status_text="Out for Delivery"
+            )
         )
 
         print(
-            "📱 DELIVERY ASSIGNED → CUSTOMER WHATSAPP:",
+            "OUT FOR DELIVERY WHATSAPP RESULT:",
             whatsapp_sent
         )
 
-    except Exception as e:
+    except Exception:
 
-        print(
-            "❌ DELIVERY ASSIGN WHATSAPP ERROR:",
-            e
+        app.logger.exception(
+            "OUT FOR DELIVERY WHATSAPP ERROR"
         )
 
+    # ========================================================
+    # STEP 2 — FIREBASE PUSH TO DELIVERY PERSON
+    # ========================================================
 
-    # ========================================================
-    # FIREBASE PUSH TO DELIVERY PERSON
-    # ========================================================
+    # Notify the delivery person before waiting for OTP.
 
     if dp.fcm_token:
 
@@ -20071,19 +20826,16 @@ def employee_assign_delivery(order_id):
 
             send_push_notification(
 
-                title=
-                    "🚴 New Delivery Assigned",
+                title="🚴 New Delivery Assigned",
 
                 body=(
                     f"Order #{order.order_id} "
                     f"from {order.restaurant.name}"
                 ),
 
-                target_type=
-                    "token",
+                target_type="token",
 
-                target_value=
-                    dp.fcm_token,
+                target_value=dp.fcm_token,
 
                 data={
 
@@ -20103,72 +20855,167 @@ def employee_assign_delivery(order_id):
 
             )
 
+        except Exception:
 
-        except Exception as e:
-
-            print(
-                "EMPLOYEE DELIVERY PUSH ERROR:",
-                e
+            app.logger.exception(
+                "EMPLOYEE DELIVERY PUSH ERROR"
             )
 
-
     # ========================================================
-    # LIVE UPDATE TO DELIVERY PERSON DASHBOARD
-    # ========================================================
-
-    socketio.emit(
-
-        "new_order_assigned",
-
-        {
-
-            "order_id":
-                order.id,
-
-            "order_number":
-                order.order_id,
-
-            "restaurant":
-                order.restaurant.name
-
-        },
-
-        room=f"delivery_{dp.id}"
-
-    )
-
-
-    # ========================================================
-    # LIVE UPDATE TO CUSTOMER TRACKING PAGE
+    # STEP 3 — LIVE UPDATE TO DELIVERY PERSON DASHBOARD
     # ========================================================
 
-    socketio.emit(
+    try:
 
-        "delivery_assigned",
+        socketio.emit(
 
-        {
+            "new_order_assigned",
 
-            "order_id":
-                order.id,
+            {
 
-            "public_order_id":
-                order.order_id,
+                "order_id":
+                    order.id,
 
-            "delivery_person_name":
-                dp.name,
+                "order_number":
+                    order.order_id,
 
-            "delivery_person_phone":
-                dp.phone,
+                "restaurant":
+                    order.restaurant.name
 
-            "status":
-                order.status
+            },
 
-        },
+            room=f"delivery_{dp.id}"
 
-        room=f"order_{order.id}"
+        )
 
-    )
+    except Exception:
 
+        app.logger.exception(
+            "DELIVERY SOCKET UPDATE ERROR"
+        )
+
+    # ========================================================
+    # STEP 4 — LIVE UPDATE TO CUSTOMER TRACKING PAGE
+    # ========================================================
+
+    try:
+
+        socketio.emit(
+
+            "delivery_assigned",
+
+            {
+
+                "order_id":
+                    order.id,
+
+                "public_order_id":
+                    order.order_id,
+
+                "delivery_person_name":
+                    dp.name,
+
+                "delivery_person_phone":
+                    dp.phone,
+
+                "status":
+                    order.status
+
+            },
+
+            room=f"order_{order.id}"
+
+        )
+
+    except Exception:
+
+        app.logger.exception(
+            "CUSTOMER TRACKING SOCKET ERROR"
+        )
+
+    # ========================================================
+    # STEP 5 — WAIT BEFORE SENDING DELIVERY OTP
+    # ========================================================
+
+    if whatsapp_sent:
+
+        print("========================================")
+        print("⏳ WAITING 5 SECONDS BEFORE DELIVERY OTP")
+        print("Order:", order.order_id)
+        print("========================================")
+
+        # Compatible with Flask-SocketIO async mode.
+        socketio.sleep(5)
+
+        print("✅ OTP WAIT COMPLETED")
+
+    else:
+
+        print(
+            "⚠️ Status WhatsApp failed. "
+            "Continuing with delivery OTP."
+        )
+
+    # ========================================================
+    # STEP 6 — DELIVERY OTP WHATSAPP
+    # ========================================================
+
+    try:
+
+        # Refresh order to check its latest status.
+        db.session.refresh(order)
+
+        current_status = str(
+            order.status or ""
+        ).strip().lower()
+
+        if (
+            current_status == "out for delivery"
+            and order.delivery_person_id == dp_id
+        ):
+
+            print("========================================")
+            print("🔐 STEP 6: DELIVERY OTP WHATSAPP")
+            print("Order:", order.order_id)
+            print("OTP exists:", bool(order.otp))
+            print("Phone exists:", bool(order.phone))
+            print("========================================")
+
+            otp_sent = bool(
+                send_delivery_otp_whatsapp(order)
+            )
+
+            print(
+                "DELIVERY OTP WHATSAPP RESULT:",
+                otp_sent
+            )
+
+        else:
+
+            print(
+                "⚠️ OTP skipped: order status or "
+                "delivery assignment changed."
+            )
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "DELIVERY OTP WHATSAPP ERROR"
+        )
+
+    # ========================================================
+    # FINAL DEBUG
+    # ========================================================
+
+    print("========================================")
+    print("✅ DELIVERY ASSIGNMENT COMPLETED")
+    print("Order:", order.order_id)
+    print("Status:", order.status)
+    print("Status WhatsApp:", whatsapp_sent)
+    print("OTP WhatsApp:", otp_sent)
+    print("========================================")
 
     # ========================================================
     # RESPONSE
@@ -20182,9 +21029,18 @@ def employee_assign_delivery(order_id):
             dp.name,
 
         "new_status":
-            order.status
+            order.status,
+
+        "whatsapp_sent":
+            whatsapp_sent,
+
+        "otp_sent":
+            otp_sent
 
     })
+
+
+
 @app.route("/employee/verify-otp", methods=["POST"])
 def employee_verify_otp():
     phone = request.form.get("phone")
@@ -21118,6 +21974,9 @@ def join_order(data):
     join_room(room)
 
     print("🟢 Joined room:", room)
+
+
+
 def reconcile_razorpay_payment(order):
 
     if not order:
@@ -21382,6 +22241,9 @@ def payment_page(order_id):
         razorpay_key=RAZORPAY_KEY_ID,
         expires_at=expires_at
     )
+
+
+
 @app.route(
     "/sync_payment/<int:order_id>",
     methods=["POST"]
@@ -21390,187 +22252,171 @@ def sync_payment(order_id):
 
     order = Order.query.get_or_404(order_id)
 
-
-    # ============================================================
-    # ALREADY PAID
-    # ============================================================
-
-    if order.payment_status == "Paid":
-
-        return jsonify({
-
-            "paid": True,
-
-            "redirect_url": url_for(
-                "order_placed",
-                order_id=order.order_id
-            )
-
-        })
-
-
-    # ============================================================
-    # NO RAZORPAY ORDER ID YET
-    # ============================================================
-
-    if not order.payment_order_id:
-
-        return jsonify({
-
-            "paid": False
-
-        })
-
-
     try:
 
-        # ========================================================
-        # ASK RAZORPAY DIRECTLY
-        # ========================================================
+        # ====================================================
+        # ONLINE CHECKOUT ONLY
+        # ====================================================
 
-        payments = razorpay_client.order.payments(
-            order.payment_order_id
+        if str(
+            order.payment_type or ""
+        ).strip().lower() != "online":
+
+            return jsonify({
+                "paid": False,
+                "message": "Invalid payment type."
+            }), 400
+
+        # ====================================================
+        # PAYMENT REVIEW PROTECTION
+        # ====================================================
+
+        if order.payment_review_required:
+
+            return _payment_review_response(order)
+
+        # ====================================================
+        # NO RAZORPAY ORDER ID
+        # ====================================================
+
+        if not order.payment_order_id:
+
+            return jsonify({
+
+                "paid": False,
+
+                "message": "Payment not initiated."
+
+            })
+
+        # ====================================================
+        # RECONCILE USING SHARED PAYMENT HELPER
+        # ====================================================
+
+        payment_found = reconcile_razorpay_payment(
+            order
         )
 
+        # ====================================================
+        # CHECK PAYMENT REVIEW RESULT
+        # ====================================================
 
-        print(
-            "Razorpay payment sync:",
-            order.order_id,
-            order.payment_order_id
-        )
+        if order.payment_review_required:
 
-
-        # ========================================================
-        # CHECK ALL PAYMENTS UNDER THIS RAZORPAY ORDER
-        # ========================================================
-
-        for payment in payments.get("items", []):
-
-            print(
-                "Razorpay payment:",
-                payment.get("id"),
-                payment.get("status")
+            app.logger.warning(
+                "WEBSITE PAYMENT REVIEW REQUIRED: %s",
+                order.order_id
             )
 
+            return _payment_review_response(order)
 
-            if payment.get("status") == "captured":
+        # ====================================================
+        # CANCELLED ORDER PROTECTION
+        # ====================================================
 
-                # =================================================
-                # PAYMENT CONFIRMED
-                # =================================================
+        if str(
+            order.status or ""
+        ).strip().lower() in {
+            "cancelled",
+            "canceled",
+            "rejected",
+            "refunded"
+        }:
 
-                order.payment_status = "Paid"
+            return jsonify({
 
-                order.payment_verified = True
+                "paid": False,
 
-                order.payment_type = "Online"
+                "retry_allowed": False,
 
-                order.payment_id = payment.get("id")
-
-                order.payment_order_id = (
-                    payment.get("order_id")
-                    or order.payment_order_id
+                "message": (
+                    "This order is no longer active. "
+                    "If payment was deducted, please "
+                    "contact RucHiGo support."
                 )
 
-                order.payment_method_used = (
-                    payment.get(
-                        "method",
-                        ""
-                    ).upper()
-                )
+            }), 409
 
-                order.payment_source = (
-                    "RazorpaySync"
-                )
+        # ====================================================
+        # SUCCESSFULLY VERIFIED PAYMENT
+        # ====================================================
 
-                order.payment_time = (
-                    datetime.utcnow()
-                )
+        if (
 
+            payment_found
 
-                # =================================================
-                # UPI / BANK TRANSACTION REFERENCE
-                # =================================================
+            and order.payment_status == "Paid"
 
-                acquirer_data = payment.get(
-                    "acquirer_data",
-                    {}
-                )
+            and order.payment_verified
 
+            and order.payment_id
 
-                order.transaction_reference = (
+            and order.status != "Pending Payment"
 
-                    acquirer_data.get(
-                        "upi_transaction_id"
-                    )
+        ):
 
-                    or
+            app.logger.info(
+                "WEBSITE PAYMENT SYNC SUCCESS: "
+                "order=%s payment=%s method=%s",
+                order.order_id,
+                order.payment_id,
+                order.payment_method_used
+            )
 
-                    acquirer_data.get(
-                        "rrn"
-                    )
+            return jsonify({
 
-                    or
+                "success": True,
 
-                    acquirer_data.get(
-                        "bank_transaction_id"
-                    )
+                "paid": True,
+
+                "order_id": order.order_id,
+
+                "redirect_url": url_for(
+
+                    "order_placed",
+
+                    order_id=order.order_id
 
                 )
 
+            })
 
-                db.session.commit()
-
-
-                print(
-                    "✅ PAYMENT RECOVERED:",
-                    order.order_id,
-                    payment.get("id")
-                )
-
-
-                return jsonify({
-
-                    "paid": True,
-
-                    "redirect_url": url_for(
-                        "order_placed",
-                        order_id=order.order_id
-                    )
-
-                })
-
-
-        # ========================================================
-        # NO CAPTURED PAYMENT FOUND
-        # ========================================================
-
-        return jsonify({
-
-            "paid": False
-
-        })
-
-
-    except Exception as e:
-
-        db.session.rollback()
-
-
-        print(
-            "❌ Razorpay sync error:",
-            str(e)
-        )
-
+        # ====================================================
+        # PAYMENT NOT CONFIRMED
+        # ====================================================
 
         return jsonify({
 
             "paid": False,
 
-            "message":
-                "Unable to verify payment right now"
+            "order_id": order.order_id,
+
+            "message": (
+                "Payment is not confirmed yet. "
+                "Please check payment status."
+            )
+
+        })
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "WEBSITE RAZORPAY SYNC ERROR"
+        )
+
+        return jsonify({
+
+            "paid": False,
+
+            "message": (
+                "Unable to verify payment right now."
+            )
 
         }), 500
+
+
 @app.route("/create_payment/<int:order_id>")
 def create_payment(order_id):
 
@@ -21605,65 +22451,224 @@ def create_payment(order_id):
 from datetime import datetime
 from flask import request, jsonify, url_for 
 
+
 @app.route("/verify_payment", methods=["POST"])
 def verify_payment():
 
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
 
-    order = Order.query.get_or_404(
-        data["order_id"]
-    )
+    if not isinstance(data, dict) or not data.get("order_id"):
+        return jsonify({
+            "success": False,
+            "message": "Invalid payment request."
+        }), 400
 
-    # 🔒 Do not allow payment for cancelled orders until 
+    order = Order.query.filter_by(
+        id=data["order_id"]
+    ).with_for_update().first_or_404()
+
+    # ========================================================
+    # CANCELLED ORDER
+    # ========================================================
+
     if order.status == "Cancelled":
 
         return jsonify({
-
             "success": False,
-
-            "redirect_url":
-
-                url_for(
-
-                    "payment_page",
-
-                    order_id=order.id
-
-                )
-
+            "redirect_url": url_for(
+                "payment_page",
+                order_id=order.id
+            )
         })
 
-    # 🔒 Already paid
+    # ========================================================
+    # ONLINE CHECKOUT ONLY
+    # ========================================================
+
+    if str(order.payment_type or "").lower() != "online":
+
+        return jsonify({
+            "success": False,
+            "message": "Invalid payment type."
+        }), 400
+
+    # ========================================================
+    # ALREADY PAID
+    # ========================================================
+
     if order.payment_status == "Paid":
 
         return jsonify({
-
             "success": True,
-
-            "redirect_url":
-            url_for(
+            "redirect_url": url_for(
                 "order_placed",
                 order_id=order.order_id
             )
-
         })
 
+    if order.status != "Pending Payment":
+
+        return jsonify({
+            "success": False,
+            "message": "Order is not awaiting payment."
+        }), 409
+
+    # ========================================================
+    # VALIDATE PAYMENT DETAILS
+    # ========================================================
+
+    razorpay_order_id = data.get("razorpay_order_id")
+    razorpay_payment_id = data.get("razorpay_payment_id")
+    razorpay_signature = data.get("razorpay_signature")
+
+    if not all([
+        razorpay_order_id,
+        razorpay_payment_id,
+        razorpay_signature
+    ]):
+
+        return jsonify({
+            "success": False,
+            "message": "Missing payment details."
+        }), 400
+
+    # Never trust only the Razorpay order ID from the client.
+
+    if (
+        not order.payment_order_id
+        or order.payment_order_id != razorpay_order_id
+    ):
+
+        return jsonify({
+            "success": False,
+            "message": "Payment order mismatch."
+        }), 400
+
     try:
+
+        # ====================================================
+        # VERIFY RAZORPAY SIGNATURE
+        # ====================================================
 
         razorpay_client.utility.verify_payment_signature({
 
             "razorpay_order_id":
-            data["razorpay_order_id"],
+                order.payment_order_id,
 
             "razorpay_payment_id":
-            data["razorpay_payment_id"],
+                razorpay_payment_id,
 
             "razorpay_signature":
-            data["razorpay_signature"]
+                razorpay_signature
 
         })
 
-        # ✅ Payment successful
+        # ====================================================
+        # FETCH ACTUAL PAYMENT FROM RAZORPAY
+        # ====================================================
+
+        payment = razorpay_client.payment.fetch(
+            razorpay_payment_id
+        )
+
+        if payment.get("order_id") != order.payment_order_id:
+
+            return jsonify({
+                "success": False,
+                "message": "Payment order mismatch."
+            }), 400
+
+        # ====================================================
+        # VERIFY PAYMENT CAPTURE
+        # ====================================================
+
+        if payment.get("status") != "captured":
+
+            print(
+                "PAYMENT CAPTURE PENDING:",
+                order.order_id,
+                payment.get("status")
+            )
+
+            return jsonify({
+                "success": False,
+                "paid": False,
+                "pending": True,
+                "message": (
+                    "Payment is awaiting confirmation. "
+                    "Please check your payment status."
+                )
+            }), 409
+
+        # ====================================================
+        # VERIFY PAYMENT AMOUNT
+        # ====================================================
+
+        expected_amount = int(
+            (
+                Decimal(str(order.final_total)) * 100
+            ).quantize(
+                Decimal("1"),
+                rounding=ROUND_HALF_UP
+            )
+        )
+
+        if (
+            int(payment.get("amount") or 0)
+            != expected_amount
+
+            or payment.get("currency") != "INR"
+        ):
+
+            app.logger.error(
+                "Payment amount mismatch: order=%s",
+                order.order_id
+            )
+
+            return jsonify({
+                "success": False,
+                "message": "Payment amount mismatch."
+            }), 400
+
+        # ====================================================
+        # ACTUAL PAYMENT METHOD
+        # ====================================================
+
+        payment_method = str(
+            payment.get("method") or ""
+        ).strip().lower()
+
+        required_method = str(
+            getattr(
+                order,
+                "coupon_required_payment_method",
+                None
+            ) or ""
+        ).strip().lower()
+
+        if required_method and payment_method != required_method:
+
+            app.logger.error(
+                "Captured payment method mismatch: order=%s",
+                order.order_id
+            )
+
+            return jsonify({
+                "success": False,
+                "message": (
+                    "Payment method does not match the coupon. "
+                    "Please contact customer support."
+                )
+            }), 409
+
+        acquirer_data = (
+            payment.get("acquirer_data") or {}
+        )
+
+        # ====================================================
+        # PAYMENT SUCCESSFUL
+        # ====================================================
+
         order.payment_status = "Paid"
 
         order.payment_type = "Online"
@@ -21672,55 +22677,106 @@ def verify_payment():
 
         order.status = "Pending"
 
-        order.payment_id = data["razorpay_payment_id"]
+        order.payment_id = razorpay_payment_id
 
-        order.payment_order_id = (
-            data["razorpay_order_id"]
-        )
+        order.payment_order_id = razorpay_order_id
 
-        order.payment_signature = (
-            data["razorpay_signature"]
-        )
+        order.payment_signature = razorpay_signature
 
         order.payment_time = datetime.utcnow()
 
-        order.payment_method_used = "UPI"
+        order.payment_method_used = (
+            payment_method.upper()
+            or "ONLINE"
+        )
 
         order.payment_source = "Checkout"
 
-        db.session.commit()
+        order.transaction_reference = (
 
-        return jsonify({
+            acquirer_data.get("upi_transaction_id")
 
-            "success": True,
+            or acquirer_data.get("rrn")
 
-            "redirect_url":
-            url_for(
-                "order_placed",
-                order_id=order.order_id
-            )
+            or acquirer_data.get("bank_transaction_id")
 
-        })
-
-    except Exception as e:
-
-        print(
-            "Payment verification error:",
-            e
         )
 
-        order.payment_status = "Failed"
+        # ====================================================
+        # COMMIT PAYMENT FIRST
+        # ====================================================
 
         db.session.commit()
 
+        print(
+            "✅ WEBSITE ONLINE PAYMENT VERIFIED:",
+            order.order_id
+        )
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Website payment verification error"
+        )
+
+        # Do not mark payment as Failed here.
+        # Razorpay may already have captured the payment.
+        # Payment recovery can verify it again.
+
         return jsonify({
-
             "success": False,
-
-            "message":
-            "Payment verification failed"
-
+            "message": (
+                "Unable to verify payment. "
+                "Please check your payment status."
+            )
         }), 400
+
+    # ========================================================
+    # NEW — CUSTOMER WHATSAPP ORDER PLACED
+    # ========================================================
+
+    try:
+
+        whatsapp_sent = send_whatsapp_order_placed(
+            order
+        )
+
+        app.logger.info(
+            "Website online order placed WhatsApp: "
+            "order=%s result=%s",
+            order.order_id,
+            whatsapp_sent
+        )
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Website online order placed WhatsApp failed"
+        )
+
+    # ========================================================
+    # SUCCESS RESPONSE
+    # ========================================================
+
+    return jsonify({
+
+        "success": True,
+
+        "redirect_url": url_for(
+            "order_placed",
+            order_id=order.order_id
+        )
+
+    })
+
+
+
+
+
 @app.route(
     "/payment_failed/<int:order_id>",
     methods=["POST"]
@@ -21846,67 +22902,227 @@ def delivery_payment_qr(order_id):
 
 def sync_razorpay_payment(order):
 
-    # No Razorpay order created
+    if not order:
+        return False
+
+    # ========================================================
+    # NO RAZORPAY ORDER
+    # ========================================================
+
     if not order.payment_order_id:
         return False
 
+    checkout_activated = False
+
     try:
+
+        # ====================================================
+        # FETCH RAZORPAY PAYMENTS
+        # ====================================================
+
         payments = razorpay_client.order.payments(
             order.payment_order_id
         )
 
         for payment in payments.get("items", []):
 
-            if payment.get("status") == "captured":
+            if payment.get("status") != "captured":
+                continue
 
-                order.payment_status = "Paid"
-                order.payment_verified = True
-                order.payment_type = "Online"
+            # Refresh and lock before updating payment state.
 
-                order.payment_id = payment.get("id")
+            db.session.refresh(
+                order,
+                with_for_update=True
+            )
 
-                order.payment_method_used = (
-                    payment.get("method", "")
-                    .upper()
-                )
+            if payment.get("order_id") != order.payment_order_id:
 
-                order.payment_source = "RazorpaySync"
+                db.session.rollback()
+                return False
 
-                order.payment_time = datetime.utcnow()
+            if (
+                order.payment_status == "Paid"
+                and order.payment_verified
+            ):
 
-                acquirer_data = payment.get(
-                    "acquirer_data",
-                    {}
-                )
+                db.session.rollback()
+                return True
 
-                order.transaction_reference = (
-                    acquirer_data.get("upi_transaction_id")
-                    or acquirer_data.get("rrn")
-                    or acquirer_data.get(
-                        "bank_transaction_id"
+            # =================================================
+            # IDENTIFY INITIAL ONLINE CHECKOUT
+            # =================================================
+
+            is_checkout_order = (
+
+                str(
+                    order.payment_type or ""
+                ).strip().lower() == "online"
+
+                and str(
+                    order.status or ""
+                ).strip().lower() == "pending payment"
+
+            )
+
+            payment_method = str(
+                payment.get("method") or ""
+            ).strip().lower()
+
+            # =================================================
+            # VALIDATE INITIAL CHECKOUT PAYMENT
+            # =================================================
+
+            if is_checkout_order:
+
+                expected_amount = int(
+                    (
+                        Decimal(str(order.final_total))
+                        * 100
+                    ).quantize(
+                        Decimal("1"),
+                        rounding=ROUND_HALF_UP
                     )
                 )
 
-                db.session.commit()
+                if (
+                    int(payment.get("amount") or 0)
+                    != expected_amount
 
-                print(
-                    "✅ Razorpay payment synced:",
-                    order.order_id,
-                    payment.get("id")
+                    or payment.get("currency") != "INR"
+                ):
+
+                    app.logger.error(
+                        "Razorpay sync amount mismatch: %s",
+                        order.order_id
+                    )
+
+                    db.session.rollback()
+                    return False
+
+                required_method = str(
+                    getattr(
+                        order,
+                        "coupon_required_payment_method",
+                        None
+                    ) or ""
+                ).strip().lower()
+
+                if (
+                    required_method
+                    and payment_method != required_method
+                ):
+
+                    app.logger.error(
+                        "Razorpay sync payment method mismatch: %s",
+                        order.order_id
+                    )
+
+                    db.session.rollback()
+                    return False
+
+            # =================================================
+            # UPDATE PAYMENT
+            # =================================================
+
+            order.payment_status = "Paid"
+
+            order.payment_verified = True
+
+            order.payment_type = "Online"
+
+            order.payment_id = payment.get("id")
+
+            order.payment_method_used = (
+                payment_method.upper()
+                or "ONLINE"
+            )
+
+            order.payment_source = "RazorpaySync"
+
+            order.payment_time = datetime.utcnow()
+
+            acquirer_data = (
+                payment.get("acquirer_data") or {}
+            )
+
+            order.transaction_reference = (
+
+                acquirer_data.get("upi_transaction_id")
+
+                or acquirer_data.get("rrn")
+
+                or acquirer_data.get(
+                    "bank_transaction_id"
                 )
 
-                return True
+            )
 
-    except Exception as e:
+            # =================================================
+            # ACTIVATE ONLINE CHECKOUT ORDER
+            # =================================================
+
+            if is_checkout_order:
+
+                order.status = "Pending"
+
+                checkout_activated = True
+
+            # =================================================
+            # COMMIT PAYMENT
+            # =================================================
+
+            db.session.commit()
+
+            print(
+                "✅ Razorpay payment synced:",
+                order.order_id,
+                payment.get("id")
+            )
+
+            # =================================================
+            # NEW — CUSTOMER WHATSAPP ORDER PLACED
+            # =================================================
+
+            if checkout_activated:
+
+                try:
+
+                    whatsapp_sent = (
+                        send_whatsapp_order_placed(
+                            order
+                        )
+                    )
+
+                    app.logger.info(
+                        "Recovered online order WhatsApp: "
+                        "order=%s result=%s",
+                        order.order_id,
+                        whatsapp_sent
+                    )
+
+                except Exception:
+
+                    db.session.rollback()
+
+                    app.logger.exception(
+                        "Recovered payment WhatsApp failed"
+                    )
+
+            return True
+
+    except Exception:
 
         db.session.rollback()
 
-        print(
-            "❌ Razorpay payment sync error:",
-            e
+        app.logger.exception(
+            "Razorpay payment sync error"
         )
 
     return False
+
+
+
 import hmac
 import hashlib
 import json
@@ -26994,6 +28210,7 @@ def api_validate_cart():
 
 # from flask_validate_cart_grocery_variants.py
 
+
 # above this route (or import them).
 @app.route("/api/place-order", methods=["POST"])
 def api_place_order():
@@ -28253,6 +29470,31 @@ def api_place_order():
         }), 500
 
     # ========================================================
+    # CUSTOMER WHATSAPP — ORDER PLACED (APP COD)
+    # Runs only after the order, items, coupon redemption and
+    # settlement snapshots have been committed successfully.
+    # Online orders are notified after verified payment.
+    # ========================================================
+    if (
+        str(new_order.payment_type or "").strip().lower() == "cod"
+        and str(new_order.status or "").strip().lower() in {"pending", "placed"}
+    ):
+        try:
+            from whatsapp_order_placed import send_whatsapp_order_placed
+
+            whatsapp_sent = send_whatsapp_order_placed(new_order)
+
+            app.logger.info(
+                "App order placed WhatsApp: order=%s result=%s",
+                new_order.order_id,
+                whatsapp_sent,
+            )
+        except Exception:
+            # Notification failure must not undo a committed order.
+            db.session.rollback()
+            app.logger.exception("App order placed WhatsApp failed")
+
+    # ========================================================
 
     # FIRST-ORDER WHATSAPP CONFIRMATION — COD ONLY
 
@@ -28393,6 +29635,8 @@ def api_place_order():
             ) or "",
 
     }), 201
+
+
 
 @app.after_request
 def debug_order_redirect(response):
@@ -28569,40 +29813,150 @@ def _payment_capture_issue(order, payment):
 
 
 def _save_captured_payment(order, payment, source, signature=None):
+
     if order.payment_review_required:
         return _payment_review_response(order)
-    if (not order.payment_order_id or not payment.get('id') or
-            payment.get('order_id') != order.payment_order_id or
-            payment.get('status') != 'captured'):
-        return _payment_error('Payment not confirmed. Sync payment status.', 409)
-    if order.payment_status == 'Paid' and order.payment_id != payment['id']:
-        return _hold_captured_payment(order, payment, 'Recorded payment ID mismatch')
+
+    if (
+        not order.payment_order_id
+        or not payment.get('id')
+        or payment.get('order_id') != order.payment_order_id
+        or payment.get('status') != 'captured'
+    ):
+        return _payment_error(
+            'Payment not confirmed. Sync payment status.',
+            409
+        )
+
+    if (
+        order.payment_status == 'Paid'
+        and order.payment_id != payment['id']
+    ):
+        return _hold_captured_payment(
+            order,
+            payment,
+            'Recorded payment ID mismatch'
+        )
+
     issue = _payment_capture_issue(order, payment)
+
     if issue:
-        return _hold_captured_payment(order, payment, issue)
-    already_recorded = (order.payment_status == 'Paid' and order.payment_id == payment['id'])
-    if not already_recorded and order.status != 'Pending Payment':
-        return _hold_captured_payment(order, payment, 'Order no longer awaiting payment')
+        return _hold_captured_payment(
+            order,
+            payment,
+            issue
+        )
+
+    already_recorded = (
+        order.payment_status == 'Paid'
+        and order.payment_id == payment['id']
+    )
+
+    if (
+        not already_recorded
+        and order.status != 'Pending Payment'
+    ):
+        return _hold_captured_payment(
+            order,
+            payment,
+            'Order no longer awaiting payment'
+        )
+
+    # ========================================================
+    # IDENTIFY NEW ONLINE ORDER ACTIVATION
+    # ========================================================
+
+    checkout_activated = (
+        str(order.payment_type or "").strip().lower() == "online"
+        and order.status == "Pending Payment"
+    )
+
+    # ========================================================
+    # PAYMENT TRANSACTION REFERENCE
+    # ========================================================
+
     acquirer = payment.get('acquirer_data') or {}
-    reference = (acquirer.get('upi_transaction_id') or acquirer.get('rrn') or
-                 acquirer.get('bank_transaction_id'))
+
+    reference = (
+        acquirer.get('upi_transaction_id')
+        or acquirer.get('rrn')
+        or acquirer.get('bank_transaction_id')
+    )
+
+    # ========================================================
+    # SAVE CAPTURED PAYMENT
+    # ========================================================
+
     order.payment_status = 'Paid'
     order.payment_verified = True
     order.payment_type = 'Online'
     order.payment_id = payment['id']
-    order.payment_method_used = str(payment['method']).upper()
+
+    order.payment_method_used = str(
+        payment['method']
+    ).upper()
+
     if signature:
         order.payment_signature = signature
+
     if reference:
         order.transaction_reference = reference
+
     if not already_recorded or not order.payment_time:
         order.payment_time = datetime.utcnow()
+
     if not already_recorded or not order.payment_source:
         order.payment_source = source
+
+    # ========================================================
+    # ACTIVATE ORDER
+    # ========================================================
+
     if order.status == 'Pending Payment':
         order.status = 'Pending'
+
+    # ========================================================
+    # SAVE PAYMENT FIRST
+    # ========================================================
+
     db.session.commit()
+
+    # ========================================================
+    # NEW — CUSTOMER WHATSAPP ORDER PLACED NOTIFICATION
+    # ========================================================
+
+    if checkout_activated:
+
+        try:
+
+            from whatsapp_order_placed import (
+                send_whatsapp_order_placed
+            )
+
+            whatsapp_sent = send_whatsapp_order_placed(order)
+
+            app.logger.info(
+                "ONLINE ORDER PLACED WHATSAPP: "
+                "order=%s source=%s result=%s",
+                order.order_id,
+                source,
+                whatsapp_sent
+            )
+
+        except Exception:
+
+            db.session.rollback()
+
+            app.logger.exception(
+                "Online order placed WhatsApp failed"
+            )
+
+    # ========================================================
+    # RETURN SUCCESS RESPONSE
+    # ========================================================
+
     return _paid_response(order)
+
 
 
 @app.route('/api/app/payment/create', methods=['POST'])
@@ -29299,6 +30653,7 @@ def delivery_order_json(order):
             else None,
     }
 
+# Replace matching existing routes in app.py; do not import as standalone module.
 @app.route(
     "/api/delivery/rider/status",
     methods=["POST"]
@@ -29402,6 +30757,7 @@ def api_delivery_rider_status():
 
         try:
 
+            from dispatch_service import assign_waiting_order_to_rider
             assign_waiting_order_to_rider(
                 rider
             )
@@ -29637,40 +30993,9 @@ def api_delivery_dashboard():
     # CLEAN EXPIRED ASSIGNMENTS
     # ========================================================
 
-    expired_orders = (
-        Order.query
-        .filter(
-            Order.delivery_person_id == rider.id,
-            Order.status == "Assignment Pending",
-            Order.rider_response == "Pending",
-            Order.assignment_expires_at.isnot(None),
-            Order.assignment_expires_at <= now_utc
-        )
-        .all()
-    )
-
-    if expired_orders:
-
-        print(
-            "\n⏰ EXPIRED ASSIGNMENTS:",
-            len(expired_orders)
-        )
-
-        for order in expired_orders:
-
-            print(
-                "⏰ EXPIRED:",
-                order.id,
-                order.order_id,
-                order.assignment_expires_at
-            )
-
-            order.rider_response = "Expired"
-            order.delivery_person_id = None
-
-        db.session.commit()
-
-        print("✅ EXPIRED ASSIGNMENTS RELEASED")
+    from dispatch_service import cleanup_expired_assignments_for_rider
+    cleanup_expired_assignments_for_rider(rider)
+    db.session.refresh(rider)
 
     # ========================================================
     # ACTIVE ORDERS
@@ -29735,7 +31060,7 @@ def api_delivery_dashboard():
     # ========================================================
 
     should_be_available = (
-        len(active_orders) == 0
+        rider.is_active and rider.is_online and len(active_orders) == 0
     )
 
     if rider.is_available != should_be_available:
@@ -30289,10 +31614,8 @@ def api_delivery_accept_order(order_id):
     # GET RIDER
     # ========================================================
 
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first()
+    rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
 
     if not rider:
 
@@ -30312,10 +31635,7 @@ def api_delivery_accept_order(order_id):
     # GET ORDER
     # ========================================================
 
-    order = db.session.get(
-        Order,
-        order_id
-    )
+
 
     if not order:
 
@@ -30375,7 +31695,7 @@ def api_delivery_accept_order(order_id):
 
     if (
         order.assignment_expires_at
-        and now > order.assignment_expires_at
+        and now >= order.assignment_expires_at
     ):
 
         return jsonify({
@@ -30408,6 +31728,8 @@ def api_delivery_accept_order(order_id):
 
     try:
 
+        from dispatch_service import record_assignment_outcome
+        record_assignment_outcome(order.id, rider.id, "Accepted", now)
         db.session.commit()
 
     except Exception as e:
@@ -30647,10 +31969,10 @@ def api_delivery_reject_order(order_id):
         )
 
         # Automatic timer OR backend expiry = Expired
-        is_expired = (
-            auto_reject
-            or assignment_expired
-        )
+        if auto_reject and not assignment_expired:
+            db.session.rollback()
+            return jsonify({"success": False, "message": "Assignment has not expired."}), 409
+        is_expired = assignment_expired
 
         # ====================================================
         # LOG
@@ -30712,7 +32034,7 @@ def api_delivery_reject_order(order_id):
 
         if other_active_orders == 0:
 
-            rider.is_available = True
+            rider.is_available = bool(rider.is_active and rider.is_online)
 
             print(
                 f"✅ Rider {rider.id} "
@@ -30736,6 +32058,8 @@ def api_delivery_reject_order(order_id):
         # RETURN ORDER TO READY
         # ====================================================
 
+        from dispatch_service import record_assignment_outcome
+        record_assignment_outcome(order.id, rider.id, "Expired" if is_expired else "Rejected", now)
         order.delivery_person_id = None
 
         if hasattr(
@@ -31290,7 +32614,8 @@ def api_complete_delivery(order_id):
     rider.last_seen = now
 
     # Rider is now ready for another delivery.
-    rider.is_available = True
+    from dispatch_service import rider_has_active_order
+    rider.is_available = bool(rider.is_active and rider.is_online and not rider_has_active_order(rider.id, exclude_order_id=order.id))
 
     # ========================================================
     # REWARD COINS
@@ -31425,6 +32750,8 @@ def api_complete_delivery(order_id):
                 rider.is_online
         }
     }), 200
+
+
 
 
 @app.route(
@@ -40678,6 +42005,19 @@ refund_webhook = register_refunds(
     get_authenticated_customer,
     admin_required,
 )
+
+
+
+from restaurant_partner_api import register_restaurant_partner_api
+
+register_restaurant_partner_api(
+    app,
+    socketio,
+    csrf,
+    whatsapp_sender=send_whatsapp_order_update,
+    customer_push_sender=send_order_push_to_customer,
+)
+
 
 
 # ============================================================

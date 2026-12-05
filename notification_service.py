@@ -1,522 +1,92 @@
+"""RucHiGo FCM notifications. Existing public function signatures retained."""
+import logging
+import math
+from datetime import datetime, timedelta, timezone
 from firebase_admin import messaging
 
+logger = logging.getLogger(__name__)
 
-# ==========================================================
-# GENERIC FCM PUSH NOTIFICATION
-# ==========================================================
 
-def send_push_notification(
-    title,
-    body,
-    target_type="topic",
-    target_value="all_users",
-    data=None
-):
-    print("")
-    print("==================================================")
-    print("📲 FCM SEND START")
-    print("==================================================")
+def _utc(value):
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
-    print(f"TITLE: {title}")
-    print(f"BODY: {body}")
-    print(f"TARGET TYPE: {target_type}")
-    print(f"TARGET VALUE: {target_value}")
 
-    # ------------------------------------------------------
-    # PREPARE DATA
-    # ------------------------------------------------------
-
-    raw_data = data or {}
-
-    print("")
-    print("----- RAW FCM DATA -----")
-
-    for key, value in raw_data.items():
-        print(f"{key}: {value!r}")
-
-    fcm_data = {
-        str(key): str(value)
-        for key, value in raw_data.items()
-    }
-
-    print("")
-    print("----- FINAL FCM DATA -----")
-
-    for key, value in fcm_data.items():
-        print(f"{key}: {value!r}")
-
-    # ------------------------------------------------------
-    # CREATE MESSAGE
-    # ------------------------------------------------------
-
-    message = messaging.Message(
-        data=fcm_data
-    )
-
-    # ------------------------------------------------------
-    # TARGET
-    # ------------------------------------------------------
-
-    if target_type == "topic":
-        message.topic = target_value
-
-        print("")
-        print(f"🎯 FCM TARGET TOPIC: {target_value}")
-
-    elif target_type == "token":
-        message.token = target_value
-
-        token_preview = (
-            f"{target_value[:15]}..."
-            if target_value
-            else "EMPTY"
-        )
-
-        print("")
-        print(f"🎯 FCM TARGET TOKEN: {token_preview}")
-
-    else:
-        print("")
-        print(
-            f"⚠️ UNKNOWN FCM TARGET TYPE: {target_type}"
-        )
-
-    # ------------------------------------------------------
-    # SEND
-    # ------------------------------------------------------
-
-    try:
-        print("")
-        print("🚀 SENDING FCM...")
-
-        response = messaging.send(message)
-
-        print("")
-        print("✅ FCM SENT SUCCESSFULLY")
-        print(f"FCM RESPONSE: {response}")
-
-        print("==================================================")
-        print("📲 FCM SEND END")
-        print("==================================================")
-        print("")
-
-        return response
-
-    except Exception as error:
-
-        print("")
-        print("❌ FCM SEND FAILED")
-        print(f"FCM ERROR TYPE: {type(error).__name__}")
-        print(f"FCM ERROR: {error}")
-
-        print("==================================================")
-        print("📲 FCM SEND END")
-        print("==================================================")
-        print("")
-
+def _send(title, body, target_type, target_value, data, android=None):
+    if target_type not in ('topic', 'token') or not target_value:
+        logger.warning('FCM skipped: missing or unsupported target')
         return None
+    try:
+        payload = {str(k): str(v) for k, v in (data or {}).items()}
+        # Keep existing data-only contract; supply text if not already present.
+        payload.setdefault('title', str(title or ''))
+        payload.setdefault('body', str(body or ''))
+        kwargs = {'data': payload, target_type: target_value}
+        if android is not None:
+            kwargs['android'] = android
+        response = messaging.send(messaging.Message(**kwargs))
+        logger.info('FCM accepted: target_type=%s type=%s', target_type, payload.get('type', 'generic'))
+        return response
+    except messaging.UnregisteredError:
+        # Do not mutate rider records here: token registration can race with send.
+        logger.warning('FCM registration expired; device must register again')
+    except Exception as exc:
+        # Avoid logging tokens, addresses, phone numbers or raw payloads.
+        logger.warning('FCM send failed: %s', type(exc).__name__)
+    return None
 
 
-# ==========================================================
-# NEW ORDER NOTIFICATION TO DELIVERY RIDER
-# ==========================================================
+def send_push_notification(title, body, target_type='topic', target_value='all_users', data=None):
+    return _send(title, body, target_type, target_value, data)
+
 
 def send_new_order_notification(rider, order):
-
-    print("")
-    print("==================================================")
-    print("📦 NEW DELIVERY ORDER NOTIFICATION")
-    print("==================================================")
-
-    # ------------------------------------------------------
-    # RIDER DEBUG
-    # ------------------------------------------------------
-
-    print("")
-    print("----- RIDER INFORMATION -----")
-
-    print(f"RIDER ID: {getattr(rider, 'id', None)}")
-    print(f"RIDER NAME: {getattr(rider, 'name', None)}")
-    print(f"RIDER PHONE: {getattr(rider, 'phone', None)}")
-
-    fcm_token = getattr(
-        rider,
-        "fcm_token",
-        None
-    )
-
-    print(
-        f"FCM TOKEN EXISTS: "
-        f"{bool(fcm_token)}"
-    )
-
-    if fcm_token:
-        print(
-            f"FCM TOKEN PREVIEW: "
-            f"{fcm_token[:20]}..."
-        )
-
-    # ------------------------------------------------------
-    # FCM TOKEN CHECK
-    # ------------------------------------------------------
-
-    if not fcm_token:
-
-        print("")
-        print(
-            f"⚠️ RIDER {getattr(rider, 'name', 'Unknown')} "
-            f"HAS NO FCM TOKEN"
-        )
-
-        print(
-            f"❌ Order {getattr(order, 'order_id', None)} "
-            f"notification NOT sent"
-        )
-
-        print("==================================================")
-        print("📦 NOTIFICATION END")
-        print("==================================================")
-        print("")
-
-        return False
-
-    # ------------------------------------------------------
-    # ORDER BASIC INFO
-    # ------------------------------------------------------
-
-    print("")
-    print("----- ORDER INFORMATION -----")
-
-    print(f"ORDER DATABASE ID: {getattr(order, 'id', None)}")
-    print(f"ORDER NUMBER: {getattr(order, 'order_id', None)}")
-    print(f"CUSTOMER: {getattr(order, 'customer_name', None)}")
-    print(f"CUSTOMER PHONE: {getattr(order, 'phone', None)}")
-    print(f"ORDER STATUS: {getattr(order, 'status', None)}")
-    print(f"PAYMENT TYPE: {getattr(order, 'payment_type', None)}")
-    print(f"FINAL TOTAL: {getattr(order, 'final_total', None)}")
-    print(f"DISTANCE: {getattr(order, 'distance_km', None)}")
-
-    # ------------------------------------------------------
-    # RESTAURANT
-    # ------------------------------------------------------
-
-    restaurant_name = ""
-
-    if order.restaurant:
-
-        restaurant_name = (
-            order.restaurant.name
-            or ""
-        )
-
-    print(
-        f"RESTAURANT: {restaurant_name}"
-    )
-
-    # ======================================================
-    # DELIVERY CHARGE DEBUG
-    # ======================================================
-
-    print("")
-    print("==================================================")
-    print("💰 DELIVERY CHARGE DEBUG")
-    print("==================================================")
-
-    delivery_charge = getattr(
-        order,
-        "delivery_charge",
-        None
-    )
-
-    print(
-        "RAW order.delivery_charge:"
-    )
-
-    print(
-        f"VALUE: {delivery_charge!r}"
-    )
-
-    print(
-        f"TYPE: {type(delivery_charge).__name__}"
-    )
-
-    # ------------------------------------------------------
-    # NONE CHECK
-    # ------------------------------------------------------
-
-    if delivery_charge is None:
-
-        print("")
-        print(
-            "⚠️ DELIVERY CHARGE IS NONE"
-        )
-
-        print(
-            "Using fallback value: 0"
-        )
-
-        delivery_charge = 0
-
-    # ------------------------------------------------------
-    # ZERO CHECK
-    # ------------------------------------------------------
-
     try:
-        numeric_delivery_charge = float(
-            delivery_charge
-        )
-    except (
-        TypeError,
-        ValueError
-    ):
-        numeric_delivery_charge = None
-
-    if numeric_delivery_charge == 0:
-
-        print("")
-        print(
-            "⚠️ DELIVERY CHARGE IS ZERO"
-        )
-
-        print(
-            "This means order.delivery_charge "
-            "is 0 at notification time."
-        )
-
-        print(
-            "Check where delivery_charge is "
-            "calculated and saved before rider assignment."
-        )
-
-    else:
-
-        print("")
-        print(
-            "✅ DELIVERY CHARGE IS NON-ZERO"
-        )
-
-    print(
-        f"FINAL DELIVERY CHARGE TO SEND: "
-        f"{delivery_charge}"
-    )
-
-    print("==================================================")
-
-    # ======================================================
-    # RIDER EARNING
-    # ======================================================
-
-    print("")
-    print("----- RIDER EARNING DEBUG -----")
-
-    rider_earning = getattr(
-        order,
-        "rider_earning",
-        None
-    )
-
-    print(
-        f"RAW RIDER EARNING: "
-        f"{rider_earning!r}"
-    )
-
-    print(
-        f"RIDER EARNING TYPE: "
-        f"{type(rider_earning).__name__}"
-    )
-
-    if rider_earning is None:
-        print(
-            "ℹ️ Rider earning is not configured."
-        )
-    else:
-        print(
-            f"✅ Rider earning found: "
-            f"{rider_earning}"
-        )
-
-    # ======================================================
-    # EXPIRY
-    # ======================================================
-
-    assignment_expires_at = (
-        order.assignment_expires_at.isoformat()
-        if order.assignment_expires_at
-        else ""
-    )
-
-    print("")
-    print("----- ASSIGNMENT EXPIRY -----")
-
-    print(
-        f"assignment_expires_at: "
-        f"{assignment_expires_at!r}"
-    )
-
-    # ======================================================
-    # BUILD FCM DATA
-    # ======================================================
-
-    data = {
-
-        "type": "new_order",
-
-        "order_id": str(
-            order.id
-        ),
-
-        "order_number": str(
-            order.order_id or ""
-        ),
-
-        "customer_name": str(
-            order.customer_name or ""
-        ),
-
-        "customer_phone": str(
-            order.phone or ""
-        ),
-
-        "restaurant_name": str(
-            restaurant_name
-        ),
-
-        "total": str(
-            order.final_total or 0
-        ),
-
-        "payment_type": str(
-            order.payment_type or "COD"
-        ),
-
-        "address": str(
-            order.address or ""
-        ),
-
-        "distance": str(
-            order.distance_km or 0
-        ),
-
-        # IMPORTANT
-        "delivery_charge": str(
-            delivery_charge
-        ),
-
-        "rider_earning": (
-            str(rider_earning)
-            if rider_earning is not None
-            else ""
-        ),
-
-        "assignment_expires_at": (
-            assignment_expires_at
-        ),
-    }
-
-    # ======================================================
-    # DEBUG FINAL PAYLOAD
-    # ======================================================
-
-    print("")
-    print("==================================================")
-    print("📨 FINAL FCM PAYLOAD")
-    print("==================================================")
-
-    for key, value in data.items():
-
-        print(
-            f"{key}: {value!r}"
-        )
-
-    print("==================================================")
-
-    # ======================================================
-    # NOTIFICATION TEXT
-    # ======================================================
-
-    title = "New Delivery Order"
-
-    body = (
-        f"Order #{order.order_id} "
-        f"• Delivery ₹{delivery_charge} "
-        f"• {order.distance_km or 0} km"
-    )
-
-    print("")
-    print("----- NOTIFICATION DISPLAY -----")
-
-    print(
-        f"TITLE: {title}"
-    )
-
-    print(
-        f"BODY: {body}"
-    )
-
-    # ======================================================
-    # SEND FCM
-    # ======================================================
-
-    response = send_push_notification(
-
-        title=title,
-
-        body=body,
-
-        target_type="token",
-
-        target_value=fcm_token,
-
-        data=data
-    )
-
-    # ======================================================
-    # RESULT
-    # ======================================================
-
-    if response:
-
-        print("")
-        print(
-            "✅ NEW ORDER NOTIFICATION SENT"
-        )
-
-        print(
-            f"RIDER: {rider.name}"
-        )
-
-        print(
-            f"ORDER: {order.order_id}"
-        )
-
-        print(
-            f"DELIVERY CHARGE SENT: "
-            f"₹{delivery_charge}"
-        )
-
-        print("==================================================")
-        print("📦 NOTIFICATION END")
-        print("==================================================")
-        print("")
-
-        return True
-
-    print("")
-    print(
-        "❌ NEW ORDER NOTIFICATION FAILED"
-    )
-
-    print(
-        f"RIDER: {rider.name}"
-    )
-
-    print(
-        f"ORDER: {order.order_id}"
-    )
-
-    print("==================================================")
-    print("📦 NOTIFICATION END")
-    print("==================================================")
-    print("")
-
-    return False
+        token = getattr(rider, 'fcm_token', None)
+        if not token or order is None:
+            return False
+        if (order.delivery_person_id != rider.id or
+                order.status != 'Assignment Pending' or
+                order.rider_response != 'Pending'):
+            return False
+        expiry = getattr(order, 'assignment_expires_at', None)
+        if expiry is None:
+            logger.warning('FCM order offer skipped: missing expiry')
+            return False
+        expiry = _utc(expiry)
+        remaining = math.floor((expiry - datetime.now(timezone.utc)).total_seconds())
+        if remaining <= 0:
+            return False
+        restaurant = getattr(order, 'restaurant', None)
+        charge = getattr(order, 'delivery_charge', None)
+        charge = 0 if charge is None else charge
+        earning = getattr(order, 'rider_earning', None)
+        assigned = getattr(order, 'assigned_at', None)
+        data = {
+            'type': 'new_order',
+            'order_id': str(order.id),
+            'order_number': str(order.order_id or ''),
+            'customer_name': str(order.customer_name or ''),
+            'customer_phone': str(order.phone or ''),
+            'restaurant_name': str(getattr(restaurant, 'name', '') or ''),
+            'total': str(order.final_total or 0),
+            'payment_type': str(order.payment_type or 'COD'),
+            'payment_status': str(getattr(order, 'payment_status', '') or ''),
+            'payment_source': str(getattr(order, 'payment_source', '') or ''),
+            'payment_verified': str(bool(getattr(order, 'payment_verified', False))).lower(),
+            'address': str(order.address or ''),
+            'distance': str(order.distance_km or 0),
+            'delivery_charge': str(charge),
+            'rider_earning': '' if earning is None else str(earning),
+            'assignment_expires_at': expiry.isoformat().replace('+00:00', 'Z'),
+            'assigned_at': _utc(assigned).isoformat().replace('+00:00', 'Z') if assigned else '',
+            'rider_id': str(rider.id),
+        }
+        android = messaging.AndroidConfig(priority='high', ttl=timedelta(seconds=min(remaining, 2419200)))
+        return bool(_send('New Delivery Order',
+                          f'Order #{order.order_id} | Delivery ₹{charge} | {order.distance_km or 0} km',
+                          'token', token, data, android))
+    except Exception as exc:
+        logger.warning('Delivery notification failed: %s', type(exc).__name__)
+        return False
