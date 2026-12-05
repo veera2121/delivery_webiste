@@ -8,7 +8,13 @@ In app.py, AFTER app, db, csrf, socketio and model imports are initialized,
 add:
 
     from restaurant_partner_api import register_restaurant_partner_api
-    register_restaurant_partner_api(app, socketio, csrf)
+    register_restaurant_partner_api(
+        app, socketio, csrf,
+        whatsapp_sender=send_whatsapp_order_update,
+        customer_push_sender=send_order_push_to_customer,
+    )
+
+Register after both notification helpers are defined (or imported).
 
 This module reuses the existing RestaurantUser, Restaurant, Order, OrderItem,
 MenuItem and SQLAlchemy models. It does not create tables or modify the DB.
@@ -229,7 +235,11 @@ def _emit_customer_status(order):
     try:
         socketio.emit(
             "order_status_update",
-            {"order_id": order.id, "status": order.status},
+            {
+                "order_id": order.id,
+                "public_order_id": getattr(order, "order_id", None),
+                "status": order.status,
+            },
             room=f"order_{order.id}",
         )
     except Exception:
@@ -449,6 +459,102 @@ def restaurant_partner_order_detail(order_id):
     return jsonify({"success": True, "order": _order_json(order)})
 
 
+def _notify_customer_status(order, status):
+    """Reuse the application's existing customer notification helpers.
+
+    Call after the status commit and before dispatch can change order.status.
+    Notification failures must not undo the committed order status.
+    """
+    order_number = getattr(order, "order_id", None) or order.id
+    whatsapp_sender = current_app.extensions.get(
+        "ruchigo_partner_whatsapp_sender"
+    )
+    push_sender = current_app.extensions.get(
+        "ruchigo_partner_customer_push_sender"
+    )
+
+    if callable(whatsapp_sender):
+        try:
+            result = whatsapp_sender(order=order, status_text=status)
+            print(
+                f"RESTAURANT PARTNER WHATSAPP: order={order_number} "
+                f"status={status} result={result!r}",
+                flush=True,
+            )
+            if not result:
+                current_app.logger.warning(
+                    "Restaurant partner WhatsApp returned no success for %s (%s)",
+                    order_number, status,
+                )
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception(
+                "Restaurant partner WhatsApp failed for %s (%s)",
+                order_number, status,
+            )
+    else:
+        current_app.logger.warning(
+            "Restaurant partner WhatsApp sender is not configured. "
+            "Pass send_whatsapp_order_update to register_restaurant_partner_api."
+        )
+
+    messages = {
+        "Accepted": (
+            "🍽️ Order Accepted!",
+            f"Your order {order_number} has been accepted.",
+        ),
+        "Confirmed": (
+            "✅ Order Confirmed!",
+            f"Your RucHiGo order {order_number} is confirmed.",
+        ),
+        "Preparing": (
+            "👨‍🍳 Order Being Prepared",
+            f"Your order {order_number} is now being prepared.",
+        ),
+        "Ready": (
+            "🥡 Order Ready!",
+            f"Your order {order_number} is ready.",
+        ),
+        "Cancelled": (
+            "❌ Order Cancelled",
+            f"Your order {order_number} has been cancelled.",
+        ),
+        "Rejected": (
+            "❌ Order Rejected",
+            f"Your order {order_number} has been rejected by the restaurant.",
+        ),
+    }
+    notification = messages.get(status)
+    if not notification:
+        return
+
+    if callable(push_sender):
+        try:
+            title, body = notification
+            result = push_sender(order=order, title=title, body=body)
+            print(
+                f"RESTAURANT PARTNER CUSTOMER PUSH: order={order_number} "
+                f"status={status} result={result!r}",
+                flush=True,
+            )
+            if not result:
+                current_app.logger.warning(
+                    "Restaurant partner customer push returned no success for %s (%s)",
+                    order_number, status,
+                )
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception(
+                "Restaurant partner customer push failed for %s (%s)",
+                order_number, status,
+            )
+    else:
+        current_app.logger.warning(
+            "Restaurant partner customer push sender is not configured. "
+            "Pass send_order_push_to_customer to register_restaurant_partner_api."
+        )
+
+
 def _update_order_status(restaurant, order, new_status):
     normalized = str(new_status or "").strip().lower().replace("_", " ")
     status_map = {
@@ -528,11 +634,16 @@ def _update_order_status(restaurant, order, new_status):
         current_app.logger.exception("Failed to update restaurant order status")
         return _json_error("Could not update order status.", 500)
 
+    # Send the committed restaurant status, not a later dispatch status.
+    _emit_customer_status(order)
+    _notify_customer_status(order, canonical)
+
     dispatch_result = None
     if canonical == "Ready":
         dispatch_result = _dispatch_when_ready(order)
-
-    _emit_customer_status(order)
+        # Preserve the live update for any status changed by dispatch.
+        if order.status != canonical:
+            _emit_customer_status(order)
 
     return jsonify({
         "success": True,
@@ -1145,13 +1256,33 @@ def partner_settlement_overview():
         'history_page': history_page, 'history_has_next': hp.has_next})
 
 
-def register_restaurant_partner_api(app, socketio, csrf=None):
+def register_restaurant_partner_api(
+    app, socketio, csrf=None, *,
+    whatsapp_sender=None, customer_push_sender=None,
+):
     """
-    Register routes and exempt this bearer-token API blueprint from Flask-WTF
-    form CSRF validation. Bearer tokens are sent in the Authorization header.
+    Register the bearer-token blueprint and existing notification callbacks.
+    Inject callbacks from app.py to avoid circular imports or duplicate apps.
+    The original three-argument call remains compatible, but customer
+    notifications require the corresponding callback to be configured.
     """
+    if whatsapp_sender is not None:
+        if not callable(whatsapp_sender):
+            raise TypeError("whatsapp_sender must be callable")
+        app.extensions["ruchigo_partner_whatsapp_sender"] = whatsapp_sender
+
+    if customer_push_sender is not None:
+        if not callable(customer_push_sender):
+            raise TypeError("customer_push_sender must be callable")
+        app.extensions["ruchigo_partner_customer_push_sender"] = customer_push_sender
+
     if "restaurant_partner_api" not in app.blueprints:
         app.extensions["ruchigo_restaurant_socketio"] = socketio
         app.register_blueprint(restaurant_partner_api)
         if csrf is not None:
             csrf.exempt(restaurant_partner_api)
+
+    if not app.extensions.get("ruchigo_partner_whatsapp_sender"):
+        app.logger.warning("Restaurant partner WhatsApp callback is not registered")
+    if not app.extensions.get("ruchigo_partner_customer_push_sender"):
+        app.logger.warning("Restaurant partner customer push callback is not registered")
