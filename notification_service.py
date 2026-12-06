@@ -26,7 +26,7 @@ def _send(title, body, target_type, target_value, data, android=None):
         if android is not None:
             kwargs['android'] = android
         response = messaging.send(messaging.Message(**kwargs))
-        logger.info('FCM accepted: target_type=%s type=%s', target_type, payload.get('type', 'generic'))
+        logger.warning('FCM accepted: target_type=%s type=%s order=%s attempt=%s', target_type, payload.get('type', 'generic'), payload.get('order_id') if payload.get('type') == 'new_order' else None, payload.get('assignment_attempt_id') if payload.get('type') == 'new_order' else None)
         return response
     except messaging.UnregisteredError:
         # Do not mutate rider records here: token registration can race with send.
@@ -42,13 +42,16 @@ def send_push_notification(title, body, target_type='topic', target_value='all_u
 
 
 def send_new_order_notification(rider, order):
+    stage = "validation"
     try:
         token = getattr(rider, 'fcm_token', None)
         if not token or order is None:
+            logger.warning("RIDER PUSH SKIPPED: missing token or order")
             return False
         if (order.delivery_person_id != rider.id or
                 order.status != 'Assignment Pending' or
                 order.rider_response != 'Pending'):
+            logger.warning('RIDER PUSH SKIPPED: assignment state mismatch order=%s rider=%s', order.id, rider.id)
             return False
         expiry = getattr(order, 'assignment_expires_at', None)
         if expiry is None:
@@ -57,19 +60,24 @@ def send_new_order_notification(rider, order):
         expiry = _utc(expiry)
         remaining = math.floor((expiry - datetime.now(timezone.utc)).total_seconds())
         if remaining <= 0:
+            logger.warning("RIDER PUSH SKIPPED: expired order=%s", order.id)
             return False
         restaurant = getattr(order, 'restaurant', None)
         charge = getattr(order, 'delivery_charge', None)
         charge = 0 if charge is None else charge
+        stage = "earnings_payload"
         from rider_earnings_service import payload
         import json
         earnings = payload(order)
         earning = earnings['rider_earning']
         assigned = getattr(order, 'assigned_at', None)
+        stage = "attempt_lookup"
         from dispatch_service import current_assignment_attempt
         attempt = current_assignment_attempt(order)
         if not attempt or attempt.status != 'Pending':
+            logger.warning('RIDER PUSH SKIPPED: no pending attempt order=%s', order.id)
             return False
+        stage = 'message_build'
         data = {
             'assignment_attempt_id': str(attempt.id),
             'type': 'new_order',
@@ -94,9 +102,10 @@ def send_new_order_notification(rider, order):
             'rider_id': str(rider.id),
         }
         android = messaging.AndroidConfig(priority='high', ttl=timedelta(seconds=min(remaining, 2419200)))
+        stage = "firebase_send"
         return bool(_send('New Delivery Order',
                           f'Order #{order.order_id} | Earn ₹{earning} | {order.distance_km or 0} km',
                           'token', token, data, android))
     except Exception as exc:
-        logger.warning('Delivery notification failed: %s', type(exc).__name__)
+        logger.warning('Delivery notification failed: stage=%s error=%s', stage, type(exc).__name__)
         return False

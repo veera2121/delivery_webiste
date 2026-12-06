@@ -476,9 +476,14 @@ def _assign(order, rider, batch=False):
         current_app.logger.exception('Assignment failed order=%s rider=%s', oid, rid)
         return False
     try:
-        send_new_order_notification(rider, order)
-    except Exception:
-        current_app.logger.exception('Assignment notification failed order=%s', oid)
+        current_app.logger.warning('RIDER PUSH START: order=%s rider=%s', oid, rid)
+        sent = send_new_order_notification(rider, order)
+        if sent:
+            current_app.logger.warning('RIDER PUSH SUCCESS: order=%s rider=%s', oid, rid)
+        else:
+            current_app.logger.error('RIDER PUSH FAILED: order=%s rider=%s', oid, rid)
+    except Exception as exc:
+        current_app.logger.error('RIDER PUSH EXCEPTION: order=%s rider=%s error=%s', oid, rid, type(exc).__name__)
     return True
 
 
