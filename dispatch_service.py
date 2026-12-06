@@ -23,7 +23,7 @@ from notification_service import (
 ASSIGNMENT_TIMEOUT_SECONDS = 30
 
 # Previous Reject/Expired attempts are tracked per order+rider in the DB.
-# Manual rejection blocks repeat offers; expiry permits bounded retries.
+# Rejection and expiry permit bounded retries after separate cooldowns.
 
 # ----------------------------------------------------------
 # Route batching
@@ -82,19 +82,33 @@ def _attempts_for_order(order_id):
 
 RETRY_COOLDOWN_SECONDS = 60
 MAX_TIMEOUT_RETRIES = 2
+REJECTION_COOLDOWN_SECONDS = 180
+MAX_OFFERS_PER_RIDER = 3
 HEARTBEAT_TIMEOUT_SECONDS = 90
 
 
 def _terminal_attempt_for_rider(order_id, rider_id):
     rows = _attempts_for_order(order_id).filter_by(rider_id=rider_id).order_by(DeliveryAssignmentAttempt.id.desc()).all()
-    rejected = next((r for r in rows if r.status == RIDER_REJECTED_RESPONSE), None)
-    if rejected:
-        return rejected
-    expired = [r for r in rows if r.status == RIDER_EXPIRED_RESPONSE]
-    if expired and (len(expired) > MAX_TIMEOUT_RETRIES or
-                    datetime.utcnow() - (expired[0].resolved_at or expired[0].assigned_at) < timedelta(seconds=RETRY_COOLDOWN_SECONDS)):
-        return expired[0]
+    if len(rows) >= MAX_OFFERS_PER_RIDER:
+        return rows[0]
+    if rows:
+        last = rows[0]
+        if last.status in ('Rejected', 'Expired', 'Transferred'):
+            cooldown = RETRY_COOLDOWN_SECONDS if last.status == 'Expired' else REJECTION_COOLDOWN_SECONDS
+            if datetime.utcnow() - (last.resolved_at or last.assigned_at) < timedelta(seconds=cooldown):
+                return last
     return None
+
+
+def current_assignment_attempt(order):
+    if not order.delivery_person_id:
+        return None
+    return _attempts_for_order(order.id).filter_by(rider_id=order.delivery_person_id).order_by(DeliveryAssignmentAttempt.id.desc()).first()
+
+
+def assignment_attempt_matches(order, data, status):
+    attempt = current_assignment_attempt(order)
+    return bool(attempt and attempt.status == status and str(attempt.id) == str(data.get('assignment_attempt_id')))
 
 
 def attempted_rider_ids_for_order(order_id):
@@ -128,6 +142,8 @@ def _sync_legacy_terminal_outcome(order):
             getattr(order, "rejected_at", None) or datetime.utcnow()
         )
         db.session.flush()
+        from rider_earnings_service import outcome as earning_outcome
+        earning_outcome(attempt, outcome)
         print(
             f"🧾 HISTORY RECONCILED: order={order.id} "
             f"rider={attempt.rider_id} outcome={outcome}"
@@ -181,6 +197,8 @@ def record_assignment_attempt(order, rider, now=None):
     )
     db.session.add(attempt)
     db.session.flush()
+    from rider_earnings_service import quote
+    quote(order, rider, attempt, _distance(order, rider), now)
     return True
 
 
@@ -222,6 +240,8 @@ def record_assignment_outcome(order_id, rider_id, status, resolved_at=None):
         attempt.resolved_at = now if status != RIDER_PENDING_RESPONSE else None
 
     db.session.flush()
+    from rider_earnings_service import outcome
+    outcome(attempt, status)
     return attempt
 
 
@@ -397,7 +417,7 @@ def _candidates(order, excluded=(), batch=False):
                 continue
         elif active or not rider.is_available:
             continue
-        prior = _attempts_for_order(order.id).filter_by(rider_id=rider.id, status=RIDER_EXPIRED_RESPONSE).count()
+        prior = _attempts_for_order(order.id).filter_by(rider_id=rider.id).count()
         candidates.append((prior, distance, rider.last_assignment or datetime.min, rider.id, rider))
     return [row[-1] for row in sorted(candidates, key=lambda row: row[:-1])]
 
@@ -477,7 +497,7 @@ def auto_assign_order(order):
     candidates = [(batch, rider) for batch in (False, True)
                   for rider in _candidates(order, batch=batch)]
     candidates.sort(key=lambda pair: (
-        _attempts_for_order(order.id).filter_by(rider_id=pair[1].id, status=RIDER_EXPIRED_RESPONSE).count(),
+        _attempts_for_order(order.id).filter_by(rider_id=pair[1].id).count(),
         pair[0]))
     for batch, rider in candidates:
         if _assign(order, rider, batch=batch):
@@ -543,8 +563,9 @@ def assign_waiting_order_to_rider(rider):
     if not _fresh(rider) or not rider.is_available or rider_has_active_order(rider.id):
         return None
     for order in Order.query.filter_by(status=READY_STATUS, delivery_person_id=None).order_by(Order.created_at, Order.id).all():
-        if _eligible_order(order) and _assign(order, rider):
-            return order
+        if _eligible_order(order) and auto_assign_order(order):
+            if order.delivery_person_id == rider.id:
+                return order
     return None
 
 

@@ -2788,640 +2788,6 @@ import pandas as pd
 from datetime import datetime, time as datetime_time, timezone
 from zoneinfo import ZoneInfo
 
-def build_rider_daily_settlement(rider_id):
-
-    print("\n====================================")
-    print("💰 BUILD RIDER SETTLEMENT")
-    print("RIDER:", rider_id)
-    print("====================================")
-
-    # =========================================================
-    # INDIA DATE → UTC RANGE
-    # =========================================================
-
-    india_tz = ZoneInfo("Asia/Kolkata")
-    now_india = datetime.now(india_tz)
-
-    today_date = now_india.date()
-
-    start_india = datetime.combine(
-        today_date,
-        datetime_time.min,
-        tzinfo=india_tz
-    )
-
-    end_india = datetime.combine(
-        today_date,
-        datetime_time.max,
-        tzinfo=india_tz
-    )
-
-    start_utc = (
-        start_india
-        .astimezone(timezone.utc)
-        .replace(tzinfo=None)
-    )
-
-    end_utc = (
-        end_india
-        .astimezone(timezone.utc)
-        .replace(tzinfo=None)
-    )
-
-    # =========================================================
-    # FIND LAST FROZEN BATCH
-    #
-    # Frozen means:
-    #   Submitted
-    #   Verified
-    #
-    # Once Submitted:
-    # Never recalculate that batch again.
-    # =========================================================
-
-    last_frozen = (
-        RiderSettlement.query
-        .filter(
-            RiderSettlement.rider_id == rider_id,
-            RiderSettlement.settlement_date == today_date,
-            db.func.lower(
-                RiderSettlement.status
-            ).in_([
-                "submitted",
-                "verified"
-            ])
-        )
-        .order_by(
-            RiderSettlement.batch_no.desc(),
-            RiderSettlement.id.desc()
-        )
-        .first()
-    )
-
-    # =========================================================
-    # FIND CURRENT PENDING BATCH
-    # =========================================================
-
-    current_settlement = (
-        RiderSettlement.query
-        .filter(
-            RiderSettlement.rider_id == rider_id,
-            RiderSettlement.settlement_date == today_date,
-            db.func.lower(
-                RiderSettlement.status
-            ) == "pending"
-        )
-        .order_by(
-            RiderSettlement.batch_no.desc(),
-            RiderSettlement.id.desc()
-        )
-        .first()
-    )
-
-    # =========================================================
-    # DETERMINE CURRENT BATCH NUMBER
-    # =========================================================
-
-    if current_settlement:
-
-        current_batch_no = int(
-            current_settlement.batch_no or 1
-        )
-
-    elif last_frozen:
-
-        current_batch_no = (
-            int(
-                last_frozen.batch_no or 1
-            )
-            + 1
-        )
-
-    else:
-
-        current_batch_no = 1
-
-    # =========================================================
-    # DETERMINE ORDER CUTOFF
-    #
-    # Submitted:
-    # use submitted_at.
-    #
-    # Verified:
-    # preferably use submitted_at.
-    #
-    # This means:
-    #
-    # Batch #4 Submitted
-    # ↓
-    # Any delivery after submitted_at
-    # belongs to Batch #5.
-    #
-    # Admin does NOT need to verify #4
-    # before Batch #5 can start.
-    # =========================================================
-
-    cutoff_time = None
-
-    if last_frozen:
-
-        frozen_status = str(
-            last_frozen.status or ""
-        ).strip().lower()
-
-        if frozen_status == "submitted":
-
-            cutoff_time = (
-                last_frozen.submitted_at
-                or last_frozen.updated_at
-            )
-
-        elif frozen_status == "verified":
-
-            cutoff_time = (
-                last_frozen.submitted_at
-                or last_frozen.verified_at
-                or last_frozen.updated_at
-            )
-
-    # =========================================================
-    # QUERY TODAY'S DELIVERED ORDERS
-    # =========================================================
-
-    order_query = (
-        Order.query
-        .filter(
-            Order.delivery_person_id == rider_id,
-            Order.status == "Delivered",
-            Order.delivered_time.isnot(None),
-            Order.delivered_time >= start_utc,
-            Order.delivered_time <= end_utc
-        )
-    )
-
-    # =========================================================
-    # ONLY ORDERS AFTER PREVIOUS FROZEN BATCH
-    # =========================================================
-
-    if cutoff_time:
-
-        order_query = (
-            order_query
-            .filter(
-                Order.delivered_time
-                > cutoff_time
-            )
-        )
-
-    orders = (
-        order_query
-        .order_by(
-            Order.delivered_time.asc()
-        )
-        .all()
-    )
-
-    # =========================================================
-    # DEBUG
-    # =========================================================
-
-    print(
-        "DATE:",
-        today_date
-    )
-
-    print(
-        "CURRENT BATCH:",
-        current_batch_no
-    )
-
-    if last_frozen:
-
-        print(
-            "LAST FROZEN BATCH:",
-            last_frozen.batch_no
-        )
-
-        print(
-            "LAST FROZEN STATUS:",
-            last_frozen.status
-        )
-
-        print(
-            "CUTOFF:",
-            cutoff_time
-        )
-
-    print(
-        "NEW UNSETTLED ORDERS:",
-        len(orders)
-    )
-
-    # =========================================================
-    # NO NEW DELIVERIES
-    #
-    # VERY IMPORTANT:
-    #
-    # Never create an empty Pending settlement.
-    #
-    # CASE 1:
-    # Previous batch exists today.
-    # Return frozen batch.
-    #
-    # CASE 2:
-    # Absolutely no settlement exists today.
-    # Return None.
-    # =========================================================
-
-    if (
-        not orders
-        and not current_settlement
-    ):
-
-        print(
-            "NO NEW DELIVERIES."
-        )
-
-        if last_frozen:
-
-            print(
-                "RETURNING LAST FROZEN BATCH:",
-                last_frozen.batch_no
-            )
-
-            return last_frozen
-
-        print(
-            "NO SETTLEMENT CREATED."
-        )
-
-        return None
-
-    # =========================================================
-    # CALCULATIONS
-    # =========================================================
-
-    total_deliveries = 0
-
-    cod_orders = 0
-
-    online_orders = 0
-
-    cash_collected = 0.0
-
-    online_amount = 0.0
-
-    total_order_value = 0.0
-
-    rider_earnings = 0.0
-
-    # =========================================================
-    # PROCESS ORDERS
-    # =========================================================
-
-    for order in orders:
-
-        total_deliveries += 1
-
-        order_total = float(
-            order.final_total or 0
-        )
-
-        delivery_charge = float(
-            order.delivery_charge or 0
-        )
-
-        total_order_value += (
-            order_total
-        )
-
-        # Rider earns delivery charge
-        # on every delivered order.
-        rider_earnings += (
-            delivery_charge
-        )
-
-        payment_type = str(
-            order.payment_type or ""
-        ).strip().lower()
-
-        payment_source = str(
-            order.payment_source or ""
-        ).strip().lower()
-
-        payment_method = str(
-            order.payment_method_used or ""
-        ).strip().lower()
-
-        is_cod = (
-
-            payment_type in (
-                "cod",
-                "cash",
-                "cash on delivery",
-                "cash_on_delivery"
-            )
-
-            or
-
-            payment_source in (
-                "cod",
-                "cash",
-                "cash on delivery",
-                "cash_on_delivery"
-            )
-
-            or
-
-            payment_method in (
-                "cod",
-                "cash",
-                "cash on delivery",
-                "cash_on_delivery"
-            )
-        )
-
-        if is_cod:
-
-            cod_orders += 1
-
-            cash_collected += (
-                order_total
-            )
-
-        else:
-
-            online_orders += 1
-
-            online_amount += (
-                order_total
-            )
-
-        print(
-            "ORDER:",
-            order.id,
-            "| DELIVERED:",
-            order.delivered_time,
-            "| TOTAL:",
-            order_total,
-            "| DELIVERY:",
-            delivery_charge,
-            "| TYPE:",
-            payment_type,
-            "| SOURCE:",
-            payment_source,
-            "| METHOD:",
-            payment_method
-        )
-
-    # =========================================================
-    # NET SETTLEMENT
-    #
-    # COD cash held by rider
-    # minus rider earnings.
-    #
-    # Positive:
-    # Rider gives RucHiGo cash.
-    #
-    # Negative:
-    # RucHiGo pays rider.
-    # =========================================================
-
-    net_amount = (
-        cash_collected
-        - rider_earnings
-    )
-
-    if net_amount > 0:
-
-        cash_to_submit = (
-            net_amount
-        )
-
-        platform_to_pay = 0.0
-
-    elif net_amount < 0:
-
-        cash_to_submit = 0.0
-
-        platform_to_pay = abs(
-            net_amount
-        )
-
-    else:
-
-        cash_to_submit = 0.0
-
-        platform_to_pay = 0.0
-
-    # =========================================================
-    # CREATE CURRENT BATCH ONLY WHEN ORDERS EXIST
-    # =========================================================
-
-    if not current_settlement:
-
-        # Safety:
-        # absolutely do not create
-        # a zero-delivery settlement.
-        if not orders:
-
-            print(
-                "NO ORDERS."
-            )
-
-            print(
-                "SKIPPING SETTLEMENT CREATION."
-            )
-
-            return (
-                last_frozen
-                if last_frozen
-                else None
-            )
-
-        current_settlement = (
-            RiderSettlement(
-                rider_id=rider_id,
-                settlement_date=today_date,
-                batch_no=current_batch_no,
-                status="Pending"
-            )
-        )
-
-        db.session.add(
-            current_settlement
-        )
-
-    # =========================================================
-    # UPDATE ONLY CURRENT PENDING BATCH
-    #
-    # Submitted/Verified batches
-    # are NEVER modified here.
-    # =========================================================
-
-    current_status = str(
-        current_settlement.status
-        or ""
-    ).strip().lower()
-
-    if current_status != "pending":
-
-        print(
-            "SETTLEMENT IS NOT PENDING."
-        )
-
-        print(
-            "RETURNING WITHOUT RECALCULATION:",
-            current_settlement.id
-        )
-
-        return current_settlement
-
-    current_settlement.total_deliveries = (
-        total_deliveries
-    )
-
-    current_settlement.cod_orders = (
-        cod_orders
-    )
-
-    current_settlement.online_orders = (
-        online_orders
-    )
-
-    current_settlement.cash_collected = round(
-        cash_collected,
-        2
-    )
-
-    current_settlement.online_amount = round(
-        online_amount,
-        2
-    )
-
-    current_settlement.total_order_value = round(
-        total_order_value,
-        2
-    )
-
-    current_settlement.rider_earnings = round(
-        rider_earnings,
-        2
-    )
-
-    current_settlement.cash_to_submit = round(
-        cash_to_submit,
-        2
-    )
-
-    current_settlement.platform_to_pay = round(
-        platform_to_pay,
-        2
-    )
-
-    current_settlement.updated_at = (
-        datetime.utcnow()
-    )
-
-    db.session.commit()
-
-    # =========================================================
-    # FINAL DEBUG
-    # =========================================================
-
-    print(
-        "\n===================================="
-    )
-
-    print(
-        "💰 SETTLEMENT BATCH RESULT"
-    )
-
-    print(
-        "RIDER:",
-        rider_id
-    )
-
-    print(
-        "DATE:",
-        today_date
-    )
-
-    print(
-        "BATCH:",
-        current_settlement.batch_no
-    )
-
-    print(
-        "------------------------------------"
-    )
-
-    print(
-        "DELIVERIES:",
-        total_deliveries
-    )
-
-    print(
-        "COD ORDERS:",
-        cod_orders
-    )
-
-    print(
-        "ONLINE ORDERS:",
-        online_orders
-    )
-
-    print(
-        "------------------------------------"
-    )
-
-    print(
-        "COD CASH:",
-        cash_collected
-    )
-
-    print(
-        "ONLINE:",
-        online_amount
-    )
-
-    print(
-        "TOTAL VALUE:",
-        total_order_value
-    )
-
-    print(
-        "------------------------------------"
-    )
-
-    print(
-        "RIDER EARNINGS:",
-        rider_earnings
-    )
-
-    print(
-        "CASH TO SUBMIT:",
-        cash_to_submit
-    )
-
-    print(
-        "PLATFORM TO PAY:",
-        platform_to_pay
-    )
-
-    print(
-        "STATUS:",
-        current_settlement.status
-    )
-
-    print(
-        "====================================\n"
-    )
-
-    return current_settlement
-
-
-
 
 def sync_restaurant_menu(restaurant):
 
@@ -30313,7 +29679,6 @@ def api_app_register_device():
 
 from flask import request, jsonify
 from datetime import datetime
-
 def delivery_order_json(order):
 
     restaurant = getattr(
@@ -30502,7 +29867,9 @@ def delivery_order_json(order):
     # COMPLETE ORDER JSON
     # =========================================================
 
+    from rider_earnings_service import payload
     return {
+        **payload(order),
 
         "id":
             order.id,
@@ -30653,6 +30020,2074 @@ def delivery_order_json(order):
             else None,
     }
 
+@app.route(
+    "/api/delivery/dashboard",
+    methods=["GET"]
+)
+def api_delivery_dashboard():
+
+    rider_id = request.args.get(
+        "rider_id",
+        type=int
+    )
+
+    print("\n====================================")
+    print("DELIVERY APP DASHBOARD API")
+    print("RIDER ID:", rider_id)
+    print("====================================")
+
+    # ========================================================
+    # VALIDATE RIDER
+    # ========================================================
+
+    if not rider_id:
+        return jsonify({
+            "success": False,
+            "message": "Rider ID is required."
+        }), 400
+
+    rider = db.session.get(DeliveryPerson, rider_id)
+
+    if not rider:
+
+        print("âŒ RIDER NOT FOUND")
+
+        return jsonify({
+            "success": False,
+            "message": "Delivery partner not found."
+        }), 404
+
+    print(
+        "RIDER:",
+        rider.id,
+        rider.name,
+        "ONLINE:",
+        rider.is_online,
+        "AVAILABLE:",
+        rider.is_available,
+        "LAST SEEN:",
+        rider.last_seen
+    )
+
+    # ========================================================
+    # CURRENT UTC TIME
+    # ========================================================
+
+    now_utc = datetime.utcnow()
+
+    # ========================================================
+    # CLEAN EXPIRED ASSIGNMENTS
+    # ========================================================
+
+    from dispatch_service import cleanup_expired_assignments_for_rider
+    cleanup_expired_assignments_for_rider(rider)
+    db.session.refresh(rider)
+
+    # ========================================================
+    # ACTIVE ORDERS
+    # ========================================================
+
+    active_orders = (
+        Order.query
+        .filter(
+            Order.delivery_person_id == rider.id,
+
+            db.or_(
+
+                # --------------------------------------------
+                # Waiting for rider Accept / Reject
+                # --------------------------------------------
+
+                db.and_(
+                    Order.status == "Assignment Pending",
+                    Order.rider_response == "Pending",
+
+                    db.or_(
+                        Order.assignment_expires_at.is_(None),
+                        Order.assignment_expires_at > now_utc
+                    )
+                ),
+
+                # --------------------------------------------
+                # Accepted / ongoing delivery
+                # --------------------------------------------
+
+                Order.status.in_([
+                    "Out for Delivery",
+                    "Picked Up",
+                    "Started"
+                ])
+            )
+        )
+        .order_by(
+            Order.created_at.desc()
+        )
+        .all()
+    )
+
+    print(
+        "\nACTIVE ORDERS FOUND:",
+        len(active_orders)
+    )
+
+    for order in active_orders:
+
+        print(
+            "âœ… ACTIVE:",
+            order.id,
+            order.order_id,
+            repr(order.status),
+            "RESPONSE:",
+            repr(order.rider_response)
+        )
+
+    # ========================================================
+    # RIDER AVAILABILITY
+    # ========================================================
+
+    should_be_available = (
+        rider.is_active and rider.is_online and len(active_orders) == 0
+    )
+
+    if rider.is_available != should_be_available:
+
+        print(
+            "ðŸ”„ RIDER AVAILABLE:",
+            rider.is_available,
+            "->",
+            should_be_available
+        )
+
+        rider.is_available = should_be_available
+
+        db.session.commit()
+
+    # ========================================================
+    # INDIA TODAY RANGE
+    #
+    # App day = Asia/Kolkata
+    # Database datetime assumed naive UTC
+    # ========================================================
+
+    india_tz = ZoneInfo(
+        "Asia/Kolkata"
+    )
+
+    utc_tz = ZoneInfo(
+        "UTC"
+    )
+
+    now_india = datetime.now(
+        india_tz
+    )
+
+    today_start_india = (
+        now_india.replace(
+            hour=0,
+            minute=0,
+            second=0,
+            microsecond=0
+        )
+    )
+
+    tomorrow_start_india = (
+        today_start_india
+        + timedelta(days=1)
+    )
+
+    today_start_utc = (
+        today_start_india
+        .astimezone(utc_tz)
+        .replace(tzinfo=None)
+    )
+
+    tomorrow_start_utc = (
+        tomorrow_start_india
+        .astimezone(utc_tz)
+        .replace(tzinfo=None)
+    )
+
+    print("\n====================================")
+    print("INDIA TODAY RANGE")
+    print("INDIA START:", today_start_india)
+    print("INDIA END:", tomorrow_start_india)
+    print("UTC START:", today_start_utc)
+    print("UTC END:", tomorrow_start_utc)
+    print("====================================")
+
+    # ========================================================
+    # TODAY DELIVERED ORDERS
+    # ========================================================
+
+    today_delivered_orders = (
+        Order.query
+        .filter(
+            Order.delivery_person_id == rider.id,
+            Order.status == "Delivered",
+            Order.delivered_time.isnot(None),
+            Order.delivered_time >= today_start_utc,
+            Order.delivered_time < tomorrow_start_utc
+        )
+        .order_by(
+            Order.delivered_time.desc()
+        )
+        .all()
+    )
+
+    # ========================================================
+    # TODAY STATS
+    # ========================================================
+
+    today_deliveries = len(
+        today_delivered_orders
+    )
+
+    today_cod_deliveries = 0
+    today_online_deliveries = 0
+
+    today_cash_collected = 0.0
+    today_online_amount = 0.0
+
+    today_total_order_amount = 0.0
+    today_delivery_charges = 0.0
+
+    # ========================================================
+    # CALCULATE TODAY PAYMENT BREAKDOWN
+    # ========================================================
+
+    for order in today_delivered_orders:
+
+        payment_type = str(
+            order.payment_type or ""
+        ).strip().lower()
+
+        order_amount = float(
+            order.final_total or 0
+        )
+
+        delivery_charge = float(
+            order.delivery_charge or 0
+        )
+
+        # --------------------------------------------
+        # Total delivered order value
+        # --------------------------------------------
+
+        today_total_order_amount += (
+            order_amount
+        )
+
+        # --------------------------------------------
+        # Total delivery charges
+        # --------------------------------------------
+
+        today_delivery_charges += (
+            delivery_charge
+        )
+
+        print(
+            "PAYMENT CHECK:",
+            order.order_id,
+            "TYPE:",
+            repr(order.payment_type),
+            "NORMALIZED:",
+            payment_type,
+            "TOTAL:",
+            order_amount
+        )
+
+        # --------------------------------------------
+        # COD / CASH ORDER
+        # --------------------------------------------
+
+        if payment_type in [
+            "cod",
+            "cash",
+            "cash on delivery",
+            "cash_on_delivery"
+        ]:
+
+            today_cod_deliveries += 1
+
+            today_cash_collected += (
+                order_amount
+            )
+
+        # --------------------------------------------
+        # ONLINE ORDER
+        # --------------------------------------------
+
+        elif payment_type in [
+            "online",
+            "online payment",
+            "online_payment",
+            "upi",
+            "razorpay",
+            "prepaid",
+            "paid online"
+        ]:
+
+            today_online_deliveries += 1
+
+            today_online_amount += (
+                order_amount
+            )
+
+        # --------------------------------------------
+        # Unknown payment type
+        # --------------------------------------------
+
+        else:
+
+            print(
+                "âš ï¸ UNKNOWN PAYMENT TYPE:",
+                order.id,
+                order.order_id,
+                repr(order.payment_type)
+            )
+
+    # ========================================================
+    # TOTAL HANDLED
+    #
+    # This is customer order value handled today.
+    #
+    # Cash + Online
+    # ========================================================
+
+    today_total_handled = (
+        today_cash_collected
+        + today_online_amount
+    )
+
+    # ========================================================
+    # RIDER EARNINGS
+    #
+    # Currently treating delivery charge as rider earning.
+    # ========================================================
+
+    from rider_earnings_service import earning
+    today_earnings = sum(earning(o) for o in today_delivered_orders)
+
+    # ========================================================
+    # DEBUG TODAY STATS
+    # ========================================================
+
+    print("\n====================================")
+    print("ðŸ“Š TODAY RIDER OVERVIEW")
+    print("RIDER:", rider.id, rider.name)
+
+    print(
+        "DELIVERED:",
+        today_deliveries
+    )
+
+    print(
+        "COD DELIVERIES:",
+        today_cod_deliveries
+    )
+
+    print(
+        "ONLINE DELIVERIES:",
+        today_online_deliveries
+    )
+
+    print(
+        "CASH COLLECTED:",
+        round(
+            today_cash_collected,
+            2
+        )
+    )
+
+    print(
+        "ONLINE AMOUNT:",
+        round(
+            today_online_amount,
+            2
+        )
+    )
+
+    print(
+        "TOTAL HANDLED:",
+        round(
+            today_total_handled,
+            2
+        )
+    )
+
+    print(
+        "TOTAL ORDER AMOUNT:",
+        round(
+            today_total_order_amount,
+            2
+        )
+    )
+
+    print(
+        "DELIVERY CHARGES:",
+        round(
+            today_delivery_charges,
+            2
+        )
+    )
+
+    print(
+        "EARNINGS:",
+        round(
+            today_earnings,
+            2
+        )
+    )
+
+    print("====================================")
+
+    # ========================================================
+    # RESPONSE
+    # ========================================================
+
+    response_data = {
+
+        "success": True,
+
+        "rider": {
+
+            "id":
+                rider.id,
+
+            "name":
+                rider.name or "",
+
+            "phone":
+                rider.phone or "",
+
+            "online":
+                bool(
+                    rider.is_online
+                ),
+
+            "available":
+                bool(
+                    rider.is_available
+                ),
+
+            "last_seen":
+                rider.last_seen.isoformat()
+                if rider.last_seen
+                else None,
+        },
+
+        "stats": {
+
+            # --------------------------------------------
+            # Today deliveries
+            # --------------------------------------------
+
+            "today_deliveries":
+                today_deliveries,
+
+            # --------------------------------------------
+            # COD information
+            # --------------------------------------------
+
+            "today_cod_deliveries":
+                today_cod_deliveries,
+
+            "today_cash_collected":
+                round(
+                    today_cash_collected,
+                    2
+                ),
+
+            # --------------------------------------------
+            # Online information
+            # --------------------------------------------
+
+            "today_online_deliveries":
+                today_online_deliveries,
+
+            "today_online_amount":
+                round(
+                    today_online_amount,
+                    2
+                ),
+
+            # --------------------------------------------
+            # Total handled value
+            # --------------------------------------------
+
+            "today_total_handled":
+                round(
+                    today_total_handled,
+                    2
+                ),
+
+            # --------------------------------------------
+            # Total final_total of today's delivered orders
+            # --------------------------------------------
+
+            "today_order_amount":
+                round(
+                    today_total_order_amount,
+                    2
+                ),
+
+            # --------------------------------------------
+            # Delivery charges
+            # --------------------------------------------
+
+            "today_delivery_charges":
+                round(
+                    today_delivery_charges,
+                    2
+                ),
+
+            # --------------------------------------------
+            # Rider earnings
+            # --------------------------------------------
+
+            "today_earnings":
+                round(
+                    today_earnings,
+                    2
+                ),
+
+            # --------------------------------------------
+            # Backward compatibility
+            # --------------------------------------------
+
+            "deliveries":
+                today_deliveries,
+
+            "earnings":
+                round(
+                    today_earnings,
+                    2
+                ),
+        },
+
+        "orders": [
+
+            delivery_order_json_v5(order)
+
+            for order in active_orders
+        ]
+    }
+
+    # ========================================================
+    # FINAL DEBUG
+    # ========================================================
+
+    print("\n====================================")
+    print("DELIVERY DASHBOARD RESPONSE")
+    print(
+        "ONLINE:",
+        response_data["rider"]["online"]
+    )
+    print(
+        "AVAILABLE:",
+        response_data["rider"]["available"]
+    )
+    print(
+        "ACTIVE ORDERS:",
+        len(
+            response_data["orders"]
+        )
+    )
+
+    print(
+        "TODAY DELIVERED:",
+        response_data["stats"][
+            "today_deliveries"
+        ]
+    )
+
+    print(
+        "COD ORDERS:",
+        response_data["stats"][
+            "today_cod_deliveries"
+        ]
+    )
+
+    print(
+        "CASH:",
+        response_data["stats"][
+            "today_cash_collected"
+        ]
+    )
+
+    print(
+        "ONLINE ORDERS:",
+        response_data["stats"][
+            "today_online_deliveries"
+        ]
+    )
+
+    print(
+        "ONLINE AMOUNT:",
+        response_data["stats"][
+            "today_online_amount"
+        ]
+    )
+
+    print(
+        "TOTAL HANDLED:",
+        response_data["stats"][
+            "today_total_handled"
+        ]
+    )
+
+    print(
+        "DELIVERY CHARGES:",
+        response_data["stats"][
+            "today_delivery_charges"
+        ]
+    )
+
+    print(
+        "EARNINGS:",
+        response_data["stats"][
+            "today_earnings"
+        ]
+    )
+
+    print("====================================\n")
+
+    return jsonify(
+        response_data
+    ), 200
+# Replace matching existing routes in app.py; do not import as standalone module.
+
+@app.route('/api/delivery/order/<int:order_id>/reassign', methods=['POST'])
+@csrf.exempt
+def api_delivery_request_reassignment(order_id):
+    from dispatch_service import assignment_attempt_matches, current_assignment_attempt, rider_has_active_order
+    data = request.get_json(silent=True) or {}
+    try:
+        rider_id = int(data.get('rider_id'))
+    except (ValueError, TypeError):
+        return jsonify(success=False, message='Invalid rider.'), 400
+    reason = str(data.get('reason') or '').strip()
+    if not reason or len(reason) > 300:
+        return jsonify(success=False, message='Provide a reason (maximum 300 characters).'), 400
+    try:
+        order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first()
+        rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
+        if not order or not rider or not rider.is_active or order.delivery_person_id != rider_id:
+            db.session.rollback()
+            return jsonify(success=False, message='Order not assigned to you.'), 403
+        if order.status != 'Out for Delivery' or order.rider_response != 'Accepted' or order.pickup_status not in ('waiting', 'verification_started') or not assignment_attempt_matches(order, data, 'Accepted'):
+            db.session.rollback()
+            return jsonify(success=False, message='Transfer unavailable. Contact support if food has been collected.'), 409
+        verification = OrderPickupVerification.query.filter_by(order_id=order.id).with_for_update().first()
+        if verification:
+            # Preserve audit records; require manual intervention for any existing verification.
+            db.session.rollback()
+            return jsonify(success=False, message='Pickup verification exists. Contact support.'), 409
+        now = datetime.utcnow()
+        attempt = current_assignment_attempt(order)
+        from rider_earnings_service import outcome
+        outcome(attempt, 'Transferred')
+        attempt.status = 'Transferred'
+        attempt.resolved_at = now
+        order.delivery_person_id = None
+        order.status = 'Ready'
+        order.rider_response = 'Transferred'
+        order.assigned_at = None
+        order.assignment_expires_at = None
+        order.accepted_at = None
+        order.rejected_at = now
+        order.pickup_status = 'waiting'
+        order.pickup_verification_started_at = None
+        rider.is_available = bool(rider.is_online and not rider_has_active_order(rider.id, exclude_order_id=order.id))
+        db.session.commit()
+        app.logger.info('Rider transfer order=%s rider=%s reason=%s', order_id, rider_id, reason.replace('\n', ' '))
+        return jsonify(success=True, message='Order released for reassignment.'), 200
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('Rider transfer failed order=%s', order_id)
+        return jsonify(success=False, message='Unable to release order.'), 500
+
+@app.route(
+    "/api/delivery/history",
+    methods=["GET"]
+)
+def api_delivery_history():
+
+    # ========================================================
+    # RIDER
+    # ========================================================
+
+    from rider_earnings_service import earning, payload
+    rider_id = request.args.get(
+        "rider_id",
+        type=int
+    )
+
+    if not rider_id:
+        return jsonify({
+            "success": False,
+            "message": "Rider ID required."
+        }), 400
+
+
+    rider = db.session.get(
+        DeliveryPerson,
+        rider_id
+    )
+
+    if not rider:
+        return jsonify({
+            "success": False,
+            "message": "Delivery partner not found."
+        }), 404
+
+
+    # ========================================================
+    # INDIA DATE
+    # ========================================================
+
+    india_tz = ZoneInfo("Asia/Kolkata")
+    utc_tz = ZoneInfo("UTC")
+
+    now_india = datetime.now(
+        india_tz
+    )
+
+    today = now_india.date()
+
+    yesterday = (
+        today - timedelta(days=1)
+    )
+
+
+    # ========================================================
+    # COMPLETED / HISTORY ORDERS
+    # ========================================================
+
+    history = (
+
+        Order.query
+
+        .filter(
+
+            Order.delivery_person_id == rider.id,
+
+            Order.status.in_([
+                "Delivered",
+                "Customer Not Available"
+            ])
+
+        )
+
+        .order_by(
+            Order.updated_at.desc()
+        )
+
+        .all()
+
+    )
+
+
+    # ========================================================
+    # SERIALIZE ORDERS
+    # ========================================================
+
+    orders_data = []
+
+
+    for order in history:
+
+        restaurant = getattr(
+            order,
+            "restaurant",
+            None
+        )
+
+
+        # ====================================================
+        # ORDER TIME
+        # ====================================================
+
+        raw_order_time = (
+
+            order.delivered_time
+            or order.updated_at
+            or order.created_at
+
+        )
+
+
+        order_time_india = None
+        order_date = None
+
+
+        if raw_order_time:
+
+            try:
+
+                # DB timestamps assumed naive UTC
+                utc_time = raw_order_time.replace(
+                    tzinfo=utc_tz
+                )
+
+                order_time_india = (
+                    utc_time.astimezone(
+                        india_tz
+                    )
+                )
+
+                order_date = (
+                    order_time_india.date()
+                )
+
+            except Exception as error:
+
+                print(
+                    "âš ï¸ HISTORY DATE ERROR:",
+                    order.id,
+                    error
+                )
+
+
+        # ====================================================
+        # DAY CATEGORY
+        # ====================================================
+
+        if order_date == today:
+
+            day_category = "Today"
+
+        elif order_date == yesterday:
+
+            day_category = "Yesterday"
+
+        else:
+
+            day_category = "Older"
+
+
+        # ====================================================
+        # CUSTOMER ADDRESS
+        # ====================================================
+
+        address_parts = [
+
+            getattr(
+                order,
+                "house_no",
+                None
+            ),
+
+            getattr(
+                order,
+                "landmark",
+                None
+            ),
+
+            getattr(
+                order,
+                "city",
+                None
+            ),
+
+            getattr(
+                order,
+                "state",
+                None
+            ),
+
+            getattr(
+                order,
+                "pincode",
+                None
+            ),
+
+        ]
+
+
+        address = ", ".join(
+
+            str(part).strip()
+
+            for part in address_parts
+
+            if part
+            and str(part).strip()
+
+        )
+
+
+        # ====================================================
+        # ITEMS
+        # ====================================================
+
+        items_data = []
+
+
+        try:
+
+            for item in order.items:
+
+                items_data.append({
+
+                    "id":
+                        getattr(
+                            item,
+                            "id",
+                            None
+                        ),
+
+                    "name":
+                        getattr(
+                            item,
+                            "name",
+                            ""
+                        ),
+
+                    "quantity":
+                        int(
+                            getattr(
+                                item,
+                                "quantity",
+                                0
+                            )
+                            or 0
+                        ),
+
+                    "price":
+                        float(
+                            getattr(
+                                item,
+                                "price",
+                                0
+                            )
+                            or 0
+                        ),
+
+                })
+
+        except Exception as error:
+
+            print(
+                "âš ï¸ HISTORY ITEMS ERROR:",
+                order.id,
+                error
+            )
+
+            items_data = []
+
+
+        # ====================================================
+        # PAYMENT TYPE
+        # ====================================================
+
+        payment_type_raw = str(
+            order.payment_type or ""
+        ).strip()
+
+        payment_type = (
+            payment_type_raw.lower()
+        )
+
+
+        if payment_type in [
+            "cod",
+            "cash",
+            "cash on delivery",
+            "cash_on_delivery"
+        ]:
+
+            payment_category = "COD"
+
+        elif payment_type in [
+            "online",
+            "online payment",
+            "online_payment",
+            "upi",
+            "razorpay",
+            "prepaid",
+            "paid online"
+        ]:
+
+            payment_category = "Online"
+
+        else:
+
+            payment_category = (
+                payment_type_raw
+                if payment_type_raw
+                else "Unknown"
+            )
+
+
+        # ====================================================
+        # ORDER DATA
+        # ====================================================
+
+        orders_data.append({
+
+            "id":
+                order.id,
+
+            "order_id":
+                order.order_id or "",
+
+            "status":
+                order.status or "",
+
+            "day_category":
+                day_category,
+
+
+            # --------------------------------------------
+            # Restaurant
+            # --------------------------------------------
+
+            "restaurant": {
+
+                "id":
+                    restaurant.id
+                    if restaurant
+                    else None,
+
+                "name":
+                    restaurant.name
+                    if restaurant
+                    else "",
+
+                "phone":
+                    getattr(
+                        restaurant,
+                        "phone",
+                        ""
+                    )
+                    if restaurant
+                    else "",
+
+            },
+
+
+            # --------------------------------------------
+            # Customer
+            # --------------------------------------------
+
+            "customer": {
+
+                "name":
+                    order.customer_name or "",
+
+                "phone":
+                    order.phone or "",
+
+                "address":
+                    address,
+
+            },
+
+
+            # --------------------------------------------
+            # Delivery
+            # --------------------------------------------
+
+            "distance_km":
+                float(
+                    order.distance_km
+                    or 0
+                ),
+
+            **payload(order),
+            "delivery_charge":
+                float(
+                    order.delivery_charge
+                    or 0
+                ),
+
+
+            # --------------------------------------------
+            # Payment
+            # --------------------------------------------
+
+            "final_total":
+                float(
+                    order.final_total
+                    or 0
+                ),
+
+            "payment_type":
+                payment_category,
+
+            "payment_type_raw":
+                payment_type_raw,
+
+            "payment_status":
+                getattr(
+                    order,
+                    "payment_status",
+                    None
+                ),
+
+
+            # --------------------------------------------
+            # Items
+            # --------------------------------------------
+
+            "items":
+                items_data,
+
+
+            # --------------------------------------------
+            # Times
+            # --------------------------------------------
+
+            "created_at":
+                order.created_at.isoformat()
+                if order.created_at
+                else None,
+
+            "delivered_time":
+                order.delivered_time.isoformat()
+                if order.delivered_time
+                else None,
+
+            "display_time":
+                (
+                    order_time_india
+                    .isoformat()
+                    if order_time_india
+                    else None
+                ),
+
+        })
+
+
+    # ========================================================
+    # DELIVERED ORDERS ONLY
+    # ========================================================
+
+    delivered_orders = [
+
+        order
+
+        for order in history
+
+        if order.status == "Delivered"
+
+    ]
+
+
+    # ========================================================
+    # TOTAL STATS
+    # ========================================================
+
+    total_deliveries = len(
+        delivered_orders
+    )
+
+
+    total_earnings = 0.0
+    total_order_value = 0.0
+
+    cod_orders_count = 0
+    online_orders_count = 0
+
+    cash_collected = 0.0
+    online_amount = 0.0
+
+
+    # ========================================================
+    # CALCULATE TOTALS
+    # ========================================================
+
+    for order in delivered_orders:
+
+        payment_type = str(
+            order.payment_type or ""
+        ).strip().lower()
+
+
+        final_total = float(
+            order.final_total or 0
+        )
+
+
+        delivery_charge = float(
+            order.delivery_charge or 0
+        )
+
+
+        total_order_value += (
+            final_total
+        )
+
+
+        total_earnings += earning(order)
+
+
+        # ----------------------------------------------------
+        # COD
+        # ----------------------------------------------------
+
+        if payment_type in [
+            "cod",
+            "cash",
+            "cash on delivery",
+            "cash_on_delivery"
+        ]:
+
+            cod_orders_count += 1
+
+            cash_collected += (
+                final_total
+            )
+
+
+        # ----------------------------------------------------
+        # ONLINE
+        # ----------------------------------------------------
+
+        elif payment_type in [
+            "online",
+            "online payment",
+            "online_payment",
+            "upi",
+            "razorpay",
+            "prepaid",
+            "paid online"
+        ]:
+
+            online_orders_count += 1
+
+            online_amount += (
+                final_total
+            )
+
+
+        else:
+
+            print(
+                "âš ï¸ HISTORY UNKNOWN PAYMENT TYPE:",
+                order.id,
+                order.order_id,
+                repr(order.payment_type)
+            )
+
+
+    # ========================================================
+    # TODAY STATS
+    # ========================================================
+
+    today_delivered_orders = []
+
+
+    for order in delivered_orders:
+
+        if not order.delivered_time:
+            continue
+
+
+        try:
+
+            delivered_utc = (
+                order.delivered_time.replace(
+                    tzinfo=utc_tz
+                )
+            )
+
+            delivered_india = (
+                delivered_utc.astimezone(
+                    india_tz
+                )
+            )
+
+
+            if delivered_india.date() == today:
+
+                today_delivered_orders.append(
+                    order
+                )
+
+        except Exception as error:
+
+            print(
+                "âš ï¸ TODAY HISTORY ERROR:",
+                order.id,
+                error
+            )
+
+
+    today_deliveries = len(
+        today_delivered_orders
+    )
+
+
+    today_earnings = sum(
+
+        earning(order)
+
+        for order in today_delivered_orders
+
+    )
+
+
+    # ========================================================
+    # CUSTOMER NOT AVAILABLE COUNT
+    # ========================================================
+
+    failed_deliveries = len([
+
+        order
+
+        for order in history
+
+        if order.status
+        == "Customer Not Available"
+
+    ])
+
+
+    # ========================================================
+    # DEBUG
+    # ========================================================
+
+    print("\n====================================")
+    print("ðŸ“œ DELIVERY HISTORY")
+    print("RIDER:", rider.id, rider.name)
+    print("TOTAL DELIVERED:", total_deliveries)
+    print("TODAY DELIVERED:", today_deliveries)
+    print("TOTAL EARNINGS:", total_earnings)
+    print("TOTAL ORDER VALUE:", total_order_value)
+    print("COD ORDERS:", cod_orders_count)
+    print("ONLINE ORDERS:", online_orders_count)
+    print("CASH COLLECTED:", cash_collected)
+    print("ONLINE AMOUNT:", online_amount)
+    print("FAILED:", failed_deliveries)
+    print("====================================\n")
+
+
+    # ========================================================
+    # RESPONSE
+    # ========================================================
+
+    return jsonify({
+
+        "success": True,
+
+
+        # ====================================================
+        # RIDER
+        # ====================================================
+
+        "rider": {
+
+            "id":
+                rider.id,
+
+            "name":
+                rider.name or "",
+
+        },
+
+
+        # ====================================================
+        # TOTAL STATS
+        # ====================================================
+
+        "stats": {
+
+            "total_deliveries":
+                total_deliveries,
+
+            "today_deliveries":
+                today_deliveries,
+
+            "total_earnings":
+                round(
+                    total_earnings,
+                    2
+                ),
+
+            "today_earnings":
+                round(
+                    today_earnings,
+                    2
+                ),
+
+            "total_order_value":
+                round(
+                    total_order_value,
+                    2
+                ),
+
+            "cod_orders":
+                cod_orders_count,
+
+            "online_orders":
+                online_orders_count,
+
+            "cash_collected":
+                round(
+                    cash_collected,
+                    2
+                ),
+
+            "online_amount":
+                round(
+                    online_amount,
+                    2
+                ),
+
+            "failed_deliveries":
+                failed_deliveries,
+
+        },
+
+
+        # ====================================================
+        # ORDERS
+        # ====================================================
+
+        "count":
+            len(
+                orders_data
+            ),
+
+        "orders":
+            orders_data,
+
+    }), 200
+
+def build_rider_daily_settlement(rider_id):
+
+    from rider_earnings_service import earning
+    print("\n====================================")
+    print("ðŸ’° BUILD RIDER SETTLEMENT")
+    print("RIDER:", rider_id)
+    print("====================================")
+
+    # =========================================================
+    # INDIA DATE â†’ UTC RANGE
+    # =========================================================
+
+    india_tz = ZoneInfo("Asia/Kolkata")
+    now_india = datetime.now(india_tz)
+
+    today_date = now_india.date()
+
+    start_india = datetime.combine(
+        today_date,
+        datetime_time.min,
+        tzinfo=india_tz
+    )
+
+    end_india = datetime.combine(
+        today_date,
+        datetime_time.max,
+        tzinfo=india_tz
+    )
+
+    start_utc = (
+        start_india
+        .astimezone(timezone.utc)
+        .replace(tzinfo=None)
+    )
+
+    end_utc = (
+        end_india
+        .astimezone(timezone.utc)
+        .replace(tzinfo=None)
+    )
+
+    # =========================================================
+    # FIND LAST FROZEN BATCH
+    #
+    # Frozen means:
+    #   Submitted
+    #   Verified
+    #
+    # Once Submitted:
+    # Never recalculate that batch again.
+    # =========================================================
+
+    last_frozen = (
+        RiderSettlement.query
+        .filter(
+            RiderSettlement.rider_id == rider_id,
+            RiderSettlement.settlement_date == today_date,
+            db.func.lower(
+                RiderSettlement.status
+            ).in_([
+                "submitted",
+                "verified"
+            ])
+        )
+        .order_by(
+            RiderSettlement.batch_no.desc(),
+            RiderSettlement.id.desc()
+        )
+        .first()
+    )
+
+    # =========================================================
+    # FIND CURRENT PENDING BATCH
+    # =========================================================
+
+    current_settlement = (
+        RiderSettlement.query
+        .filter(
+            RiderSettlement.rider_id == rider_id,
+            RiderSettlement.settlement_date == today_date,
+            db.func.lower(
+                RiderSettlement.status
+            ) == "pending"
+        )
+        .order_by(
+            RiderSettlement.batch_no.desc(),
+            RiderSettlement.id.desc()
+        )
+        .first()
+    )
+
+    # =========================================================
+    # DETERMINE CURRENT BATCH NUMBER
+    # =========================================================
+
+    if current_settlement:
+
+        current_batch_no = int(
+            current_settlement.batch_no or 1
+        )
+
+    elif last_frozen:
+
+        current_batch_no = (
+            int(
+                last_frozen.batch_no or 1
+            )
+            + 1
+        )
+
+    else:
+
+        current_batch_no = 1
+
+    # =========================================================
+    # DETERMINE ORDER CUTOFF
+    #
+    # Submitted:
+    # use submitted_at.
+    #
+    # Verified:
+    # preferably use submitted_at.
+    #
+    # This means:
+    #
+    # Batch #4 Submitted
+    # â†“
+    # Any delivery after submitted_at
+    # belongs to Batch #5.
+    #
+    # Admin does NOT need to verify #4
+    # before Batch #5 can start.
+    # =========================================================
+
+    cutoff_time = None
+
+    if last_frozen:
+
+        frozen_status = str(
+            last_frozen.status or ""
+        ).strip().lower()
+
+        if frozen_status == "submitted":
+
+            cutoff_time = (
+                last_frozen.submitted_at
+                or last_frozen.updated_at
+            )
+
+        elif frozen_status == "verified":
+
+            cutoff_time = (
+                last_frozen.submitted_at
+                or last_frozen.verified_at
+                or last_frozen.updated_at
+            )
+
+    # =========================================================
+    # QUERY TODAY'S DELIVERED ORDERS
+    # =========================================================
+
+    order_query = (
+        Order.query
+        .filter(
+            Order.delivery_person_id == rider_id,
+            Order.status == "Delivered",
+            Order.delivered_time.isnot(None),
+            Order.delivered_time >= start_utc,
+            Order.delivered_time <= end_utc
+        )
+    )
+
+    # =========================================================
+    # ONLY ORDERS AFTER PREVIOUS FROZEN BATCH
+    # =========================================================
+
+    if cutoff_time:
+
+        order_query = (
+            order_query
+            .filter(
+                Order.delivered_time
+                > cutoff_time
+            )
+        )
+
+    orders = (
+        order_query
+        .order_by(
+            Order.delivered_time.asc()
+        )
+        .all()
+    )
+
+    # =========================================================
+    # DEBUG
+    # =========================================================
+
+    print(
+        "DATE:",
+        today_date
+    )
+
+    print(
+        "CURRENT BATCH:",
+        current_batch_no
+    )
+
+    if last_frozen:
+
+        print(
+            "LAST FROZEN BATCH:",
+            last_frozen.batch_no
+        )
+
+        print(
+            "LAST FROZEN STATUS:",
+            last_frozen.status
+        )
+
+        print(
+            "CUTOFF:",
+            cutoff_time
+        )
+
+    print(
+        "NEW UNSETTLED ORDERS:",
+        len(orders)
+    )
+
+    # =========================================================
+    # NO NEW DELIVERIES
+    #
+    # VERY IMPORTANT:
+    #
+    # Never create an empty Pending settlement.
+    #
+    # CASE 1:
+    # Previous batch exists today.
+    # Return frozen batch.
+    #
+    # CASE 2:
+    # Absolutely no settlement exists today.
+    # Return None.
+    # =========================================================
+
+    if (
+        not orders
+        and not current_settlement
+    ):
+
+        print(
+            "NO NEW DELIVERIES."
+        )
+
+        if last_frozen:
+
+            print(
+                "RETURNING LAST FROZEN BATCH:",
+                last_frozen.batch_no
+            )
+
+            return last_frozen
+
+        print(
+            "NO SETTLEMENT CREATED."
+        )
+
+        return None
+
+    # =========================================================
+    # CALCULATIONS
+    # =========================================================
+
+    total_deliveries = 0
+
+    cod_orders = 0
+
+    online_orders = 0
+
+    cash_collected = 0.0
+
+    online_amount = 0.0
+
+    total_order_value = 0.0
+
+    rider_earnings = 0.0
+
+    # =========================================================
+    # PROCESS ORDERS
+    # =========================================================
+
+    for order in orders:
+
+        total_deliveries += 1
+
+        order_total = float(
+            order.final_total or 0
+        )
+
+        delivery_charge = earning(order)
+
+        total_order_value += (
+            order_total
+        )
+
+        # Rider earns delivery charge
+        # on every delivered order.
+        rider_earnings += (
+            delivery_charge
+        )
+
+        payment_type = str(
+            order.payment_type or ""
+        ).strip().lower()
+
+        payment_source = str(
+            order.payment_source or ""
+        ).strip().lower()
+
+        payment_method = str(
+            order.payment_method_used or ""
+        ).strip().lower()
+
+        is_cod = (
+
+            payment_type in (
+                "cod",
+                "cash",
+                "cash on delivery",
+                "cash_on_delivery"
+            )
+
+            or
+
+            payment_source in (
+                "cod",
+                "cash",
+                "cash on delivery",
+                "cash_on_delivery"
+            )
+
+            or
+
+            payment_method in (
+                "cod",
+                "cash",
+                "cash on delivery",
+                "cash_on_delivery"
+            )
+        )
+
+        if is_cod:
+
+            cod_orders += 1
+
+            cash_collected += (
+                order_total
+            )
+
+        else:
+
+            online_orders += 1
+
+            online_amount += (
+                order_total
+            )
+
+        print(
+            "ORDER:",
+            order.id,
+            "| DELIVERED:",
+            order.delivered_time,
+            "| TOTAL:",
+            order_total,
+            "| DELIVERY:",
+            delivery_charge,
+            "| TYPE:",
+            payment_type,
+            "| SOURCE:",
+            payment_source,
+            "| METHOD:",
+            payment_method
+        )
+
+    # =========================================================
+    # NET SETTLEMENT
+    #
+    # COD cash held by rider
+    # minus rider earnings.
+    #
+    # Positive:
+    # Rider gives RucHiGo cash.
+    #
+    # Negative:
+    # RucHiGo pays rider.
+    # =========================================================
+
+    net_amount = (
+        cash_collected
+        - rider_earnings
+    )
+
+    if net_amount > 0:
+
+        cash_to_submit = (
+            net_amount
+        )
+
+        platform_to_pay = 0.0
+
+    elif net_amount < 0:
+
+        cash_to_submit = 0.0
+
+        platform_to_pay = abs(
+            net_amount
+        )
+
+    else:
+
+        cash_to_submit = 0.0
+
+        platform_to_pay = 0.0
+
+    # =========================================================
+    # CREATE CURRENT BATCH ONLY WHEN ORDERS EXIST
+    # =========================================================
+
+    if not current_settlement:
+
+        # Safety:
+        # absolutely do not create
+        # a zero-delivery settlement.
+        if not orders:
+
+            print(
+                "NO ORDERS."
+            )
+
+            print(
+                "SKIPPING SETTLEMENT CREATION."
+            )
+
+            return (
+                last_frozen
+                if last_frozen
+                else None
+            )
+
+        current_settlement = (
+            RiderSettlement(
+                rider_id=rider_id,
+                settlement_date=today_date,
+                batch_no=current_batch_no,
+                status="Pending"
+            )
+        )
+
+        db.session.add(
+            current_settlement
+        )
+
+    # =========================================================
+    # UPDATE ONLY CURRENT PENDING BATCH
+    #
+    # Submitted/Verified batches
+    # are NEVER modified here.
+    # =========================================================
+
+    current_status = str(
+        current_settlement.status
+        or ""
+    ).strip().lower()
+
+    if current_status != "pending":
+
+        print(
+            "SETTLEMENT IS NOT PENDING."
+        )
+
+        print(
+            "RETURNING WITHOUT RECALCULATION:",
+            current_settlement.id
+        )
+
+        return current_settlement
+
+    current_settlement.total_deliveries = (
+        total_deliveries
+    )
+
+    current_settlement.cod_orders = (
+        cod_orders
+    )
+
+    current_settlement.online_orders = (
+        online_orders
+    )
+
+    current_settlement.cash_collected = round(
+        cash_collected,
+        2
+    )
+
+    current_settlement.online_amount = round(
+        online_amount,
+        2
+    )
+
+    current_settlement.total_order_value = round(
+        total_order_value,
+        2
+    )
+
+    current_settlement.rider_earnings = round(
+        rider_earnings,
+        2
+    )
+
+    current_settlement.cash_to_submit = round(
+        cash_to_submit,
+        2
+    )
+
+    current_settlement.platform_to_pay = round(
+        platform_to_pay,
+        2
+    )
+
+    current_settlement.updated_at = (
+        datetime.utcnow()
+    )
+
+    db.session.commit()
+
+    # =========================================================
+    # FINAL DEBUG
+    # =========================================================
+
+    print(
+        "\n===================================="
+    )
+
+    print(
+        "ðŸ’° SETTLEMENT BATCH RESULT"
+    )
+
+    print(
+        "RIDER:",
+        rider_id
+    )
+
+    print(
+        "DATE:",
+        today_date
+    )
+
+    print(
+        "BATCH:",
+        current_settlement.batch_no
+    )
+
+    print(
+        "------------------------------------"
+    )
+
+    print(
+        "DELIVERIES:",
+        total_deliveries
+    )
+
+    print(
+        "COD ORDERS:",
+        cod_orders
+    )
+
+    print(
+        "ONLINE ORDERS:",
+        online_orders
+    )
+
+    print(
+        "------------------------------------"
+    )
+
+    print(
+        "COD CASH:",
+        cash_collected
+    )
+
+    print(
+        "ONLINE:",
+        online_amount
+    )
+
+    print(
+        "TOTAL VALUE:",
+        total_order_value
+    )
+
+    print(
+        "------------------------------------"
+    )
+
+    print(
+        "RIDER EARNINGS:",
+        rider_earnings
+    )
+
+    print(
+        "CASH TO SUBMIT:",
+        cash_to_submit
+    )
+
+    print(
+        "PLATFORM TO PAY:",
+        platform_to_pay
+    )
+
+    print(
+        "STATUS:",
+        current_settlement.status
+    )
+
+    print(
+        "====================================\n"
+    )
+
+    return current_settlement
+
+
 # Replace matching existing routes in app.py; do not import as standalone module.
 @app.route(
     "/api/delivery/rider/status",
@@ -30679,10 +32114,7 @@ def api_delivery_rider_status():
         )
     )
 
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
+    rider = db.session.get(DeliveryPerson, rider_id)
 
     if not rider:
 
@@ -30931,645 +32363,6 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 
-@app.route(
-    "/api/delivery/dashboard",
-    methods=["GET"]
-)
-def api_delivery_dashboard():
-
-    rider_id = request.args.get(
-        "rider_id",
-        type=int
-    )
-
-    print("\n====================================")
-    print("DELIVERY APP DASHBOARD API")
-    print("RIDER ID:", rider_id)
-    print("====================================")
-
-    # ========================================================
-    # VALIDATE RIDER
-    # ========================================================
-
-    if not rider_id:
-        return jsonify({
-            "success": False,
-            "message": "Rider ID is required."
-        }), 400
-
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
-
-    if not rider:
-
-        print("❌ RIDER NOT FOUND")
-
-        return jsonify({
-            "success": False,
-            "message": "Delivery partner not found."
-        }), 404
-
-    print(
-        "RIDER:",
-        rider.id,
-        rider.name,
-        "ONLINE:",
-        rider.is_online,
-        "AVAILABLE:",
-        rider.is_available,
-        "LAST SEEN:",
-        rider.last_seen
-    )
-
-    # ========================================================
-    # CURRENT UTC TIME
-    # ========================================================
-
-    now_utc = datetime.utcnow()
-
-    # ========================================================
-    # CLEAN EXPIRED ASSIGNMENTS
-    # ========================================================
-
-    from dispatch_service import cleanup_expired_assignments_for_rider
-    cleanup_expired_assignments_for_rider(rider)
-    db.session.refresh(rider)
-
-    # ========================================================
-    # ACTIVE ORDERS
-    # ========================================================
-
-    active_orders = (
-        Order.query
-        .filter(
-            Order.delivery_person_id == rider.id,
-
-            db.or_(
-
-                # --------------------------------------------
-                # Waiting for rider Accept / Reject
-                # --------------------------------------------
-
-                db.and_(
-                    Order.status == "Assignment Pending",
-                    Order.rider_response == "Pending",
-
-                    db.or_(
-                        Order.assignment_expires_at.is_(None),
-                        Order.assignment_expires_at > now_utc
-                    )
-                ),
-
-                # --------------------------------------------
-                # Accepted / ongoing delivery
-                # --------------------------------------------
-
-                Order.status.in_([
-                    "Out for Delivery",
-                    "Picked Up",
-                    "Started"
-                ])
-            )
-        )
-        .order_by(
-            Order.created_at.desc()
-        )
-        .all()
-    )
-
-    print(
-        "\nACTIVE ORDERS FOUND:",
-        len(active_orders)
-    )
-
-    for order in active_orders:
-
-        print(
-            "✅ ACTIVE:",
-            order.id,
-            order.order_id,
-            repr(order.status),
-            "RESPONSE:",
-            repr(order.rider_response)
-        )
-
-    # ========================================================
-    # RIDER AVAILABILITY
-    # ========================================================
-
-    should_be_available = (
-        rider.is_active and rider.is_online and len(active_orders) == 0
-    )
-
-    if rider.is_available != should_be_available:
-
-        print(
-            "🔄 RIDER AVAILABLE:",
-            rider.is_available,
-            "->",
-            should_be_available
-        )
-
-        rider.is_available = should_be_available
-
-        db.session.commit()
-
-    # ========================================================
-    # INDIA TODAY RANGE
-    #
-    # App day = Asia/Kolkata
-    # Database datetime assumed naive UTC
-    # ========================================================
-
-    india_tz = ZoneInfo(
-        "Asia/Kolkata"
-    )
-
-    utc_tz = ZoneInfo(
-        "UTC"
-    )
-
-    now_india = datetime.now(
-        india_tz
-    )
-
-    today_start_india = (
-        now_india.replace(
-            hour=0,
-            minute=0,
-            second=0,
-            microsecond=0
-        )
-    )
-
-    tomorrow_start_india = (
-        today_start_india
-        + timedelta(days=1)
-    )
-
-    today_start_utc = (
-        today_start_india
-        .astimezone(utc_tz)
-        .replace(tzinfo=None)
-    )
-
-    tomorrow_start_utc = (
-        tomorrow_start_india
-        .astimezone(utc_tz)
-        .replace(tzinfo=None)
-    )
-
-    print("\n====================================")
-    print("INDIA TODAY RANGE")
-    print("INDIA START:", today_start_india)
-    print("INDIA END:", tomorrow_start_india)
-    print("UTC START:", today_start_utc)
-    print("UTC END:", tomorrow_start_utc)
-    print("====================================")
-
-    # ========================================================
-    # TODAY DELIVERED ORDERS
-    # ========================================================
-
-    today_delivered_orders = (
-        Order.query
-        .filter(
-            Order.delivery_person_id == rider.id,
-            Order.status == "Delivered",
-            Order.delivered_time.isnot(None),
-            Order.delivered_time >= today_start_utc,
-            Order.delivered_time < tomorrow_start_utc
-        )
-        .order_by(
-            Order.delivered_time.desc()
-        )
-        .all()
-    )
-
-    # ========================================================
-    # TODAY STATS
-    # ========================================================
-
-    today_deliveries = len(
-        today_delivered_orders
-    )
-
-    today_cod_deliveries = 0
-    today_online_deliveries = 0
-
-    today_cash_collected = 0.0
-    today_online_amount = 0.0
-
-    today_total_order_amount = 0.0
-    today_delivery_charges = 0.0
-
-    # ========================================================
-    # CALCULATE TODAY PAYMENT BREAKDOWN
-    # ========================================================
-
-    for order in today_delivered_orders:
-
-        payment_type = str(
-            order.payment_type or ""
-        ).strip().lower()
-
-        order_amount = float(
-            order.final_total or 0
-        )
-
-        delivery_charge = float(
-            order.delivery_charge or 0
-        )
-
-        # --------------------------------------------
-        # Total delivered order value
-        # --------------------------------------------
-
-        today_total_order_amount += (
-            order_amount
-        )
-
-        # --------------------------------------------
-        # Total delivery charges
-        # --------------------------------------------
-
-        today_delivery_charges += (
-            delivery_charge
-        )
-
-        print(
-            "PAYMENT CHECK:",
-            order.order_id,
-            "TYPE:",
-            repr(order.payment_type),
-            "NORMALIZED:",
-            payment_type,
-            "TOTAL:",
-            order_amount
-        )
-
-        # --------------------------------------------
-        # COD / CASH ORDER
-        # --------------------------------------------
-
-        if payment_type in [
-            "cod",
-            "cash",
-            "cash on delivery",
-            "cash_on_delivery"
-        ]:
-
-            today_cod_deliveries += 1
-
-            today_cash_collected += (
-                order_amount
-            )
-
-        # --------------------------------------------
-        # ONLINE ORDER
-        # --------------------------------------------
-
-        elif payment_type in [
-            "online",
-            "online payment",
-            "online_payment",
-            "upi",
-            "razorpay",
-            "prepaid",
-            "paid online"
-        ]:
-
-            today_online_deliveries += 1
-
-            today_online_amount += (
-                order_amount
-            )
-
-        # --------------------------------------------
-        # Unknown payment type
-        # --------------------------------------------
-
-        else:
-
-            print(
-                "⚠️ UNKNOWN PAYMENT TYPE:",
-                order.id,
-                order.order_id,
-                repr(order.payment_type)
-            )
-
-    # ========================================================
-    # TOTAL HANDLED
-    #
-    # This is customer order value handled today.
-    #
-    # Cash + Online
-    # ========================================================
-
-    today_total_handled = (
-        today_cash_collected
-        + today_online_amount
-    )
-
-    # ========================================================
-    # RIDER EARNINGS
-    #
-    # Currently treating delivery charge as rider earning.
-    # ========================================================
-
-    today_earnings = (
-        today_delivery_charges
-    )
-
-    # ========================================================
-    # DEBUG TODAY STATS
-    # ========================================================
-
-    print("\n====================================")
-    print("📊 TODAY RIDER OVERVIEW")
-    print("RIDER:", rider.id, rider.name)
-
-    print(
-        "DELIVERED:",
-        today_deliveries
-    )
-
-    print(
-        "COD DELIVERIES:",
-        today_cod_deliveries
-    )
-
-    print(
-        "ONLINE DELIVERIES:",
-        today_online_deliveries
-    )
-
-    print(
-        "CASH COLLECTED:",
-        round(
-            today_cash_collected,
-            2
-        )
-    )
-
-    print(
-        "ONLINE AMOUNT:",
-        round(
-            today_online_amount,
-            2
-        )
-    )
-
-    print(
-        "TOTAL HANDLED:",
-        round(
-            today_total_handled,
-            2
-        )
-    )
-
-    print(
-        "TOTAL ORDER AMOUNT:",
-        round(
-            today_total_order_amount,
-            2
-        )
-    )
-
-    print(
-        "DELIVERY CHARGES:",
-        round(
-            today_delivery_charges,
-            2
-        )
-    )
-
-    print(
-        "EARNINGS:",
-        round(
-            today_earnings,
-            2
-        )
-    )
-
-    print("====================================")
-
-    # ========================================================
-    # RESPONSE
-    # ========================================================
-
-    response_data = {
-
-        "success": True,
-
-        "rider": {
-
-            "id":
-                rider.id,
-
-            "name":
-                rider.name or "",
-
-            "phone":
-                rider.phone or "",
-
-            "online":
-                bool(
-                    rider.is_online
-                ),
-
-            "available":
-                bool(
-                    rider.is_available
-                ),
-
-            "last_seen":
-                rider.last_seen.isoformat()
-                if rider.last_seen
-                else None,
-        },
-
-        "stats": {
-
-            # --------------------------------------------
-            # Today deliveries
-            # --------------------------------------------
-
-            "today_deliveries":
-                today_deliveries,
-
-            # --------------------------------------------
-            # COD information
-            # --------------------------------------------
-
-            "today_cod_deliveries":
-                today_cod_deliveries,
-
-            "today_cash_collected":
-                round(
-                    today_cash_collected,
-                    2
-                ),
-
-            # --------------------------------------------
-            # Online information
-            # --------------------------------------------
-
-            "today_online_deliveries":
-                today_online_deliveries,
-
-            "today_online_amount":
-                round(
-                    today_online_amount,
-                    2
-                ),
-
-            # --------------------------------------------
-            # Total handled value
-            # --------------------------------------------
-
-            "today_total_handled":
-                round(
-                    today_total_handled,
-                    2
-                ),
-
-            # --------------------------------------------
-            # Total final_total of today's delivered orders
-            # --------------------------------------------
-
-            "today_order_amount":
-                round(
-                    today_total_order_amount,
-                    2
-                ),
-
-            # --------------------------------------------
-            # Delivery charges
-            # --------------------------------------------
-
-            "today_delivery_charges":
-                round(
-                    today_delivery_charges,
-                    2
-                ),
-
-            # --------------------------------------------
-            # Rider earnings
-            # --------------------------------------------
-
-            "today_earnings":
-                round(
-                    today_earnings,
-                    2
-                ),
-
-            # --------------------------------------------
-            # Backward compatibility
-            # --------------------------------------------
-
-            "deliveries":
-                today_deliveries,
-
-            "earnings":
-                round(
-                    today_earnings,
-                    2
-                ),
-        },
-
-        "orders": [
-
-            delivery_order_json(order)
-
-            for order in active_orders
-        ]
-    }
-
-    # ========================================================
-    # FINAL DEBUG
-    # ========================================================
-
-    print("\n====================================")
-    print("DELIVERY DASHBOARD RESPONSE")
-    print(
-        "ONLINE:",
-        response_data["rider"]["online"]
-    )
-    print(
-        "AVAILABLE:",
-        response_data["rider"]["available"]
-    )
-    print(
-        "ACTIVE ORDERS:",
-        len(
-            response_data["orders"]
-        )
-    )
-
-    print(
-        "TODAY DELIVERED:",
-        response_data["stats"][
-            "today_deliveries"
-        ]
-    )
-
-    print(
-        "COD ORDERS:",
-        response_data["stats"][
-            "today_cod_deliveries"
-        ]
-    )
-
-    print(
-        "CASH:",
-        response_data["stats"][
-            "today_cash_collected"
-        ]
-    )
-
-    print(
-        "ONLINE ORDERS:",
-        response_data["stats"][
-            "today_online_deliveries"
-        ]
-    )
-
-    print(
-        "ONLINE AMOUNT:",
-        response_data["stats"][
-            "today_online_amount"
-        ]
-    )
-
-    print(
-        "TOTAL HANDLED:",
-        response_data["stats"][
-            "today_total_handled"
-        ]
-    )
-
-    print(
-        "DELIVERY CHARGES:",
-        response_data["stats"][
-            "today_delivery_charges"
-        ]
-    )
-
-    print(
-        "EARNINGS:",
-        response_data["stats"][
-            "today_earnings"
-        ]
-    )
-
-    print("====================================\n")
-
-    return jsonify(
-        response_data
-    ), 200
 
 @app.route(
     "/api/delivery/order/<int:order_id>/accept",
@@ -31702,6 +32495,11 @@ def api_delivery_accept_order(order_id):
             "success": False,
             "message": "Order assignment has expired."
         }), 409
+
+    from dispatch_service import assignment_attempt_matches
+    if not assignment_attempt_matches(order, data, 'Pending'):
+        db.session.rollback()
+        return jsonify({'success': False, 'message': 'Assignment changed. Refresh orders.'}), 409
 
     # ========================================================
     # ACCEPT
@@ -31955,6 +32753,10 @@ def api_delivery_reject_order(order_id):
         # DETERMINE WHETHER THIS IS AN EXPIRY
         # ====================================================
 
+        from dispatch_service import assignment_attempt_matches
+        if not assignment_attempt_matches(order, data, 'Pending'):
+            db.session.rollback()
+            return jsonify({'success': False, 'message': 'Assignment changed. Refresh orders.'}), 409
         now = datetime.utcnow()
 
         assignment_expires_at = getattr(
@@ -32331,10 +33133,7 @@ def api_delivery_start_order(order_id):
             "message": "Rider ID is required."
         }), 400
 
-    order = db.session.get(
-        Order,
-        order_id
-    )
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first()
 
     if not order:
         return jsonify({
@@ -32475,1037 +33274,373 @@ def api_delivery_start_order(order_id):
 @csrf.exempt
 def api_complete_delivery(order_id):
 
+    from dispatch_service import rider_has_active_order
+    from rider_earnings_service import (
+        current as current_earning,
+        finalize,
+        payload as earning_payload
+    )
+
     data = request.get_json(silent=True) or {}
 
-    rider_id = data.get("rider_id")
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "message": "Invalid request."
+        }), 400
 
-    entered_otp = str(
-        data.get("otp", "")
-    ).strip()
+    entered_otp = str(data.get("otp") or "").strip()
+
+    def fail(message, status=400):
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": message
+        }), status
 
     # ========================================================
-    # VALIDATE RIDER
+    # VALIDATE RIDER ID
     # ========================================================
 
     try:
-
-        rider_id = int(rider_id)
+        rider_id = int(data.get("rider_id"))
 
     except (TypeError, ValueError):
-
-        return jsonify({
-            "success": False,
-            "message": "Invalid delivery partner."
-        }), 400
-
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
-
-    if not rider:
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Delivery partner not found."
-        }), 404
-
-    # ========================================================
-    # GET ORDER
-    # ========================================================
-
-    order = db.session.get(
-        Order,
-        order_id
-    )
-
-    if not order:
-
-        return jsonify({
-            "success": False,
-            "message": "Order not found."
-        }), 404
-
-    # ========================================================
-    # SECURITY
-    # ========================================================
-
-    if order.delivery_person_id != rider.id:
-
-        return jsonify({
-            "success": False,
-            "message":
-                "This order is not assigned to you."
-        }), 403
-
-    # ========================================================
-    # DELIVERY MUST BE STARTED
-    # ========================================================
-
-    if order.status != "Started":
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Start delivery before completing the order."
-        }), 400
-
-    # ========================================================
-    # OTP CHECK
-    # ========================================================
-
-    if not order.otp:
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Delivery OTP is not available."
-        }), 400
-
-    if str(order.otp).strip() != entered_otp:
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Invalid OTP. Please try again."
-        }), 400
-
-    # ========================================================
-    # ONLINE PAYMENT SAFETY
-    # ========================================================
-
-    if (
-        order.payment_type == "Online"
-        and order.payment_status != "Paid"
-    ):
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Customer online payment is not completed."
-        }), 400
-
-    # ========================================================
-    # COMPLETE DELIVERY
-    # ========================================================
-
-    now = datetime.utcnow()
-
-    order.status = "Delivered"
-
-    order.delivered_time = now
-
-    # OTP cannot be reused
-    order.otp = None
-
-    # ========================================================
-    # CLEAR ASSIGNMENT STATE
-    # ========================================================
-
-    order.rider_response = "Accepted"
-
-    order.assignment_expires_at = None
-
-    # ========================================================
-    # RELEASE RIDER
-    # ========================================================
-
-    rider.last_seen = now
-
-    # Rider is now ready for another delivery.
-    from dispatch_service import rider_has_active_order
-    rider.is_available = bool(rider.is_active and rider.is_online and not rider_has_active_order(rider.id, exclude_order_id=order.id))
-
-    # ========================================================
-    # REWARD COINS
-    # ========================================================
-
-    coins_earned = 0
+        return fail("Invalid delivery partner.")
 
     try:
 
-        coins_earned = add_coins(
-            order.customer_id,
-            order.items_total,
-            order.id
-        ) or 0
+        # ====================================================
+        # LOCK ORDER
+        # ====================================================
 
-    except Exception as e:
-
-        print(
-            "REWARD COINS ERROR:",
-            e
+        order = (
+            Order.query
+            .filter_by(id=order_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
         )
 
-    # ========================================================
-    # SAVE DELIVERY
-    #
-    # IMPORTANT:
-    # We DO NOT assign the next order here.
-    # ========================================================
+        if not order:
+            return fail("Order not found.", 404)
 
-    try:
+        # ====================================================
+        # LOCK RIDER
+        # ====================================================
+
+        rider = (
+            DeliveryPerson.query
+            .filter_by(id=rider_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+
+        if not rider:
+            return fail("Delivery partner not found.", 404)
+
+        if not rider.is_active:
+            return fail("Delivery partner is inactive.", 403)
+
+        # ====================================================
+        # ORDER OWNERSHIP
+        # ====================================================
+
+        if order.delivery_person_id != rider.id:
+            return fail(
+                "This order is not assigned to you.",
+                403
+            )
+
+        # ====================================================
+        # PREVENT DUPLICATE DELIVERY
+        # ====================================================
+
+        if order.status == "Delivered":
+            return fail("Order has already been delivered.")
+
+        # ====================================================
+        # DELIVERY MUST BE STARTED
+        # ====================================================
+
+        if order.status != "Started":
+            return fail(
+                "Start delivery before completing the order."
+            )
+
+        if order.rider_response != "Accepted":
+            return fail(
+                "Delivery assignment is not accepted.",
+                409
+            )
+
+        # ====================================================
+        # RESTAURANT PICKUP VERIFICATION
+        # ====================================================
+
+        if order.pickup_status not in (
+            "qr_verified",
+            "restaurant_confirmed",
+            "picked_up"
+        ):
+            return fail(
+                "Please verify restaurant pickup first.",
+                409
+            )
+
+        # ====================================================
+        # DELIVERY OTP VERIFICATION
+        # ====================================================
+
+        if not order.otp:
+            return fail("Delivery OTP is not available.")
+
+        if not entered_otp:
+            return fail("Please enter the delivery OTP.")
+
+        if str(order.otp).strip() != entered_otp:
+            return fail("Invalid OTP. Please try again.")
+
+        # ====================================================
+        # ONLINE PAYMENT SAFETY
+        # ====================================================
+
+        if order.payment_type == "Online":
+
+            if (
+                order.payment_status != "Paid"
+                or not order.payment_verified
+            ):
+                return fail(
+                    "Customer online payment is not verified."
+                )
+
+        if order.payment_status == "Paid":
+
+            if not order.payment_verified:
+                return fail(
+                    "Customer payment verification is pending."
+                )
+
+        # ====================================================
+        # V6 RIDER EARNINGS SNAPSHOT
+        # ====================================================
+
+        earning_row = current_earning(order)
+
+        if earning_row is None:
+
+            return fail(
+                "Rider earnings snapshot is missing. "
+                "Please contact support.",
+                409
+            )
+
+        if earning_row.rider_id != rider.id:
+
+            return fail(
+                "Rider earnings ownership mismatch.",
+                409
+            )
+
+        if earning_row.status != "Accepted":
+
+            return fail(
+                "Rider earnings are not accepted.",
+                409
+            )
+
+        original_earning = earning_row.amount_paise
+
+        # ====================================================
+        # FINALIZE RIDER EARNINGS
+        #
+        # IMPORTANT:
+        # Do not calculate earnings again.
+        # Preserve original accepted earnings.
+        # ====================================================
+
+        finalize(order)
+
+        if earning_row.status != "Finalized":
+
+            return fail(
+                "Unable to finalize rider earnings.",
+                409
+            )
+
+        if earning_row.amount_paise != original_earning:
+
+            return fail(
+                "Rider earnings amount mismatch.",
+                409
+            )
+
+        # ====================================================
+        # COMPLETE DELIVERY
+        # ====================================================
+
+        now = datetime.utcnow()
+
+        order.status = "Delivered"
+
+        order.delivered_time = now
+
+        # OTP cannot be reused.
+        order.otp = None
+
+        # ====================================================
+        # CLEAR ASSIGNMENT STATE
+        # ====================================================
+
+        order.rider_response = "Accepted"
+
+        order.assignment_expires_at = None
+
+        # IMPORTANT:
+        # Keep delivery_person_id for history and settlement.
+
+        # ====================================================
+        # RELEASE RIDER
+        # ====================================================
+
+        rider.last_seen = now
+
+        rider.is_available = bool(
+            rider.is_active
+            and rider.is_online
+            and not rider_has_active_order(
+                rider.id,
+                exclude_order_id=order.id
+            )
+        )
+
+        # ====================================================
+        # CUSTOMER REWARD COINS
+        # ====================================================
+
+        coins_earned = 0
+
+        if order.customer_id:
+
+            coins_earned = add_coins(
+
+
+                order.customer_id,
+                order.items_total,
+                order.id,
+                commit=False
+            ) or 0
+
+        # ====================================================
+        # PREPARE RESPONSE
+        # ====================================================
+
+        response_data = {
+
+            "success": True,
+
+            "message": "Order delivered successfully.",
+
+            "order": {
+                "id": order.id,
+                "order_id": order.order_id,
+                "status": order.status,
+
+                **earning_payload(order),
+
+                "earnings_status": earning_row.status
+            },
+
+            "coins_earned": coins_earned,
+
+            "next_order_assigned": False,
+
+            "next_order": None,
+
+            "rider": {
+                "id": rider.id,
+                "is_available": rider.is_available,
+                "is_online": rider.is_online
+            }
+        }
+
+        # ====================================================
+        # SAVE DELIVERY AND EARNINGS
+        # ====================================================
 
         db.session.commit()
 
-    except Exception as e:
+    except Exception:
 
         db.session.rollback()
 
-        print(
-            "❌ DELIVERY COMPLETE DB ERROR:",
-            e
+        app.logger.exception(
+            "Delivery completion failed: order=%s",
+            order_id
         )
 
         return jsonify({
             "success": False,
-            "message":
-                "Unable to complete delivery."
+            "message": "Unable to complete delivery."
         }), 500
 
     # ========================================================
-    # LOG
+    # LIVE CUSTOMER / RESTAURANT UPDATE
     # ========================================================
 
-    print(
-        "========================================"
-    )
-
-    print(
-        "✅ DELIVERY COMPLETED"
-    )
-
-    print(
-        "ORDER:",
-        order.order_id
-    )
-
-    print(
-        "RIDER:",
-        rider.id,
-        rider.name
-    )
-
-    print(
-        "STATUS:",
-        order.status
-    )
-
-    print(
-        "RIDER AVAILABLE:",
-        rider.is_available
-    )
-
-    print(
-        "NEXT ORDER:",
-        "NOT ASSIGNED IN COMPLETE ROUTE"
-    )
-
-    print(
-        "========================================"
-    )
-
-    # ========================================================
-    # RESPONSE
-    # ========================================================
-
-    return jsonify({
-
-        "success": True,
-
-        "message":
-            "Order delivered successfully.",
-
-        "order": {
-
-            "id":
-                order.id,
-
-            "order_id":
-                order.order_id,
-
-            "status":
-                order.status
-        },
-
-        "coins_earned":
-            coins_earned,
-
-        "next_order_assigned":
-            False,
-
-        "next_order":
-            None,
-
-        "rider": {
-
-            "id":
-                rider.id,
-
-            "is_available":
-                rider.is_available,
-
-            "is_online":
-                rider.is_online
-        }
-    }), 200
-
-
-
-
-@app.route(
-    "/api/delivery/history",
-    methods=["GET"]
-)
-def api_delivery_history():
-
-    # ========================================================
-    # RIDER
-    # ========================================================
-
-    rider_id = request.args.get(
-        "rider_id",
-        type=int
-    )
-
-    if not rider_id:
-        return jsonify({
-            "success": False,
-            "message": "Rider ID required."
-        }), 400
-
-
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
-
-    if not rider:
-        return jsonify({
-            "success": False,
-            "message": "Delivery partner not found."
-        }), 404
-
-
-    # ========================================================
-    # INDIA DATE
-    # ========================================================
-
-    india_tz = ZoneInfo("Asia/Kolkata")
-    utc_tz = ZoneInfo("UTC")
-
-    now_india = datetime.now(
-        india_tz
-    )
-
-    today = now_india.date()
-
-    yesterday = (
-        today - timedelta(days=1)
-    )
-
-
-    # ========================================================
-    # COMPLETED / HISTORY ORDERS
-    # ========================================================
-
-    history = (
-
-        Order.query
-
-        .filter(
-
-            Order.delivery_person_id == rider.id,
-
-            Order.status.in_([
-                "Delivered",
-                "Customer Not Available"
-            ])
-
-        )
-
-        .order_by(
-            Order.updated_at.desc()
-        )
-
-        .all()
-
-    )
-
-
-    # ========================================================
-    # SERIALIZE ORDERS
-    # ========================================================
-
-    orders_data = []
-
-
-    for order in history:
-
-        restaurant = getattr(
-            order,
-            "restaurant",
-            None
-        )
-
-
-        # ====================================================
-        # ORDER TIME
-        # ====================================================
-
-        raw_order_time = (
-
-            order.delivered_time
-            or order.updated_at
-            or order.created_at
-
-        )
-
-
-        order_time_india = None
-        order_date = None
-
-
-        if raw_order_time:
-
-            try:
-
-                # DB timestamps assumed naive UTC
-                utc_time = raw_order_time.replace(
-                    tzinfo=utc_tz
-                )
-
-                order_time_india = (
-                    utc_time.astimezone(
-                        india_tz
-                    )
-                )
-
-                order_date = (
-                    order_time_india.date()
-                )
-
-            except Exception as error:
-
-                print(
-                    "⚠️ HISTORY DATE ERROR:",
-                    order.id,
-                    error
-                )
-
-
-        # ====================================================
-        # DAY CATEGORY
-        # ====================================================
-
-        if order_date == today:
-
-            day_category = "Today"
-
-        elif order_date == yesterday:
-
-            day_category = "Yesterday"
-
-        else:
-
-            day_category = "Older"
-
-
-        # ====================================================
-        # CUSTOMER ADDRESS
-        # ====================================================
-
-        address_parts = [
-
-            getattr(
-                order,
-                "house_no",
-                None
-            ),
-
-            getattr(
-                order,
-                "landmark",
-                None
-            ),
-
-            getattr(
-                order,
-                "city",
-                None
-            ),
-
-            getattr(
-                order,
-                "state",
-                None
-            ),
-
-            getattr(
-                order,
-                "pincode",
-                None
-            ),
-
-        ]
-
-
-        address = ", ".join(
-
-            str(part).strip()
-
-            for part in address_parts
-
-            if part
-            and str(part).strip()
-
-        )
-
-
-        # ====================================================
-        # ITEMS
-        # ====================================================
-
-        items_data = []
-
-
-        try:
-
-            for item in order.items:
-
-                items_data.append({
-
-                    "id":
-                        getattr(
-                            item,
-                            "id",
-                            None
-                        ),
-
-                    "name":
-                        getattr(
-                            item,
-                            "name",
-                            ""
-                        ),
-
-                    "quantity":
-                        int(
-                            getattr(
-                                item,
-                                "quantity",
-                                0
-                            )
-                            or 0
-                        ),
-
-                    "price":
-                        float(
-                            getattr(
-                                item,
-                                "price",
-                                0
-                            )
-                            or 0
-                        ),
-
-                })
-
-        except Exception as error:
-
-            print(
-                "⚠️ HISTORY ITEMS ERROR:",
-                order.id,
-                error
-            )
-
-            items_data = []
-
-
-        # ====================================================
-        # PAYMENT TYPE
-        # ====================================================
-
-        payment_type_raw = str(
-            order.payment_type or ""
-        ).strip()
-
-        payment_type = (
-            payment_type_raw.lower()
-        )
-
-
-        if payment_type in [
-            "cod",
-            "cash",
-            "cash on delivery",
-            "cash_on_delivery"
-        ]:
-
-            payment_category = "COD"
-
-        elif payment_type in [
-            "online",
-            "online payment",
-            "online_payment",
-            "upi",
-            "razorpay",
-            "prepaid",
-            "paid online"
-        ]:
-
-            payment_category = "Online"
-
-        else:
-
-            payment_category = (
-                payment_type_raw
-                if payment_type_raw
-                else "Unknown"
-            )
-
-
-        # ====================================================
-        # ORDER DATA
-        # ====================================================
-
-        orders_data.append({
-
-            "id":
-                order.id,
-
-            "order_id":
-                order.order_id or "",
-
-            "status":
-                order.status or "",
-
-            "day_category":
-                day_category,
-
-
-            # --------------------------------------------
-            # Restaurant
-            # --------------------------------------------
-
-            "restaurant": {
-
-                "id":
-                    restaurant.id
-                    if restaurant
-                    else None,
-
-                "name":
-                    restaurant.name
-                    if restaurant
-                    else "",
-
-                "phone":
-                    getattr(
-                        restaurant,
-                        "phone",
-                        ""
-                    )
-                    if restaurant
-                    else "",
-
+    try:
+
+        socketio.emit(
+            "order_status_update",
+            {
+                "order_id": order.order_id,
+                "status": order.status,
+                "pickup_status": order.pickup_status,
+                "delivery_person_id": rider.id
             },
-
-
-            # --------------------------------------------
-            # Customer
-            # --------------------------------------------
-
-            "customer": {
-
-                "name":
-                    order.customer_name or "",
-
-                "phone":
-                    order.phone or "",
-
-                "address":
-                    address,
-
-            },
-
-
-            # --------------------------------------------
-            # Delivery
-            # --------------------------------------------
-
-            "distance_km":
-                float(
-                    order.distance_km
-                    or 0
-                ),
-
-            "delivery_charge":
-                float(
-                    order.delivery_charge
-                    or 0
-                ),
-
-
-            # --------------------------------------------
-            # Payment
-            # --------------------------------------------
-
-            "final_total":
-                float(
-                    order.final_total
-                    or 0
-                ),
-
-            "payment_type":
-                payment_category,
-
-            "payment_type_raw":
-                payment_type_raw,
-
-            "payment_status":
-                getattr(
-                    order,
-                    "payment_status",
-                    None
-                ),
-
-
-            # --------------------------------------------
-            # Items
-            # --------------------------------------------
-
-            "items":
-                items_data,
-
-
-            # --------------------------------------------
-            # Times
-            # --------------------------------------------
-
-            "created_at":
-                order.created_at.isoformat()
-                if order.created_at
-                else None,
-
-            "delivered_time":
-                order.delivered_time.isoformat()
-                if order.delivered_time
-                else None,
-
-            "display_time":
-                (
-                    order_time_india
-                    .isoformat()
-                    if order_time_india
-                    else None
-                ),
-
-        })
-
-
-    # ========================================================
-    # DELIVERED ORDERS ONLY
-    # ========================================================
-
-    delivered_orders = [
-
-        order
-
-        for order in history
-
-        if order.status == "Delivered"
-
-    ]
-
-
-    # ========================================================
-    # TOTAL STATS
-    # ========================================================
-
-    total_deliveries = len(
-        delivered_orders
-    )
-
-
-    total_earnings = 0.0
-    total_order_value = 0.0
-
-    cod_orders_count = 0
-    online_orders_count = 0
-
-    cash_collected = 0.0
-    online_amount = 0.0
-
-
-    # ========================================================
-    # CALCULATE TOTALS
-    # ========================================================
-
-    for order in delivered_orders:
-
-        payment_type = str(
-            order.payment_type or ""
-        ).strip().lower()
-
-
-        final_total = float(
-            order.final_total or 0
+            room=f"order_{order.order_id}"
         )
 
+    except Exception:
 
-        delivery_charge = float(
-            order.delivery_charge or 0
+        app.logger.exception(
+            "Delivery completion socket update failed"
         )
 
-
-        total_order_value += (
-            final_total
-        )
-
-
-        total_earnings += (
-            delivery_charge
-        )
-
-
-        # ----------------------------------------------------
-        # COD
-        # ----------------------------------------------------
-
-        if payment_type in [
-            "cod",
-            "cash",
-            "cash on delivery",
-            "cash_on_delivery"
-        ]:
-
-            cod_orders_count += 1
-
-            cash_collected += (
-                final_total
-            )
-
-
-        # ----------------------------------------------------
-        # ONLINE
-        # ----------------------------------------------------
-
-        elif payment_type in [
-            "online",
-            "online payment",
-            "online_payment",
-            "upi",
-            "razorpay",
-            "prepaid",
-            "paid online"
-        ]:
-
-            online_orders_count += 1
-
-            online_amount += (
-                final_total
-            )
-
-
-        else:
-
-            print(
-                "⚠️ HISTORY UNKNOWN PAYMENT TYPE:",
-                order.id,
-                order.order_id,
-                repr(order.payment_type)
-            )
-
-
     # ========================================================
-    # TODAY STATS
+    # DELIVERY LOG
     # ========================================================
 
-    today_delivered_orders = []
-
-
-    for order in delivered_orders:
-
-        if not order.delivered_time:
-            continue
-
-
-        try:
-
-            delivered_utc = (
-                order.delivered_time.replace(
-                    tzinfo=utc_tz
-                )
-            )
-
-            delivered_india = (
-                delivered_utc.astimezone(
-                    india_tz
-                )
-            )
-
-
-            if delivered_india.date() == today:
-
-                today_delivered_orders.append(
-                    order
-                )
-
-        except Exception as error:
-
-            print(
-                "⚠️ TODAY HISTORY ERROR:",
-                order.id,
-                error
-            )
-
-
-    today_deliveries = len(
-        today_delivered_orders
-    )
-
-
-    today_earnings = sum(
-
-        float(
-            order.delivery_charge
-            or 0
-        )
-
-        for order in today_delivered_orders
-
-    )
-
-
-    # ========================================================
-    # CUSTOMER NOT AVAILABLE COUNT
-    # ========================================================
-
-    failed_deliveries = len([
-
-        order
-
-        for order in history
-
-        if order.status
-        == "Customer Not Available"
-
-    ])
-
-
-    # ========================================================
-    # DEBUG
-    # ========================================================
-
-    print("\n====================================")
-    print("📜 DELIVERY HISTORY")
+    print("\n========================================")
+    print("DELIVERY COMPLETED")
+    print("ORDER:", order.order_id)
     print("RIDER:", rider.id, rider.name)
-    print("TOTAL DELIVERED:", total_deliveries)
-    print("TODAY DELIVERED:", today_deliveries)
-    print("TOTAL EARNINGS:", total_earnings)
-    print("TOTAL ORDER VALUE:", total_order_value)
-    print("COD ORDERS:", cod_orders_count)
-    print("ONLINE ORDERS:", online_orders_count)
-    print("CASH COLLECTED:", cash_collected)
-    print("ONLINE AMOUNT:", online_amount)
-    print("FAILED:", failed_deliveries)
-    print("====================================\n")
+    print("STATUS:", order.status)
+    print("RIDER AVAILABLE:", rider.is_available)
+    print("CUSTOMER DELIVERY CHARGE:", order.delivery_charge)
+    print("RIDER EARNINGS:", original_earning / 100)
+    print("EARNINGS STATUS: Finalized")
+    print("COINS EARNED:", coins_earned)
+    print("NEXT ORDER: HANDLED BY WORKER")
+    print("========================================\n")
+
+    return jsonify(response_data), 200
 
 
-    # ========================================================
-    # RESPONSE
-    # ========================================================
-
-    return jsonify({
-
-        "success": True,
-
-
-        # ====================================================
-        # RIDER
-        # ====================================================
-
-        "rider": {
-
-            "id":
-                rider.id,
-
-            "name":
-                rider.name or "",
-
-        },
-
-
-        # ====================================================
-        # TOTAL STATS
-        # ====================================================
-
-        "stats": {
-
-            "total_deliveries":
-                total_deliveries,
-
-            "today_deliveries":
-                today_deliveries,
-
-            "total_earnings":
-                round(
-                    total_earnings,
-                    2
-                ),
-
-            "today_earnings":
-                round(
-                    today_earnings,
-                    2
-                ),
-
-            "total_order_value":
-                round(
-                    total_order_value,
-                    2
-                ),
-
-            "cod_orders":
-                cod_orders_count,
-
-            "online_orders":
-                online_orders_count,
-
-            "cash_collected":
-                round(
-                    cash_collected,
-                    2
-                ),
-
-            "online_amount":
-                round(
-                    online_amount,
-                    2
-                ),
-
-            "failed_deliveries":
-                failed_deliveries,
-
-        },
-
-
-        # ====================================================
-        # ORDERS
-        # ====================================================
-
-        "count":
-            len(
-                orders_data
-            ),
-
-        "orders":
-            orders_data,
-
-    }), 200
-
+# Add these new functions to app.py alongside the replacement routes.
+def delivery_order_json_v5(order):
+    from dispatch_service import current_assignment_attempt
+    result = delivery_order_json(order)
+    attempt = current_assignment_attempt(order)
+    result.update(assignment_attempt_id=attempt.id if attempt else None,
+                  pickup_status=order.pickup_status,
+                  payment_source=order.payment_source,
+                  payment_verified=bool(order.payment_verified),
+                  can_request_reassignment=(order.status == 'Out for Delivery' and order.rider_response == 'Accepted' and order.pickup_status in ('waiting', 'verification_started')))
+    return result
 
 
 @app.route(
@@ -34114,204 +34249,290 @@ def api_delivery_settlement():
 
     }), 200
 
+
+
 @app.route(
     "/api/delivery/settlement/submit",
     methods=["POST"]
 )
+@csrf.exempt
 def submit_delivery_settlement():
+
+    # ==========================================
+    # VALIDATE REQUEST
+    # ==========================================
 
     data = request.get_json(silent=True) or {}
 
-    rider_id = data.get("rider_id")
-    settlement_id = data.get("settlement_id")
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "message": "Invalid request."
+        }), 400
 
-    if not rider_id:
+    try:
+
+        rider_id = int(data.get("rider_id") or 0)
+        settlement_id = int(data.get("settlement_id") or 0)
+
+    except (ValueError, TypeError):
+
+        return jsonify({
+            "success": False,
+            "message": "Invalid rider or settlement ID."
+        }), 400
+
+    if rider_id <= 0:
+
         return jsonify({
             "success": False,
             "message": "Rider ID is required."
         }), 400
 
-    if not settlement_id:
+    if settlement_id <= 0:
+
         return jsonify({
             "success": False,
             "message": "Settlement ID is required."
         }), 400
 
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
+    def fail(message, status=400):
 
-    if not rider:
+        db.session.rollback()
+
         return jsonify({
             "success": False,
-            "message": "Rider not found."
-        }), 404
+            "message": message
+        }), status
 
-    # IMPORTANT:
-    # Load the exact batch shown to the rider.
-    # Do NOT rebuild today's settlement here.
-    settlement = db.session.get(
-        RiderSettlement,
-        settlement_id
-    )
+    try:
 
-    if not settlement:
-        return jsonify({
-            "success": False,
-            "message": "Settlement not found."
-        }), 404
+        # ==========================================
+        # VALIDATE RIDER
+        # ==========================================
 
-    # Security: settlement must belong to this rider
-    if settlement.rider_id != rider.id:
-        return jsonify({
-            "success": False,
-            "message": "This settlement does not belong to this rider."
-        }), 403
+        rider = db.session.get(
+            DeliveryPerson,
+            rider_id
+        )
 
-    current_status = str(
-        settlement.status or ""
-    ).strip().lower()
+        if not rider:
+            return fail("Rider not found.", 404)
 
-    if current_status == "submitted":
-        return jsonify({
+        if not rider.is_active:
+            return fail("Delivery partner is inactive.", 403)
+
+        # ==========================================
+        # LOCK EXACT SETTLEMENT BATCH
+        # ==========================================
+
+        settlement = (
+            RiderSettlement.query
+            .filter_by(id=settlement_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+
+        if not settlement:
+            return fail("Settlement not found.", 404)
+
+        # ==========================================
+        # OWNERSHIP VALIDATION
+        # ==========================================
+
+        if settlement.rider_id != rider.id:
+
+            return fail(
+                "This settlement does not belong to this rider.",
+                403
+            )
+
+        current_status = str(
+            settlement.status or ""
+        ).strip().lower()
+
+        # ==========================================
+        # DUPLICATE SUBMISSION PROTECTION
+        # ==========================================
+
+        if current_status == "submitted":
+
+            response_data = {
+                "success": True,
+                "message": (
+                    f"Batch #{settlement.batch_no} "
+                    "is already submitted."
+                ),
+                "settlement": {
+                    "id": settlement.id,
+                    "batch_no": int(
+                        settlement.batch_no or 1
+                    ),
+                    "status": settlement.status
+                }
+            }
+
+            db.session.rollback()
+
+            return jsonify(response_data), 200
+
+        # ==========================================
+        # VERIFIED BATCH PROTECTION
+        # ==========================================
+
+        if current_status == "verified":
+
+            return fail(
+                f"Batch #{settlement.batch_no} "
+                "is already verified."
+            )
+
+        if current_status != "pending":
+
+            return fail(
+                "Only a Pending settlement can be submitted."
+            )
+
+        if int(settlement.total_deliveries or 0) <= 0:
+
+            return fail(
+                "No deliveries available to submit."
+            )
+
+        # ==========================================
+        # PRESERVE EXISTING FINANCIAL AMOUNTS
+        # ==========================================
+
+        cash_to_submit = round(
+            float(settlement.cash_to_submit or 0),
+            2
+        )
+
+        platform_to_pay = round(
+            float(settlement.platform_to_pay or 0),
+            2
+        )
+
+        rider_earnings = round(
+            float(settlement.rider_earnings or 0),
+            2
+        )
+
+        now_utc = datetime.utcnow()
+
+        # ==========================================
+        # MARK CURRENT BATCH AS SUBMITTED
+        # ==========================================
+
+        settlement.status = "Submitted"
+        settlement.submitted_at = now_utc
+        settlement.updated_at = now_utc
+
+        # ==========================================
+        # PREPARE RESPONSE BEFORE COMMIT
+        # ==========================================
+
+        response_data = {
             "success": True,
             "message": (
                 f"Batch #{settlement.batch_no} "
-                f"is already submitted."
+                "submitted successfully."
             ),
             "settlement": {
                 "id": settlement.id,
+
                 "batch_no": int(
                     settlement.batch_no or 1
                 ),
-                "status": settlement.status
+
+                "date": (
+                    settlement.settlement_date.isoformat()
+                    if settlement.settlement_date
+                    else None
+                ),
+
+                "status": settlement.status,
+
+                "total_deliveries": int(
+                    settlement.total_deliveries or 0
+                ),
+
+                "cash_to_submit": cash_to_submit,
+
+                "platform_to_pay": platform_to_pay,
+
+                "rider_earnings": rider_earnings,
+
+                "submitted_at": (
+                    settlement.submitted_at.isoformat()
+                )
             }
-        }), 200
+        }
 
-    if current_status == "verified":
+        # ==========================================
+        # SINGLE DATABASE COMMIT
+        # ==========================================
+
+        db.session.commit()
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Settlement submission failed: rider=%s settlement=%s",
+            rider_id,
+            settlement_id
+        )
+
         return jsonify({
             "success": False,
             "message": (
-                f"Batch #{settlement.batch_no} "
-                f"is already verified."
+                "Unable to submit settlement. "
+                "Please try again."
             )
-        }), 400
-
-    if current_status != "pending":
-        return jsonify({
-            "success": False,
-            "message": (
-                "Only a Pending settlement "
-                "can be submitted."
-            )
-        }), 400
-
-    if int(
-        settlement.total_deliveries or 0
-    ) <= 0:
-        return jsonify({
-            "success": False,
-            "message": (
-                "No deliveries available "
-                "to submit."
-            )
-        }), 400
-
-    now_utc = datetime.utcnow()
+        }), 500
 
     # ==========================================
-    # FREEZE EXACT BATCH
+    # SUCCESS LOG
     # ==========================================
-
-    settlement.status = "Submitted"
-    settlement.submitted_at = now_utc
-    settlement.updated_at = now_utc
-
-    db.session.commit()
 
     print("\n====================================")
-    print("✅ RIDER SETTLEMENT SUBMITTED")
-    print("RIDER:", rider.id)
-    print("SETTLEMENT ID:", settlement.id)
-    print("DATE:", settlement.settlement_date)
-    print("BATCH:", settlement.batch_no)
-    print(
-        "DELIVERIES:",
-        settlement.total_deliveries
-    )
-    print(
-        "CASH TO SUBMIT:",
-        settlement.cash_to_submit
-    )
-    print(
-        "PLATFORM TO PAY:",
-        settlement.platform_to_pay
-    )
-    print(
-        "SUBMITTED AT:",
-        settlement.submitted_at
-    )
+    print("RIDER SETTLEMENT SUBMITTED")
+    print("RIDER:", rider_id)
+    print("SETTLEMENT ID:", settlement_id)
+    print("BATCH:", response_data["settlement"]["batch_no"])
+    print("DELIVERIES:", response_data["settlement"]["total_deliveries"])
+    print("RIDER EARNINGS:", rider_earnings)
+    print("CASH TO SUBMIT:", cash_to_submit)
+    print("PLATFORM TO PAY:", platform_to_pay)
+    print("SUBMITTED AT:", response_data["settlement"]["submitted_at"])
     print("====================================\n")
 
-    return jsonify({
-        "success": True,
-        "message": (
-            f"Batch #{settlement.batch_no} "
-            f"submitted successfully."
-        ),
-        "settlement": {
-            "id": settlement.id,
-            "batch_no": int(
-                settlement.batch_no or 1
-            ),
-            "date": (
-                settlement.settlement_date.isoformat()
-                if settlement.settlement_date
-                else None
-            ),
-            "status": settlement.status,
-            "total_deliveries": int(
-                settlement.total_deliveries or 0
-            ),
-            "cash_to_submit": round(
-                float(
-                    settlement.cash_to_submit or 0
-                ),
-                2
-            ),
-            "platform_to_pay": round(
-                float(
-                    settlement.platform_to_pay or 0
-                ),
-                2
-            ),
-            "submitted_at": (
-                settlement.submitted_at.isoformat()
-                if settlement.submitted_at
-                else None
-            )
-        }
-    }), 200
+    return jsonify(response_data), 200
+
+
+
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
 @app.route("/admin/rider-settlements")
 def admin_rider_settlements():
 
+    # ==========================================
+    # ADMIN AUTHENTICATION
+    # ==========================================
+
+    if not session.get("admin_logged_in"):
+        return redirect(url_for("admin_login"))
+
     india_tz = ZoneInfo("Asia/Kolkata")
 
-    today_date = (
-        datetime
-        .now(india_tz)
-        .date()
-    )
+    today_date = datetime.now(india_tz).date()
 
     riders = (
         DeliveryPerson.query
-        .order_by(
-            DeliveryPerson.name.asc()
-        )
+        .order_by(DeliveryPerson.name.asc())
         .all()
     )
 
@@ -34326,14 +34547,12 @@ def admin_rider_settlements():
 
     for rider in riders:
 
-        # Build/update current rider settlement first.
-        build_rider_daily_settlement(
-            rider.id
-        )
+        # Build/update current rider settlement.
+        build_rider_daily_settlement(rider.id)
 
-        # Show:
-        # - every Submitted batch from any date
-        # - today's non-empty Pending / Submitted / Verified batches
+        # Show all Submitted batches and today's
+        # non-empty settlement batches.
+
         settlements = (
             RiderSettlement.query
             .filter(
@@ -34343,7 +34562,8 @@ def admin_rider_settlements():
                         RiderSettlement.status
                     ) == "submitted",
                     db.and_(
-                        RiderSettlement.settlement_date == today_date,
+                        RiderSettlement.settlement_date
+                        == today_date,
                         RiderSettlement.total_deliveries > 0
                     )
                 )
@@ -34394,38 +34614,35 @@ def admin_rider_settlements():
             total_deliveries += deliveries
 
             if status == "submitted":
+
                 total_cash_to_collect += cash_to_submit
                 total_platform_to_pay += platform_to_pay
 
             batch_data.append({
                 "settlement": settlement,
                 "cash_collected": round(
-                    cash_collected,
-                    2
+                    cash_collected, 2
                 ),
                 "online_amount": round(
-                    online_amount,
-                    2
+                    online_amount, 2
                 ),
                 "rider_earnings": round(
-                    rider_earnings,
-                    2
+                    rider_earnings, 2
                 ),
                 "cash_to_submit": round(
-                    cash_to_submit,
-                    2
+                    cash_to_submit, 2
                 ),
                 "platform_to_pay": round(
-                    platform_to_pay,
-                    2
+                    platform_to_pay, 2
                 ),
                 "deliveries": deliveries,
                 "status": status,
             })
 
-        # Keep one rider card, containing all its settlement batches.
-        # Skip riders with no visible settlement batches.
+        # One rider card containing all visible batches.
+
         if batch_data:
+
             rider_data.append({
                 "rider": rider,
                 "batches": batch_data,
@@ -34434,24 +34651,19 @@ def admin_rider_settlements():
     summary = {
         "total_deliveries": total_deliveries,
         "cash_collected": round(
-            total_cash_collected,
-            2
+            total_cash_collected, 2
         ),
         "online_amount": round(
-            total_online_amount,
-            2
+            total_online_amount, 2
         ),
         "rider_earnings": round(
-            total_rider_earnings,
-            2
+            total_rider_earnings, 2
         ),
         "cash_to_collect": round(
-            total_cash_to_collect,
-            2
+            total_cash_to_collect, 2
         ),
         "platform_to_pay": round(
-            total_platform_to_pay,
-            2
+            total_platform_to_pay, 2
         ),
     }
 
@@ -34467,177 +34679,280 @@ def admin_rider_settlements():
     "/api/admin/rider-settlement/<int:settlement_id>/verify",
     methods=["POST"]
 )
-def verify_rider_settlement(
-    settlement_id
-):
+def verify_rider_settlement(settlement_id):
 
-    settlement = db.session.get(
-        RiderSettlement,
-        settlement_id
-    )
+    # ==========================================
+    # ADMIN AUTHENTICATION
+    # ==========================================
 
-    if not settlement:
+    if not session.get("admin_logged_in"):
+
         return jsonify({
             "success": False,
-            "message": "Settlement not found."
-        }), 404
+            "message": "Admin authentication required."
+        }), 403
 
-    current_status = str(
-        settlement.status or ""
-    ).strip().lower()
+    try:
 
-    if current_status == "verified":
-        return jsonify({
-            "success": True,
-            "message": "Settlement already verified."
-        }), 200
+        # ==========================================
+        # LOCK SETTLEMENT
+        # ==========================================
 
-    # Only rider-submitted/frozen batches can be verified.
-    if current_status != "submitted":
-        return jsonify({
-            "success": False,
-            "message": (
+        settlement = (
+            RiderSettlement.query
+            .filter_by(id=settlement_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+
+        if not settlement:
+
+            db.session.rollback()
+
+            return jsonify({
+                "success": False,
+                "message": "Settlement not found."
+            }), 404
+
+        current_status = str(
+            settlement.status or ""
+        ).strip().lower()
+
+        # ==========================================
+        # DUPLICATE VERIFICATION PROTECTION
+        # ==========================================
+
+        if current_status == "verified":
+
+            db.session.rollback()
+
+            return jsonify({
+                "success": True,
+                "message": "Settlement already verified."
+            }), 200
+
+        # ==========================================
+        # ONLY SUBMITTED BATCHES CAN BE VERIFIED
+        # ==========================================
+
+        if current_status != "submitted":
+
+            message = (
                 f"Batch #{settlement.batch_no} "
                 "has not been submitted by the rider yet."
             )
-        }), 400
 
-    # Force oldest Submitted batch first.
-    older_submitted_batch = (
-        RiderSettlement.query
-        .filter(
-            RiderSettlement.rider_id
-            == settlement.rider_id,
+            db.session.rollback()
 
-            db.func.lower(
-                RiderSettlement.status
-            ) == "submitted",
+            return jsonify({
+                "success": False,
+                "message": message
+            }), 400
 
-            db.or_(
-                RiderSettlement.settlement_date
-                < settlement.settlement_date,
+        # ==========================================
+        # VERIFY OLDEST SUBMITTED BATCH FIRST
+        # ==========================================
 
-                db.and_(
+        older_submitted_batch = (
+            RiderSettlement.query
+            .filter(
+                RiderSettlement.rider_id
+                == settlement.rider_id,
+
+                db.func.lower(
+                    RiderSettlement.status
+                ) == "submitted",
+
+                db.or_(
                     RiderSettlement.settlement_date
-                    == settlement.settlement_date,
+                    < settlement.settlement_date,
 
-                    RiderSettlement.batch_no
-                    < settlement.batch_no
+                    db.and_(
+                        RiderSettlement.settlement_date
+                        == settlement.settlement_date,
+
+                        RiderSettlement.batch_no
+                        < settlement.batch_no
+                    )
                 )
             )
+            .order_by(
+                RiderSettlement.settlement_date.asc(),
+                RiderSettlement.batch_no.asc(),
+                RiderSettlement.id.asc()
+            )
+            .first()
         )
-        .order_by(
-            RiderSettlement.settlement_date.asc(),
-            RiderSettlement.batch_no.asc(),
-            RiderSettlement.id.asc()
-        )
-        .first()
-    )
 
-    if older_submitted_batch:
-        return jsonify({
-            "success": False,
-            "message": (
+        if older_submitted_batch:
+
+            message = (
                 f"Verify "
                 f"{older_submitted_batch.settlement_date.strftime('%d %b %Y')} "
                 f"Batch #{older_submitted_batch.batch_no} "
                 f"before Batch #{settlement.batch_no}."
             )
-        }), 400
 
-    data = (
-        request.get_json(
-            silent=True
-        )
-        or {}
-    )
+            db.session.rollback()
 
-    action = str(
-        data.get(
-            "action",
-            ""
-        )
-    ).strip().lower()
-
-    cash_to_submit = float(
-        settlement.cash_to_submit or 0
-    )
-
-    platform_to_pay = float(
-        settlement.platform_to_pay or 0
-    )
-
-    if cash_to_submit > 0:
-        if action != "collect":
             return jsonify({
                 "success": False,
-                "message": "Cash must be collected from rider."
+                "message": message
             }), 400
 
-    elif platform_to_pay > 0:
-        if action != "pay":
+        # ==========================================
+        # VALIDATE REQUEST
+        # ==========================================
+
+        data = request.get_json(silent=True) or {}
+
+        if not isinstance(data, dict):
+
+            db.session.rollback()
+
             return jsonify({
                 "success": False,
-                "message": "Rider payout must be completed."
+                "message": "Invalid request."
             }), 400
 
-    else:
-        if action != "clear":
-            return jsonify({
-                "success": False,
-                "message": "Invalid settlement action."
-            }), 400
+        action = str(
+            data.get("action", "")
+        ).strip().lower()
 
-    now_utc = datetime.utcnow()
-
-    settlement.status = "Verified"
-    settlement.submitted_at = (
-        settlement.submitted_at
-        or now_utc
-    )
-    settlement.verified_at = now_utc
-    settlement.updated_at = now_utc
-
-    db.session.commit()
-
-    if action == "collect":
-        message = (
-            f"₹{cash_to_submit:.2f} received. "
-            f"Batch {settlement.batch_no} verified."
+        cash_to_submit = float(
+            settlement.cash_to_submit or 0
         )
 
-    elif action == "pay":
-        message = (
-            f"₹{platform_to_pay:.2f} paid to rider. "
-            f"Batch {settlement.batch_no} verified."
+        platform_to_pay = float(
+            settlement.platform_to_pay or 0
         )
 
-    else:
-        message = (
-            f"Batch {settlement.batch_no} "
-            f"verified successfully."
+        # ==========================================
+        # VALIDATE SETTLEMENT ACTION
+        # ==========================================
+
+        if cash_to_submit > 0:
+
+            if action != "collect":
+
+                db.session.rollback()
+
+                return jsonify({
+                    "success": False,
+                    "message": (
+                        "Cash must be collected from rider."
+                    )
+                }), 400
+
+        elif platform_to_pay > 0:
+
+            if action != "pay":
+
+                db.session.rollback()
+
+                return jsonify({
+                    "success": False,
+                    "message": (
+                        "Rider payout must be completed."
+                    )
+                }), 400
+
+        else:
+
+            if action != "clear":
+
+                db.session.rollback()
+
+                return jsonify({
+                    "success": False,
+                    "message": "Invalid settlement action."
+                }), 400
+
+        # ==========================================
+        # FINALIZE SETTLEMENT
+        # ==========================================
+
+        now_utc = datetime.utcnow()
+
+        settlement.status = "Verified"
+
+        settlement.submitted_at = (
+            settlement.submitted_at or now_utc
         )
 
-    return jsonify({
-        "success": True,
-        "message": message,
-        "settlement": {
-            "id": settlement.id,
-            "batch_no": int(
-                settlement.batch_no or 1
-            ),
-            "rider_id": settlement.rider_id,
-            "status": settlement.status,
-            "cash_to_submit": cash_to_submit,
-            "platform_to_pay": platform_to_pay,
-            "verified_at": (
-                settlement.verified_at.isoformat()
-                if settlement.verified_at
-                else None
+        settlement.verified_at = now_utc
+        settlement.updated_at = now_utc
+
+        # ==========================================
+        # SUCCESS MESSAGE
+        # ==========================================
+
+        if action == "collect":
+
+            message = (
+                f"₹{cash_to_submit:.2f} received. "
+                f"Batch {settlement.batch_no} verified."
             )
-        }
-    }), 200
 
+        elif action == "pay":
+
+            message = (
+                f"₹{platform_to_pay:.2f} paid to rider. "
+                f"Batch {settlement.batch_no} verified."
+            )
+
+        else:
+
+            message = (
+                f"Batch {settlement.batch_no} "
+                "verified successfully."
+            )
+
+        # ==========================================
+        # PREPARE RESPONSE BEFORE COMMIT
+        # ==========================================
+
+        response_data = {
+            "success": True,
+            "message": message,
+            "settlement": {
+                "id": settlement.id,
+                "batch_no": int(
+                    settlement.batch_no or 1
+                ),
+                "rider_id": settlement.rider_id,
+                "status": settlement.status,
+                "cash_to_submit": cash_to_submit,
+                "platform_to_pay": platform_to_pay,
+                "verified_at": (
+                    settlement.verified_at.isoformat()
+                    if settlement.verified_at
+                    else None
+                )
+            }
+        }
+
+        db.session.commit()
+
+        return jsonify(response_data), 200
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Rider settlement verification failed: %s",
+            settlement_id
+        )
+
+        return jsonify({
+            "success": False,
+            "message": (
+                "Unable to verify settlement. "
+                "Please try again."
+            )
+        }), 500
 # ==========================================================
 # RIDER SETTLEMENT HISTORY
 # Add this route in samebackup.py near your other settlement APIs.
@@ -37820,6 +38135,7 @@ def restaurant_pickup_qr_image(restaurant_id):
         mimetype="image/png",
         download_name=f"{restaurant.name}_pickup_qr.png"
     )
+
 @app.route(
     "/api/delivery/order/<int:order_id>/pickup/verify-qr",
     methods=["POST"]
@@ -37853,7 +38169,7 @@ def verify_pickup_qr(order_id):
     # GET ORDER
     # =========================================================
 
-    order = db.session.get(Order, order_id)
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first()
 
     if not order:
         return jsonify({
@@ -37892,6 +38208,9 @@ def verify_pickup_qr(order_id):
             "success": False,
             "message": "This order is not assigned to you."
         }), 403
+
+    if order.rider_response != 'Accepted' or order.status not in ('Out for Delivery', 'Picked Up', 'Started'):
+        return jsonify(success=False, message='Accept the order first.'), 409
 
     # =========================================================
     # SECURITY CHECK 2
@@ -38196,7 +38515,7 @@ def start_pickup_verification(order_id):
             "message": "Rider ID is required."
         }), 400
 
-    order = Order.query.get(order_id)
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first()
 
     if not order:
         return jsonify({
@@ -38218,6 +38537,9 @@ def start_pickup_verification(order_id):
             "success": False,
             "message": "You are not assigned to this order."
         }), 403
+
+    if order.rider_response != 'Accepted' or order.status not in ('Out for Delivery', 'Picked Up', 'Started'):
+        return jsonify(success=False, message='Accept the order first.'), 409
 
     order_status = (
         str(order.status or "")
@@ -38259,7 +38581,6 @@ def start_pickup_verification(order_id):
         "message": "Pickup verification started.",
         "pickup_status": order.pickup_status
     }), 200
-
 @app.route("/admin/home-content")
 def admin_home_content():
     if not session.get("admin_logged_in"):
@@ -42043,6 +42364,17 @@ register_coupon_routes(
     admin_required,
     get_authenticated_customer
 )
+
+
+from rider_earnings_admin import register_rider_earnings_admin
+
+register_rider_earnings_admin(app)
+
+
+
+from surge_status import register_surge_status
+
+register_surge_status(app)
 # ==========================================================
 # RIDER APPLICATION ROUTE REGISTRATION
 # ==========================================================

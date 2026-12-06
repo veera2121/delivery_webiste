@@ -3562,3 +3562,24 @@ class RuchigoCouponRedemption(db.Model):
         db.Index('ix_ruchigo_coupon_customer', 'coupon_id', 'customer_id'),
         db.CheckConstraint('discount_amount > 0'),
     )
+
+
+# Append to models.py (uses existing db and datetime imports).
+class RiderEarningSettings(db.Model):
+    __tablename__ = 'rider_earning_settings'
+    location_id = db.Column(db.Integer, db.ForeignKey('delivery_location_settings.id'), primary_key=True)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+    config = db.Column(db.JSON, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class OrderRiderEarning(db.Model):
+    __tablename__ = 'order_rider_earnings'
+    attempt_id = db.Column(db.Integer, db.ForeignKey('delivery_assignment_attempts.id'), primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('order.id'), nullable=False, index=True)
+    rider_id = db.Column(db.Integer, db.ForeignKey('delivery_person.id'), nullable=False, index=True)
+    amount_paise = db.Column(db.Integer, nullable=False)
+    breakdown = db.Column(db.JSON, nullable=False)
+    pickup_km = db.Column(db.Float)
+    delivery_km = db.Column(db.Float)
+    status = db.Column(db.String(20), nullable=False)
+    finalized_at = db.Column(db.DateTime)

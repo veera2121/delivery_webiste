@@ -34,32 +34,55 @@ def calculate_coins(amount):
 # -------------------------
 # Add Coins After Order
 # -------------------------
-def add_coins(customer_id, amount, order_id):
+def add_coins(customer_id, amount, order_id, commit=True):
+
     if not customer_id:
         print(f"[add_coins] Invalid customer_id for order {order_id}")
         return 0
 
-    already = CoinLedger.query.filter_by(order_id=order_id).first()
+    already = CoinLedger.query.filter_by(
+        order_id=order_id
+    ).first()
+
     if already:
         print(f"[add_coins] Coins already added for order {order_id}")
         return 0
 
     setting = RewardSetting.query.first()
+
     if not setting:
         print("[add_coins] No RewardSetting found")
         return 0
 
-    coins = int((amount // setting.earn_per_rupees) * setting.earn_coins)
+    coins = int(
+        (amount // setting.earn_per_rupees)
+        * setting.earn_coins
+    )
+
     if coins <= 0:
-        print(f"[add_coins] Calculated coins 0 for order {order_id}")
         return 0
 
-    customer = Customer.query.get(customer_id)
+    customer = (
+        Customer.query
+        .filter_by(id=customer_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+
     if not customer:
-        print(f"[add_coins] Customer not found: {customer_id}")
+        return 0
+
+    # Recheck after locking the customer.
+    already = CoinLedger.query.filter_by(
+        order_id=order_id
+    ).first()
+
+    if already:
         return 0
 
     customer.coins = (customer.coins or 0) + coins
+
     customer.last_reward_coins = coins
 
     update_customer_badge(customer)
@@ -73,11 +96,18 @@ def add_coins(customer_id, amount, order_id):
 
     db.session.add(customer)
     db.session.add(log)
-    db.session.commit()
-    print(f"[add_coins] Added {coins} coins to customer {customer_id} for order {order_id}")
+
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
+
+    print(
+        f"[add_coins] Prepared {coins} coins "
+        f"for customer {customer_id}, order {order_id}"
+    )
+
     return coins
-
-
 # -------------------------
 # Redeem Coins
 # -------------------------

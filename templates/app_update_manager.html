@@ -1,18 +1,421 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RucHiGo | App Update Manager</title>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width, initial-scale=1">
+
+<title>App Update Manager | RucHiGo</title>
+
 <style>
-:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172c29;background:#f4f8f6}*{box-sizing:border-box}body{margin:0}.wrap{max-width:760px;margin:45px auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:15px}h1{font-size:26px;margin:0}a{color:#087c6b;text-decoration:none;font-weight:600}.panel{background:#fff;border:1px solid #e2ece8;border-radius:18px;padding:26px;margin-top:24px;box-shadow:0 10px 30px #173e3110}.sub{color:#61756f;font-size:14px;line-height:1.5}.field{margin-top:19px}label{display:block;font-weight:650;margin-bottom:8px}input[type=text],textarea{width:100%;border:1px solid #ccd9d5;border-radius:10px;padding:13px;font:inherit}textarea{resize:vertical;min-height:110px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}.toggle{display:flex;align-items:center;gap:12px;margin-top:22px}.toggle label{margin:0}.btn{display:block;background:#087c6b;color:white;border:0;border-radius:12px;padding:14px 20px;font:inherit;font-weight:700;cursor:pointer;margin-top:26px;width:100%}.alert{padding:12px;border-radius:10px;margin:12px 0;background:#e3f7ef}.error{background:#ffe9e8}.help{font-size:13px;color:#667b73;margin-top:6px}@media(max-width:520px){.cols{grid-template-columns:1fr}.panel{padding:18px}.top{align-items:flex-start;flex-direction:column}}
-</style></head><body><main class="wrap">
-<div class="top"><div><h1>📱 App Update Manager</h1><p class="sub">Manage Android customer app releases from your admin dashboard.</p></div><a href="{{ url_for('admin_dashboard') }}">← Admin Dashboard</a></div>
-{% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="alert {{ 'error' if category == 'error' else '' }}" role="alert">{{ message }}</div>{% endfor %}{% endwith %}
-<section class="panel"><form method="post" action="{{ url_for('app_updates.manage_app_updates') }}">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<div class="cols"><div class="field"><label for="latest">Latest published version</label><input id="latest" name="latest_version" type="text" required pattern="[0-9]+\.[0-9]+\.[0-9]+" value="{{ settings.latest_version if settings else '1.0.0' }}" placeholder="1.2.0"><div class="help">The newest version available on Google Play</div></div>
-<div class="field"><label for="minimum">Minimum supported version</label><input id="minimum" name="minimum_version" type="text" required pattern="[0-9]+\.[0-9]+\.[0-9]+" value="{{ settings.minimum_version if settings else '1.0.0' }}" placeholder="1.0.0"><div class="help">Older installed versions get a mandatory update popup</div></div></div>
-<div class="field"><label for="notes">Update message</label><textarea id="notes" name="update_message" maxlength="1000" required>{{ settings.update_message if settings else 'New RucHiGo features, performance improvements and bug fixes.' }}</textarea></div>
-<div class="toggle"><input id="enabled" name="enabled" type="checkbox" {% if settings and settings.enabled %}checked{% endif %}><label for="enabled">Enable update checks</label></div>
-<p class="sub">Optional update: installed version is below latest, but at least minimum. Mandatory update: installed version is below minimum. Raise minimum only after the new version is available to affected customers.</p>
-<button class="btn" type="submit">Save Update Settings</button></form></section>
-<p class="sub">API: <code>/api/app/version-policy</code>. Version changes take effect immediately after saving.</p>
-</main></body></html>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #f4f6f9;
+    color: #182230;
+    font-family: system-ui, sans-serif;
+}
+
+.container {
+    max-width: 1350px;
+    margin: auto;
+    padding: 24px;
+}
+
+.header {
+    background: #07533f;
+    color: white;
+    padding: 28px;
+    border-radius: 20px;
+    margin-bottom: 24px;
+}
+
+.header h1 {
+    margin: 0 0 8px;
+    font-size: 27px;
+}
+
+.header p {
+    margin: 0;
+    opacity: .85;
+    font-size: 14px;
+}
+
+.app-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.app-card {
+    background: white;
+    border: 1px solid #e5e7eb;
+    border-radius: 20px;
+    padding: 22px;
+    box-shadow: 0 5px 20px #00000006;
+}
+
+.app-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 22px;
+}
+
+.app-icon {
+    width: 52px;
+    height: 52px;
+    background: #f3f5f7;
+    border-radius: 15px;
+    display: grid;
+    place-items: center;
+    font-size: 27px;
+    flex-shrink: 0;
+}
+
+.app-heading h2 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.app-heading small {
+    color: #64748b;
+}
+
+.status {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    margin-top: 6px;
+}
+
+.active {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.inactive {
+    background: #f1f5f9;
+    color: #64748b;
+}
+
+.field {
+    margin-bottom: 17px;
+}
+
+label {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 7px;
+}
+
+input[type="text"],
+textarea {
+    width: 100%;
+    border: 1px solid #d8dee6;
+    background: #fafbfc;
+    padding: 12px;
+    border-radius: 10px;
+    font: inherit;
+    font-size: 14px;
+}
+
+input:focus,
+textarea:focus {
+    outline: 2px solid #087f5b33;
+    border-color: #087f5b;
+}
+
+textarea {
+    min-height: 120px;
+    resize: vertical;
+}
+
+.version-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.hint {
+    display: block;
+    color: #64748b;
+    font-size: 11px;
+    line-height: 1.5;
+    margin-top: 5px;
+}
+
+.toggle-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #f5f7f9;
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 20px;
+}
+
+.toggle-box label {
+    margin: 0;
+}
+
+.toggle-box input {
+    width: 19px;
+    height: 19px;
+    accent-color: var(--app-color);
+}
+
+.save-button {
+    border: none;
+    width: 100%;
+    background: var(--app-color);
+    color: white;
+    padding: 14px 10px;
+    border-radius: 12px;
+    font-weight: 750;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.save-button:hover {
+    filter: brightness(.93);
+}
+
+.flash {
+    padding: 15px;
+    border-radius: 12px;
+    margin-bottom: 16px;
+}
+
+.flash.success {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.flash.error {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.info {
+    background: white;
+    border-radius: 16px;
+    padding: 20px;
+    margin-top: 24px;
+    font-size: 13px;
+    line-height: 1.8;
+    color: #475569;
+}
+
+.info h3 {
+    color: #182230;
+    margin-top: 0;
+}
+
+@media (max-width: 1000px) {
+    .app-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 650px) {
+    .app-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .container {
+        padding: 14px;
+    }
+
+    .header {
+        padding: 20px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<main class="container">
+
+    <header class="header">
+        <h1>📱 App Update Manager</h1>
+        <p>
+            Manage customer, delivery and restaurant
+            partner app updates independently.
+        </p>
+    </header>
+
+    {% with messages = get_flashed_messages(
+        with_categories=true
+    ) %}
+        {% for category, message in messages %}
+            <div class="flash {{ category }}">
+                {{ message }}
+            </div>
+        {% endfor %}
+    {% endwith %}
+
+    <div class="app-grid">
+
+        {% for app in applications %}
+
+        {% set s = app.settings %}
+
+        <section class="app-card"
+                 style="--app-color: {{ app.color }}">
+
+            <div class="app-heading">
+
+                <div class="app-icon">
+                    {{ app.icon }}
+                </div>
+
+                <div>
+                    <h2>{{ app.name }}</h2>
+                    <small>Android version policy</small>
+
+                    <div>
+                        {% if s and s.enabled %}
+                            <span class="status active">
+                                ● Updates enabled
+                            </span>
+                        {% else %}
+                            <span class="status inactive">
+                                Updates disabled
+                            </span>
+                        {% endif %}
+                    </div>
+                </div>
+
+            </div>
+
+            <form method="POST">
+
+                {% if csrf_token is defined %}
+                    <input type="hidden"
+                           name="csrf_token"
+                           value="{{ csrf_token() }}">
+                {% endif %}
+
+                <input type="hidden"
+                       name="app_updates_token"
+                       value="{{ app_updates_token }}">
+
+                <input type="hidden"
+                       name="app_type"
+                       value="{{ app.type }}">
+
+                <div class="version-grid">
+
+                    <div class="field">
+
+                        <label>Latest version</label>
+
+                        <input type="text"
+                               name="latest_version"
+                               maxlength="30"
+                               placeholder="1.0.0"
+                               value="{{ s.latest_version if s else '1.0.0' }}"
+                               required>
+
+                        <small class="hint">
+                            Latest published app version
+                        </small>
+
+                    </div>
+
+                    <div class="field">
+
+                        <label>Minimum version</label>
+
+                        <input type="text"
+                               name="minimum_version"
+                               maxlength="30"
+                               placeholder="1.0.0"
+                               value="{{ s.minimum_version if s else '1.0.0' }}"
+                               required>
+
+                        <small class="hint">
+                            Older versions require updating
+                        </small>
+
+                    </div>
+
+                </div>
+
+                <div class="field">
+
+                    <label>Update notification message</label>
+
+                    <textarea
+                        name="update_message"
+                        maxlength="1000"
+                        required>{{ s.update_message if s else 'A new RucHiGo version is available. Update now to enjoy the latest improvements.' }}</textarea>
+
+                </div>
+
+                <div class="toggle-box">
+
+                    <input type="checkbox"
+                           id="enabled-{{ app.type }}"
+                           name="enabled"
+                           {% if s and s.enabled %}checked{% endif %}>
+
+                    <label for="enabled-{{ app.type }}">
+                        Enable update notifications
+                    </label>
+
+                </div>
+
+                <button type="submit"
+                        class="save-button">
+
+                    Save {{ app.name }} Settings
+
+                </button>
+
+            </form>
+
+        </section>
+
+        {% endfor %}
+
+    </div>
+
+    <section class="info">
+
+        <h3>How app updates work</h3>
+
+        <strong>Optional update:</strong>
+        Installed version is below the latest version,
+        but meets the minimum version.
+
+        <br>
+
+        <strong>Mandatory update:</strong>
+        Installed version is below the minimum version.
+
+        <br>
+
+        <strong>Disabled:</strong>
+        Update prompts are disabled for that application.
+
+        <br>
+
+        Publish the new app version before enabling
+        mandatory updates.
+
+    </section>
+
+</main>
+
+</body>
+</html>

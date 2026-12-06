@@ -2590,6 +2590,18 @@ color:#b91c1c;
 
             </a>
 
+            <a href="{{ url_for('rider_earnings_admin') }}"
+               class="rg-admin-card">
+
+                <span class="rg-admin-icon">🛵</span>
+
+                <div class="rg-admin-card-content">
+                    <strong>Rider Earnings &amp; Surge</strong>
+                    <small>Configure rider payouts, distance rates and incentives</small>
+                </div>
+
+            </a>
+
             <a href="{{ url_for('admin_min_delivery') }}"
                class="rg-admin-card">
 
@@ -2870,8 +2882,8 @@ color:#b91c1c;
 
         <div class="rg-admin-grid">
 
-            <a href="/admin/app-updates"
-               class="rg-admin-card">
+            <a href="{{ url_for('app_updates.manage_app_updates') }}"
+   class="rg-admin-card">
 
                 <span class="rg-admin-icon">📱</span>
 

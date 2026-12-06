@@ -61,9 +61,17 @@ def send_new_order_notification(rider, order):
         restaurant = getattr(order, 'restaurant', None)
         charge = getattr(order, 'delivery_charge', None)
         charge = 0 if charge is None else charge
-        earning = getattr(order, 'rider_earning', None)
+        from rider_earnings_service import payload
+        import json
+        earnings = payload(order)
+        earning = earnings['rider_earning']
         assigned = getattr(order, 'assigned_at', None)
+        from dispatch_service import current_assignment_attempt
+        attempt = current_assignment_attempt(order)
+        if not attempt or attempt.status != 'Pending':
+            return False
         data = {
+            'assignment_attempt_id': str(attempt.id),
             'type': 'new_order',
             'order_id': str(order.id),
             'order_number': str(order.order_id or ''),
@@ -78,14 +86,16 @@ def send_new_order_notification(rider, order):
             'address': str(order.address or ''),
             'distance': str(order.distance_km or 0),
             'delivery_charge': str(charge),
-            'rider_earning': '' if earning is None else str(earning),
+            'rider_earning': str(earning),
+            'earning_breakdown': json.dumps(earnings['earning_breakdown']),
+            'pickup_distance_km': str(earnings['pickup_distance_km'] or 0),
             'assignment_expires_at': expiry.isoformat().replace('+00:00', 'Z'),
             'assigned_at': _utc(assigned).isoformat().replace('+00:00', 'Z') if assigned else '',
             'rider_id': str(rider.id),
         }
         android = messaging.AndroidConfig(priority='high', ttl=timedelta(seconds=min(remaining, 2419200)))
         return bool(_send('New Delivery Order',
-                          f'Order #{order.order_id} | Delivery ₹{charge} | {order.distance_km or 0} km',
+                          f'Order #{order.order_id} | Earn ₹{earning} | {order.distance_km or 0} km',
                           'token', token, data, android))
     except Exception as exc:
         logger.warning('Delivery notification failed: %s', type(exc).__name__)
