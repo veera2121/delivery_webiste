@@ -19296,6 +19296,7 @@ from sqlalchemy import func
 
 
 
+
 @app.route("/employee/dashboard")
 def employee_dashboard():
 
@@ -19373,6 +19374,8 @@ def employee_dashboard():
     # ========================================================
 
     allowed_statuses = [
+        "Pending Payment",
+        "Assignment Pending",
         "Pending",
         "Accepted",
         "Preparing",
@@ -19384,6 +19387,7 @@ def employee_dashboard():
     ]
 
     active_statuses = [
+        "Assignment Pending",
         "Accepted",
         "Preparing",
         "Ready",
@@ -19559,6 +19563,16 @@ def employee_dashboard():
             if order.status == "Cancelled"
         ),
 
+        "today_payment_pending": sum(
+            1 for order in today_all_orders
+            if order.status == "Pending Payment"
+        ),
+
+        "today_assignment_pending": sum(
+            1 for order in today_all_orders
+            if order.status == "Assignment Pending"
+        ),
+
         "today_pending": sum(
             1 for order in today_all_orders
             if order.status == "Pending"
@@ -19713,6 +19727,7 @@ def employee_order_location_search():
         "results": results,
         "truncated": truncated
     })
+
 
 import random
 from datetime import datetime

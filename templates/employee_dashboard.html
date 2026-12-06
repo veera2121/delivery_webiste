@@ -1581,6 +1581,9 @@ a {
 
 }
 
+.status-Pending-Payment { color: #b45309 !important; }
+.status-Assignment-Pending { color: #7c3aed !important; }
+.payment-badge.PendingPayment { background: #fff7ed; color: #b45309; }
 </style>
 </head>
 
@@ -1749,6 +1752,8 @@ a {
             All Status
         </option>
 
+        <option value="Pending Payment">Pending Payment</option>
+        <option value="Assignment Pending">Assignment Pending</option>
         <option value="Pending">
             Pending
         </option>
@@ -2099,14 +2104,14 @@ a {
 
     <!-- PAYMENT -->
 
-    {% if order.payment_source == "Checkout" %}
+    {% if order.payment_status == "Paid" and order.payment_verified and order.payment_source == "Checkout" %}
 
         <span class="payment-badge Online">
             💳 Paid During Checkout
         </span>
 
 
-    {% elif order.payment_source == "DeliveryLink" %}
+    {% elif order.payment_status == "Paid" and order.payment_verified and order.payment_source == "DeliveryLink" %}
 
         <span class="payment-badge Online">
             🚚💳 Paid At Delivery
@@ -2122,16 +2127,18 @@ a {
 
 
     {% elif order.payment_type == "COD"
-          and order.payment_status == "Paid" %}
+          and order.payment_status == "Paid" and order.payment_verified %}
 
         <span class="payment-badge Online">
             💳 Paid Online After COD
         </span>
 
 
+    {% elif order.payment_status == "Paid" and order.payment_verified %}
+        <span class="payment-badge Online">Paid Online</span>
     {% else %}
 
-        <span class="payment-badge NotCollected">
+        <span class="payment-badge PendingPayment">
             ⚠ Payment Pending
         </span>
 
@@ -2197,6 +2204,9 @@ a {
     class="dp-cell"
 >
 
+    {% if order.status == 'Assignment Pending' %}
+        <span class="payment-badge" style="background:#f5f3ff;color:#7c3aed;">Waiting for rider acceptance</span><br>
+    {% endif %}
     {% if order.delivery_person %}
 
         <strong>
@@ -2252,11 +2262,14 @@ a {
         class="status-select"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled'] %}
+        {% if order.status in ['Delivered','Cancelled','Assignment Pending'] %}
         disabled
         {% endif %}
     >
 
+        {% if order.status in ['Pending Payment', 'Assignment Pending'] %}
+        <option value="{{ order.status }}" selected disabled>{{ order.status }}</option>
+        {% endif %}
         <option
             value="Pending"
             {% if order.status == 'Pending' %}
@@ -2337,7 +2350,7 @@ a {
         class="update-btn"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled'] %}
+        {% if order.status in ['Delivered','Cancelled','Assignment Pending'] %}
         disabled
         {% endif %}
     >
@@ -2351,7 +2364,7 @@ a {
         class="assign-select"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled'] %}
+        {% if order.status in ['Delivered','Cancelled','Pending Payment','Assignment Pending'] %}
         disabled
         {% endif %}
     >
@@ -2387,7 +2400,7 @@ a {
         class="assign-btn"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled'] %}
+        {% if order.status in ['Delivered','Cancelled','Pending Payment','Assignment Pending'] %}
         disabled
         {% endif %}
     >
@@ -3856,6 +3869,10 @@ document.addEventListener(
             select.value;
 
 
+        if (row.dataset.status === "Pending Payment" && status !== "Cancelled" && !confirm("Payment may still be pending. Verify the customer payment before proceeding. Change order status to " + status + "?")) {
+            return;
+        }
+
         updateButton.disabled =
             true;
 
@@ -3887,6 +3904,7 @@ document.addEventListener(
                     data.error ||
                     "Error updating"
                 );
+                updateButton.disabled = false;
 
                 return;
             }
@@ -3904,8 +3922,11 @@ document.addEventListener(
 
             if (statusCell) {
 
-                statusCell.innerHTML =
-                    data.new_status;
+                const heading = statusCell.querySelector("strong");
+                if (heading) heading.textContent = data.new_status;
+                statusCell.classList.remove("status-" + row.dataset.status.replace(/ /g, "-"));
+                statusCell.classList.add("status-" + data.new_status.replace(/ /g, "-"));
+                row.dataset.status = data.new_status;
 
             }
 
