@@ -1,0 +1,100 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery Assignment Center · RucHiGo</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#172b36;font:14px system-ui}main{max-width:1400px;margin:auto;padding:20px}header{background:#173d32;color:white;padding:24px;border-radius:16px}h1,h2,p{margin:0 0 10px}h1{font-size:25px}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:16px 0}.tile,article,section{background:white;border:1px solid #e0e6e5;border-radius:12px;padding:16px}.tile strong{display:block;font-size:28px}article{margin:12px 0}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.grow{flex:1}button,input,select,a.btn{font:inherit;padding:10px 14px;border:1px solid #cbd5d1;border-radius:8px;background:white;color:inherit}button,a.btn{cursor:pointer;text-decoration:none}button.primary{background:#168447;color:white;border:0}.muted{color:#62716e}.tag{display:inline-block;padding:5px 9px;border-radius:6px;background:#e8edf0}.Accepted,.Offer{color:#08753e;background:#e5f6eb}.Rejected{color:#b42318;background:#fce9e7}.Expired,.Ready{color:#925b08;background:#fff2d8}.Pending{color:#215ab5;background:#e8f0ff}details{margin-top:14px}summary{cursor:pointer;font-weight:600}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;margin-top:12px}td,th{text-align:left;padding:10px;border-bottom:1px solid #e8eceb;white-space:nowrap}.flash{padding:12px;background:#fff;border-left:4px solid #168447;margin:10px 0}@media(max-width:600px){main{padding:10px}header{padding:16px}h1{font-size:21px}}
+button:disabled{opacity:.6;cursor:wait}.assignment-toast{position:fixed;bottom:20px;right:20px;max-width:calc(100vw - 40px);padding:14px 20px;border-radius:10px;background:#173d32;color:white;box-shadow:0 4px 20px #0002;z-index:9999}.assignment-toast.error{background:#b42318}.updated{outline:2px solid #168447}
+</style></head><body><main><header id="assignment-header"><h1>Delivery Assignment Center</h1><p>RucHiGo Admin · Auto dispatch {{ 'ON' if enabled else 'OFF' }} · IST</p></header>
+{% for category,message in get_flashed_messages(with_categories=true) %}<div class="flash" data-category="{{ category }}" role="status">{{ message }}</div>{% endfor %}
+<div class="stats" id="assignment-stats">{% for key,label in [('waiting','Waiting for rider'),('pending','Pending offers'),('online','Fresh online riders'),('available','Marked available')] %}<div class="tile">{{ label }}<strong>{{ stats[key] }}</strong></div>{% endfor %}</div>
+<section><form method="get" class="row"><input name="q" value="{{ q }}" placeholder="Order ID" aria-label="Order ID"><select name="scope" aria-label="Order scope">{% for value,label in [('live','Live orders'),('today','Today'),('all','All history')] %}<option value="{{ value }}" {% if scope==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button>Search</button><button type="button" id="refresh-btn">Refresh</button><label><input type="checkbox" id="auto"> Auto refresh (5s)</label></form></section>
+<div id="assignment-orders">{% for o in pager.items %}{% set attempts=history.get(o.id,[]) %}{% set c=counters.get(o.id) %}<article id="order-{{ o.id }}" class="assignment-card"><div class="row"><div class="grow"><h2>{{ o.order_id or o.id }}</h2><p class="muted">{{ o.restaurant.name if o.restaurant else 'Unknown restaurant' }} · {{ ist(o.created_at) }}</p></div><span class="tag {{ o.status }}">{{ o.status }}</span></div><div class="stats"><div>Rider offers <strong>{{ attempts|length }}</strong></div><div>Searches since tracking <strong>{{ c.searches if c else '—' }}</strong></div><div>No eligible rider <strong>{{ c.no_candidates if c else '—' }}</strong></div><div>Admin retries <strong>{{ c.admin_retries if c else '—' }}</strong></div></div><p>Current rider: <strong>{{ names.get(o.delivery_person_id,'Not assigned') }}</strong> · Last search: {{ c.last_result if c else 'Not recorded' }} {% if c %}· {{ ist(c.last_search_at) }}{% endif %}</p>{% if o.status=='Ready' and not o.delivery_person_id %}<form method="post" class="retry-form" action="{{ url_for('assignment_center.retry',order_id=o.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="primary retry-btn">Retry assignment</button></form>{% endif %}<details><summary>View rider history ({{ attempts|length }})</summary><div class="scroll"><table><thead><tr><th>Attempt</th><th>Rider</th><th>Result</th><th>Offered</th><th>Expires</th><th>Resolved</th><th>Response</th></tr></thead><tbody>{% for a in attempts %}<tr><td>{{ loop.index }} (#{{ a.id }})</td><td>{{ names.get(a.rider_id,'Unknown') }} #{{ a.rider_id }}</td><td><span class="tag {{ a.status }}">{{ a.status }}</span></td><td>{{ ist(a.assigned_at) }}</td><td>{{ ist(a.expires_at) }}</td><td>{{ ist(a.resolved_at) }}</td><td>{{ ((a.resolved_at-a.assigned_at).total_seconds()|int|string)+'s' if a.resolved_at and a.assigned_at else '—' }}</td></tr>{% else %}<tr><td colspan="7">No recorded offers</td></tr>{% endfor %}</tbody></table></div></details></article>{% else %}<article>No matching orders.</article>{% endfor %}</div>
+<div class="row" id="assignment-pagination">{% if pager.has_prev %}<a class="btn" href="{{ url_for('assignment_center.index',page=pager.prev_num,q=q,scope=scope) }}">Previous</a>{% endif %}Page {{ pager.page }} of {{ pager.pages or 1 }}{% if pager.has_next %}<a class="btn" href="{{ url_for('assignment_center.index',page=pager.next_num,q=q,scope=scope) }}">Next</a>{% endif %}</div><section id="assignment-performance" style="margin-top:16px"><h2>Today's rider offer outcomes</h2><div class="scroll"><table><tr><th>Rider</th><th>Outcome</th><th>Offers</th></tr>{% for rid,status,count in performance %}<tr><td>{{ names.get(rid,'Unknown') }} #{{ rid }}</td><td>{{ status }}</td><td>{{ count }}</td></tr>{% endfor %}</table></div></section></main><script>
+(() => {
+  const auto = document.getElementById('auto');
+  const refresh = document.getElementById('refresh-btn');
+  let busy = false, toastTimer;
+  try { auto.checked = sessionStorage.getItem('assignmentAuto') === '1'; } catch (_) {}
+  auto.addEventListener('change', () => { try { sessionStorage.setItem('assignmentAuto', auto.checked ? '1' : '0'); } catch (_) {} });
+  function toast(message, error = false) {
+    document.querySelector('.assignment-toast')?.remove();
+    clearTimeout(toastTimer);
+    const el = document.createElement('div');
+    el.className = 'assignment-toast' + (error ? ' error' : '');
+    el.setAttribute('role', error ? 'alert' : 'status');
+    el.textContent = message;
+    document.body.append(el);
+    toastTimer = setTimeout(() => el.remove(), 5000);
+  }
+  async function parse(response) {
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    if (!doc.getElementById('assignment-orders')) throw new Error('Admin dashboard unavailable. Check login.');
+    return doc;
+  }
+  async function latest() {
+    return parse(await fetch(location.href, {credentials:'same-origin',cache:'no-store'}));
+  }
+  function apply(doc, highlight) {
+    const current = document.getElementById('assignment-orders');
+    const incoming = doc.getElementById('assignment-orders');
+    const old = new Map([...current.querySelectorAll('.assignment-card')].map(card => [card.id,card]));
+    const keep = new Set();
+    let anchor = current.firstElementChild;
+    for (const fresh of incoming.children) {
+      let card = old.get(fresh.id);
+      if (card) {
+        const open = card.querySelector('details')?.open;
+        const left = card.querySelector('.scroll')?.scrollLeft || 0;
+        if (card.innerHTML !== fresh.innerHTML) {
+          card.innerHTML = fresh.innerHTML;
+          if (open) card.querySelector('details').open = true;
+          const scroll = card.querySelector('.scroll');
+          if (scroll) scroll.scrollLeft = left;
+        }
+      } else { card = document.importNode(fresh,true); }
+      keep.add(card);
+      if (card !== anchor) current.insertBefore(card,anchor);
+      anchor = card.nextElementSibling;
+    }
+    for (const child of [...current.children]) if (!keep.has(child)) child.remove();
+    for (const id of ['assignment-header','assignment-stats','assignment-pagination','assignment-performance']) {
+      const el = document.getElementById(id), next = doc.getElementById(id);
+      if (el && next && el.innerHTML !== next.innerHTML) el.innerHTML = next.innerHTML;
+    }
+    const card = highlight && document.getElementById(highlight);
+    if (card) { card.classList.add('updated'); setTimeout(() => card.classList.remove('updated'),1500); }
+  }
+  async function refreshAssignments(manual = false) {
+    if (busy) return;
+    busy = true; refresh.disabled = true;
+    try { apply(await latest()); if (manual) toast('Assignments updated.'); }
+    catch (e) { console.error(e); if (manual) toast('Unable to refresh. Check connection or admin login.',true); }
+    finally { busy = false; refresh.disabled = false; }
+  }
+  refresh.addEventListener('click', () => refreshAssignments(true));
+  document.addEventListener('submit', async event => {
+    const form = event.target;
+    if (!form.matches('.retry-form')) return;
+    event.preventDefault();
+    if (busy) { toast('Please wait for the current request.'); return; }
+    if (!confirm('Search for eligible riders again?')) return;
+    const id = form.closest('.assignment-card').id;
+    const button = form.querySelector('.retry-btn');
+    const body = new FormData(form);
+    const label = button.textContent;
+    busy = true; refresh.disabled = true; button.disabled = true;
+    button.textContent = 'Searching for rider…';
+    try {
+      const result = await parse(await fetch(form.action,{method:'POST',body,credentials:'same-origin',redirect:'follow'}));
+      const messages = [...result.querySelectorAll('.flash')].map(el => el.textContent.trim());
+      // Retry redirects to the default view; reload the current filter silently.
+      apply(await latest(),id);
+      toast(messages.join(' · ') || 'Retry request completed. Check assignment status.', !!result.querySelector('.flash[data-category="error"]'));
+    } catch(e) {
+      console.error(e);
+      toast('Retry result could not be confirmed. Refresh before retrying again.',true);
+    } finally { busy = false; refresh.disabled = false; button.disabled = false; button.textContent = label; }
+  });
+  setInterval(() => {
+    if (auto.checked && !document.hidden && !busy && !['INPUT','SELECT','BUTTON','SUMMARY'].includes(document.activeElement?.tagName)) refreshAssignments();
+  },5000);
+})();
+</script></body></html>

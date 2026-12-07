@@ -150,10 +150,10 @@ def _sync_legacy_terminal_outcome(order):
         )
 
 
-def record_assignment_attempt(order, rider, now=None):
+def record_assignment_attempt(order, rider, now=None, *, manual_retry=False):
     """Create a Pending history row for a newly offered assignment.
 
-    Returns False if this rider has already rejected/timed out on the order,
+    Returns False if retry limits apply (unless manually overridden),
     or if a duplicate pending offer already exists for this order/rider.
     Caller commits the order and history in the same transaction.
     """
@@ -163,7 +163,7 @@ def record_assignment_attempt(order, rider, now=None):
     _sync_legacy_terminal_outcome(order)
 
     terminal = _terminal_attempt_for_rider(order.id, rider.id)
-    if terminal:
+    if terminal and not manual_retry:
         print(
             f"⛔ ASSIGNMENT HISTORY BLOCK: order={order.order_id} "
             f"rider={rider.id} previous outcome={terminal.status}"
@@ -363,7 +363,8 @@ def _settings():
 
 
 def _fresh(rider):
-    return bool(rider.is_active and rider.is_online and rider.last_seen and
+    from rider_control_center import restricted
+    return bool(not restricted(rider) and rider.is_active and rider.is_online and rider.last_seen and
                 rider.last_seen >= datetime.utcnow() - timedelta(seconds=HEARTBEAT_TIMEOUT_SECONDS))
 
 
@@ -399,11 +400,13 @@ def _batch_ok(order, active, settings):
             haversine(old.latitude, old.longitude, order.latitude, order.longitude) <= MAX_BATCH_DESTINATION_DISTANCE_KM)
 
 
-def _candidates(order, excluded=(), batch=False):
+def _candidates(order, excluded=(), batch=False, *, manual_retry=False):
     settings = _settings()
     if not settings or not settings.auto_assign_enabled or not _eligible_order(order):
         return []
-    excluded = set(excluded) | attempted_rider_ids_for_order(order.id)
+    excluded = set(excluded)
+    if not manual_retry:
+        excluded |= attempted_rider_ids_for_order(order.id)
     candidates = []
     for rider in DeliveryPerson.query.filter_by(is_active=True, is_online=True).all():
         if rider.id in excluded or not _fresh(rider):
@@ -439,7 +442,7 @@ def find_available_riders():
             if _fresh(r) and not rider_has_active_order(r.id)]
 
 
-def _assign(order, rider, batch=False):
+def _assign(order, rider, batch=False, *, manual_retry=False):
     if not order or not rider:
         return False
     oid, rid = order.id, rider.id
@@ -450,8 +453,12 @@ def _assign(order, rider, batch=False):
         settings = _settings()
         if not settings or not settings.auto_assign_enabled or not _eligible_order(order) or not rider or not _fresh(rider):
             db.session.rollback(); return False
+        if manual_retry and not _retry_payment_ok(order):
+            db.session.rollback(); return False
         _sync_legacy_terminal_outcome(order)
-        if _terminal_attempt_for_rider(oid, rid) or _distance(order, rider) > _radius(settings):
+        if (not manual_retry and _terminal_attempt_for_rider(oid, rid)) or _distance(order, rider) > _radius(settings):
+            db.session.rollback(); return False
+        if manual_retry and _attempts_for_order(oid).filter_by(status=RIDER_PENDING_RESPONSE).first():
             db.session.rollback(); return False
         active = get_active_orders_for_rider(rid)
         if (batch and not _batch_ok(order, active, settings)) or (not batch and (active or not rider.is_available)):
@@ -468,7 +475,7 @@ def _assign(order, rider, batch=False):
         order.rejected_at = None
         rider.is_available = False
         rider.last_assignment = now
-        if not record_assignment_attempt(order, rider, now):
+        if not record_assignment_attempt(order, rider, now, manual_retry=manual_retry):
             db.session.rollback(); return False
         db.session.commit()
     except Exception:
@@ -495,18 +502,91 @@ def assign_batch_order_to_rider(order, rider):
     return _assign(order, rider, batch=True)
 
 
-def auto_assign_order(order):
+def _log_search(oid, source, result):
+    # Independent transaction: never commit unrelated caller changes.
+    from models import DispatchSearchCounter
+    from sqlalchemy.dialects.postgresql import insert
+    table = DispatchSearchCounter.__table__
+    stmt = insert(table).values(order_id=oid, searches=1,
+        no_candidates=int(result == 'No eligible riders'),
+        admin_retries=int(source == 'admin'), last_result=result,
+        last_search_at=datetime.utcnow())
+    stmt = stmt.on_conflict_do_update(index_elements=[table.c.order_id], set_={
+        'searches': table.c.searches + 1,
+        'no_candidates': table.c.no_candidates + int(result == 'No eligible riders'),
+        'admin_retries': table.c.admin_retries + int(source == 'admin'),
+        'last_result': stmt.excluded.last_result,
+        'last_search_at': stmt.excluded.last_search_at})
+    try:
+        with db.engine.begin() as conn:
+            conn.execute(stmt)
+    except Exception:
+        current_app.logger.exception('Dispatch search counter failed order=%s', oid)
+
+
+def _retry_payment_ok(order):
+    return ((order.payment_type or '').strip().lower() != 'online'
+            or (order.payment_status == 'Paid' and order.payment_verified))
+
+
+def retry_diagnostics(order):
+    """Current eligibility snapshot, not a historical search log."""
+    if not _eligible_order(order):
+        return 'Order is no longer Ready and unassigned.'
+    if not _retry_payment_ok(order):
+        return 'Online payment must be verified before retry.'
+    settings = _settings()
+    if not settings or not settings.auto_assign_enabled:
+        return 'Auto dispatch is disabled.'
+    restaurant = order.restaurant
+    if not restaurant or not _coords(restaurant.latitude, restaurant.longitude):
+        return 'Restaurant GPS coordinates are missing or invalid.'
+    from collections import Counter
+    reasons = Counter()
+    for rider in DeliveryPerson.query.all():
+        if not rider.is_active or not rider.is_online:
+            reasons['offline/inactive'] += 1
+        elif not _fresh(rider):
+            reasons['stale heartbeat'] += 1
+        elif not _coords(rider.latitude, rider.longitude):
+            reasons['invalid GPS'] += 1
+        elif _distance(order, rider) > _radius(settings):
+            reasons['outside radius'] += 1
+        else:
+            active = get_active_orders_for_rider(rider.id)
+            if (active or not rider.is_available) and not _batch_ok(order, active, settings):
+                reasons['busy/unavailable'] += 1
+            elif _attempts_for_order(order.id).filter_by(rider_id=rider.id, status=RIDER_PENDING_RESPONSE).first():
+                reasons['existing pending history'] += 1
+            else:
+                reasons['currently eligible'] += 1
+    if not reasons:
+        return 'No riders registered.'
+    return 'Current rider check: ' + ', '.join(f'{n} {reason}' for reason, n in reasons.items()) + '.'
+
+
+def auto_assign_order(order, source='auto', *, manual_retry=False):
+    # Only the authenticated admin route opts into the override.
+    manual_retry = bool(manual_retry and source == 'admin')
     if not _eligible_order(order):
         return False
-    # Prefer idle riders before batching.
+    oid = order.id
+    if manual_retry and not _retry_payment_ok(order):
+        return False
+    settings = _settings()
+    if not settings or not settings.auto_assign_enabled:
+        _log_search(oid, source, 'Auto dispatch disabled')
+        return False
     candidates = [(batch, rider) for batch in (False, True)
-                  for rider in _candidates(order, batch=batch)]
+                  for rider in _candidates(order, batch=batch, manual_retry=manual_retry)]
     candidates.sort(key=lambda pair: (
-        _attempts_for_order(order.id).filter_by(rider_id=pair[1].id).count(),
+        _attempts_for_order(oid).filter_by(rider_id=pair[1].id).count(),
         pair[0]))
     for batch, rider in candidates:
-        if _assign(order, rider, batch=batch):
+        if _assign(order, rider, batch=batch, manual_retry=manual_retry):
+            _log_search(oid, source, 'Offer created')
             return True
+    _log_search(oid, source, 'Candidates changed' if candidates else 'No eligible riders')
     return False
 
 

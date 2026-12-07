@@ -333,6 +333,23 @@ class DeliveryPerson(db.Model):
     password_hash = db.Column(db.String(200))
     phone = db.Column(db.String(20), unique=True)
     restaurant_id = db.Column(db.Integer, db.ForeignKey('restaurant.id'))
+    control_status = db.Column(
+    db.String(20),
+    nullable=False,
+    server_default="active"
+    )
+
+    control_reason = db.Column(db.Text)
+    suspended_until = db.Column(db.DateTime)
+
+    session_hash = db.Column(
+        db.String(64),
+        unique=True
+    )
+
+    session_device = db.Column(db.String(128))
+    session_expires = db.Column(db.DateTime)
+    
      # ✅ ADD THESE
     latitude = db.Column(db.Float)
     longitude = db.Column(db.Float)
@@ -456,7 +473,17 @@ class RiderApplication(db.Model):
         nullable=True,
         index=True
     )
+    phone_verified = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+        server_default=db.false()
+    )
 
+    phone_verified_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
     submitted_at = db.Column(
         db.DateTime,
         nullable=False,
@@ -3583,3 +3610,121 @@ class OrderRiderEarning(db.Model):
     delivery_km = db.Column(db.Float)
     status = db.Column(db.String(20), nullable=False)
     finalized_at = db.Column(db.DateTime)
+
+
+
+
+class DispatchSearchCounter(db.Model):
+    __tablename__ = 'dispatch_search_counter'
+    order_id = db.Column(db.Integer, primary_key=True)
+    searches = db.Column(db.Integer, nullable=False, default=0)
+    no_candidates = db.Column(db.Integer, nullable=False, default=0)
+    admin_retries = db.Column(db.Integer, nullable=False, default=0)
+    last_result = db.Column(db.String(40), nullable=False)
+    last_search_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RiderControlEvent(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    rider_id = db.Column(db.Integer, db.ForeignKey('delivery_person.id'), nullable=False, index=True)
+    kind = db.Column(db.String(40), nullable=False)
+    title = db.Column(db.String(120), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    actor = db.Column(db.String(200))
+    sent = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+
+
+class RiderApplicationOTP(db.Model):
+    __tablename__ = "rider_application_otp"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    phone = db.Column(
+        db.String(15),
+        nullable=False,
+        unique=True,
+        index=True
+    )
+
+    otp_hash = db.Column(
+        db.String(255),
+        nullable=False
+    )
+
+    expires_at = db.Column(
+        db.DateTime,
+        nullable=False
+    )
+
+    attempts = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0
+    )
+
+    send_count = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0
+    )
+
+    send_window_started_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    is_verified = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False
+    )
+
+    verified_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    verification_token_hash = db.Column(
+        db.String(255),
+        nullable=True,
+        unique=True,
+        index=True
+    )
+
+    token_expires_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    is_used = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False
+    )
+
+    used_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    last_sent_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
