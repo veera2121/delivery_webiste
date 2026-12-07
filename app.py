@@ -25472,13 +25472,98 @@ def find_customer_for_otp(mobile):
 
 def send_customer_whatsapp_otp(mobile, otp):
 
-    token = os.environ["WHATSAPP_ACCESS_TOKEN"]
-    phone_id = os.environ["WHATSAPP_PHONE_NUMBER_ID"]
+    import os
+    import hashlib
+    import platform
+    import requests
 
-    version = os.getenv(
-        "WHATSAPP_API_VERSION",
-        "v25.0",
+    from requests.auth import AuthBase
+
+    # --------------------------------------------------------
+    # WHATSAPP CONFIGURATION
+    # --------------------------------------------------------
+
+    token = (
+        os.getenv("WHATSAPP_ACCESS_TOKEN") or ""
+    ).strip()
+
+    phone_id = (
+        os.getenv("WHATSAPP_PHONE_NUMBER_ID") or ""
+    ).strip()
+
+    version = (
+        os.getenv("WHATSAPP_API_VERSION") or "v25.0"
+    ).strip()
+
+    if not token:
+        raise RuntimeError(
+            "WHATSAPP_ACCESS_TOKEN is missing."
+        )
+
+    if not phone_id:
+        raise RuntimeError(
+            "WHATSAPP_PHONE_NUMBER_ID is missing."
+        )
+
+    # --------------------------------------------------------
+    # EXPLICIT BEARER AUTHENTICATION
+    # --------------------------------------------------------
+
+    class WhatsAppBearerAuth(AuthBase):
+
+        def __call__(self, request):
+            request.headers["Authorization"] = (
+                f"Bearer {token}"
+            )
+            return request
+
+    # --------------------------------------------------------
+    # PRODUCTION DEBUG
+    # --------------------------------------------------------
+
+    print(
+        "\n========== WHATSAPP OTP DEBUG ==========",
+        flush=True
     )
+
+    print("OS:", platform.system(), flush=True)
+
+    print(
+        "Environment:",
+        os.getenv("RAILWAY_ENVIRONMENT_NAME", "local"),
+        flush=True
+    )
+
+    print(
+        "Deployment:",
+        os.getenv("RAILWAY_DEPLOYMENT_ID"),
+        flush=True
+    )
+
+    print("Process ID:", os.getpid(), flush=True)
+
+    print("Token available:", bool(token), flush=True)
+
+    print("Token length:", len(token), flush=True)
+
+    print(
+        "Token fingerprint:",
+        hashlib.sha256(token.encode()).hexdigest()[:16],
+        flush=True
+    )
+
+    print("Phone Number ID:", phone_id, flush=True)
+
+    print("API Version:", version, flush=True)
+
+    print(
+        "Template: ruchigo_customer_verification",
+        flush=True
+    )
+
+    # --------------------------------------------------------
+    # WHATSAPP PAYLOAD
+    # --------------------------------------------------------
 
     payload = {
         "messaging_product": "whatsapp",
@@ -25514,20 +25599,169 @@ def send_customer_whatsapp_otp(mobile, otp):
         },
     }
 
-    response = requests.post(
-        f"https://graph.facebook.com/{version}/{phone_id}/messages",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
-        json=payload,
-        timeout=20,
+    # --------------------------------------------------------
+    # SEND WHATSAPP REQUEST
+    # --------------------------------------------------------
+
+    url = (
+        f"https://graph.facebook.com/"
+        f"{version}/{phone_id}/messages"
     )
 
-    response.raise_for_status()
+    try:
 
-    return response.json()
+        response = requests.post(
+            url,
+            auth=WhatsAppBearerAuth(),
+            headers={
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=20,
+            allow_redirects=False,
+        )
 
+    except requests.exceptions.RequestException as exc:
+
+        print(
+            "❌ WHATSAPP CONNECTION FAILED:",
+            type(exc).__name__,
+            flush=True
+        )
+
+        raise
+
+    # --------------------------------------------------------
+    # VERIFY ACTUAL AUTHORIZATION HEADER
+    # --------------------------------------------------------
+
+    sent_auth = response.request.headers.get(
+        "Authorization",
+        ""
+    )
+
+    print(
+        "Authorization matches:",
+        sent_auth == f"Bearer {token}",
+        flush=True
+    )
+
+    print(
+        "Authorization type:",
+        sent_auth.split(" ", 1)[0]
+        if sent_auth else "Missing",
+        flush=True
+    )
+
+    print("Request URL:", url, flush=True)
+
+    print(
+        "HTTP Status:",
+        response.status_code,
+        flush=True
+    )
+
+    # --------------------------------------------------------
+    # PARSE META RESPONSE
+    # --------------------------------------------------------
+
+    try:
+        result = response.json()
+
+    except ValueError:
+        result = {}
+
+    # --------------------------------------------------------
+    # HANDLE API FAILURE
+    # --------------------------------------------------------
+
+    if not response.ok or response.is_redirect:
+
+        error = result.get("error", {})
+
+        print(
+            "❌ WHATSAPP CUSTOMER OTP FAILED",
+            flush=True
+        )
+
+        print(
+            "Meta error code:",
+            error.get("code"),
+            flush=True
+        )
+
+        print(
+            "Meta error subcode:",
+            error.get("error_subcode"),
+            flush=True
+        )
+
+        print(
+            "Meta error type:",
+            error.get("type"),
+            flush=True
+        )
+
+        print(
+            "Meta error message:",
+            str(error.get("message") or "")
+            .replace(token, "[REDACTED]")
+            .replace(mobile, "[REDACTED]")
+            .replace(str(otp), "[REDACTED]"),
+            flush=True
+        )
+
+        print(
+            "Meta trace ID:",
+            error.get("fbtrace_id"),
+            flush=True
+        )
+
+        print(
+            "========================================",
+            flush=True
+        )
+
+        response.raise_for_status()
+
+        raise RuntimeError(
+            "Unexpected WhatsApp API response."
+        )
+
+    # --------------------------------------------------------
+    # VERIFY MESSAGE ACCEPTANCE
+    # --------------------------------------------------------
+
+    messages = result.get("messages") or []
+
+    if not messages or not messages[0].get("id"):
+
+        print(
+            "❌ WhatsApp message ID missing.",
+            flush=True
+        )
+
+        raise RuntimeError(
+            "WhatsApp did not confirm message acceptance."
+        )
+
+    print(
+        "✅ WHATSAPP CUSTOMER OTP ACCEPTED",
+        flush=True
+    )
+
+    print(
+        "Message ID:",
+        messages[0].get("id"),
+        flush=True
+    )
+
+    print(
+        "========================================\n",
+        flush=True
+    )
+
+    return result
 
 # ============================================================
 # CUSTOMER AUTH - SEND WHATSAPP OTP
@@ -42390,6 +42624,8 @@ register_rider_earnings_admin(app)
 from surge_status import register_surge_status
 
 register_surge_status(app)
+
+
 # ==========================================================
 # RIDER APPLICATION ROUTE REGISTRATION
 # ==========================================================
