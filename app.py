@@ -100,7 +100,8 @@ from models import (
     RestaurantMenuAlert,
     EmployeeLocationAssignment,
     RestaurantReview,
-    AndroidAppUpdate
+    AndroidAppUpdate,
+    RiderApplicationOTP
 
 )
 from models import SettlementLine, RestaurantSettlementTerms
@@ -25472,98 +25473,13 @@ def find_customer_for_otp(mobile):
 
 def send_customer_whatsapp_otp(mobile, otp):
 
-    import os
-    import hashlib
-    import platform
-    import requests
+    token = os.environ["WHATSAPP_ACCESS_TOKEN"]
+    phone_id = os.environ["WHATSAPP_PHONE_NUMBER_ID"]
 
-    from requests.auth import AuthBase
-
-    # --------------------------------------------------------
-    # WHATSAPP CONFIGURATION
-    # --------------------------------------------------------
-
-    token = (
-        os.getenv("WHATSAPP_ACCESS_TOKEN") or ""
-    ).strip()
-
-    phone_id = (
-        os.getenv("WHATSAPP_PHONE_NUMBER_ID") or ""
-    ).strip()
-
-    version = (
-        os.getenv("WHATSAPP_API_VERSION") or "v25.0"
-    ).strip()
-
-    if not token:
-        raise RuntimeError(
-            "WHATSAPP_ACCESS_TOKEN is missing."
-        )
-
-    if not phone_id:
-        raise RuntimeError(
-            "WHATSAPP_PHONE_NUMBER_ID is missing."
-        )
-
-    # --------------------------------------------------------
-    # EXPLICIT BEARER AUTHENTICATION
-    # --------------------------------------------------------
-
-    class WhatsAppBearerAuth(AuthBase):
-
-        def __call__(self, request):
-            request.headers["Authorization"] = (
-                f"Bearer {token}"
-            )
-            return request
-
-    # --------------------------------------------------------
-    # PRODUCTION DEBUG
-    # --------------------------------------------------------
-
-    print(
-        "\n========== WHATSAPP OTP DEBUG ==========",
-        flush=True
+    version = os.getenv(
+        "WHATSAPP_API_VERSION",
+        "v25.0",
     )
-
-    print("OS:", platform.system(), flush=True)
-
-    print(
-        "Environment:",
-        os.getenv("RAILWAY_ENVIRONMENT_NAME", "local"),
-        flush=True
-    )
-
-    print(
-        "Deployment:",
-        os.getenv("RAILWAY_DEPLOYMENT_ID"),
-        flush=True
-    )
-
-    print("Process ID:", os.getpid(), flush=True)
-
-    print("Token available:", bool(token), flush=True)
-
-    print("Token length:", len(token), flush=True)
-
-    print(
-        "Token fingerprint:",
-        hashlib.sha256(token.encode()).hexdigest()[:16],
-        flush=True
-    )
-
-    print("Phone Number ID:", phone_id, flush=True)
-
-    print("API Version:", version, flush=True)
-
-    print(
-        "Template: ruchigo_customer_verification",
-        flush=True
-    )
-
-    # --------------------------------------------------------
-    # WHATSAPP PAYLOAD
-    # --------------------------------------------------------
 
     payload = {
         "messaging_product": "whatsapp",
@@ -25599,170 +25515,103 @@ def send_customer_whatsapp_otp(mobile, otp):
         },
     }
 
-    # --------------------------------------------------------
-    # SEND WHATSAPP REQUEST
-    # --------------------------------------------------------
-
-    url = (
-        f"https://graph.facebook.com/"
-        f"{version}/{phone_id}/messages"
+    response = requests.post(
+        f"https://graph.facebook.com/{version}/{phone_id}/messages",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=20,
     )
 
-    try:
+    response.raise_for_status()
 
-        response = requests.post(
-            url,
-            auth=WhatsAppBearerAuth(),
-            headers={
-                "Content-Type": "application/json",
+    return response.json()
+
+def send_rider_application_whatsapp_otp(phone, otp):
+
+    token = os.environ["WHATSAPP_ACCESS_TOKEN"]
+    phone_id = os.environ["WHATSAPP_PHONE_NUMBER_ID"]
+
+    version = os.getenv(
+        "WHATSAPP_API_VERSION",
+        "v25.0",
+    )
+
+    # Normalize mobile number
+    phone = _normalize_phone(phone)
+
+    if len(phone) != 10 or not phone.isdigit():
+        raise ValueError("Invalid mobile number.")
+
+    otp = str(otp)
+
+    if len(otp) != 6 or not otp.isdigit():
+        raise ValueError("Invalid OTP.")
+
+    payload = {
+        "messaging_product": "whatsapp",
+        "to": "91" + phone,
+        "type": "template",
+        "template": {
+            "name": os.getenv(
+                "WHATSAPP_RIDER_APPLICATION_OTP_TEMPLATE",
+                "ruchigo_rider_application_otp"
+            ),
+            "language": {
+                "code": "en",
             },
-            json=payload,
-            timeout=20,
-            allow_redirects=False,
-        )
+            "components": [
+                {
+                    "type": "body",
+                    "parameters": [
+                        {
+                            "type": "text",
+                            "text": otp,
+                        }
+                    ],
+                },
+                {
+                    "type": "button",
+                    "sub_type": "url",
+                    "index": "0",
+                    "parameters": [
+                        {
+                            "type": "text",
+                            "text": otp,
+                        }
+                    ],
+                },
+            ],
+        },
+    }
 
-    except requests.exceptions.RequestException as exc:
-
-        print(
-            "❌ WHATSAPP CONNECTION FAILED:",
-            type(exc).__name__,
-            flush=True
-        )
-
-        raise
-
-    # --------------------------------------------------------
-    # VERIFY ACTUAL AUTHORIZATION HEADER
-    # --------------------------------------------------------
-
-    sent_auth = response.request.headers.get(
-        "Authorization",
-        ""
+    response = requests.post(
+        f"https://graph.facebook.com/{version}/{phone_id}/messages",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=20,
     )
 
-    print(
-        "Authorization matches:",
-        sent_auth == f"Bearer {token}",
-        flush=True
-    )
+    print("========== RIDER APPLICATION OTP ==========")
+    print("Template: ruchigo_rider_application_otp")
+    print("Phone:", "******" + phone[-4:])
+    print("HTTP Status:", response.status_code)
 
-    print(
-        "Authorization type:",
-        sent_auth.split(" ", 1)[0]
-        if sent_auth else "Missing",
-        flush=True
-    )
-
-    print("Request URL:", url, flush=True)
-
-    print(
-        "HTTP Status:",
-        response.status_code,
-        flush=True
-    )
-
-    # --------------------------------------------------------
-    # PARSE META RESPONSE
-    # --------------------------------------------------------
-
-    try:
-        result = response.json()
-
-    except ValueError:
-        result = {}
-
-    # --------------------------------------------------------
-    # HANDLE API FAILURE
-    # --------------------------------------------------------
-
-    if not response.ok or response.is_redirect:
-
-        error = result.get("error", {})
-
-        print(
-            "❌ WHATSAPP CUSTOMER OTP FAILED",
-            flush=True
-        )
-
-        print(
-            "Meta error code:",
-            error.get("code"),
-            flush=True
-        )
-
-        print(
-            "Meta error subcode:",
-            error.get("error_subcode"),
-            flush=True
-        )
-
-        print(
-            "Meta error type:",
-            error.get("type"),
-            flush=True
-        )
-
-        print(
-            "Meta error message:",
-            str(error.get("message") or "")
-            .replace(token, "[REDACTED]")
-            .replace(mobile, "[REDACTED]")
-            .replace(str(otp), "[REDACTED]"),
-            flush=True
-        )
-
-        print(
-            "Meta trace ID:",
-            error.get("fbtrace_id"),
-            flush=True
-        )
-
-        print(
-            "========================================",
-            flush=True
-        )
+    if not response.ok:
+        print("❌ RIDER APPLICATION OTP FAILED")
+        print("Meta error:", response.text)
 
         response.raise_for_status()
 
-        raise RuntimeError(
-            "Unexpected WhatsApp API response."
-        )
+    print("✅ RIDER APPLICATION OTP ACCEPTED BY WHATSAPP")
+    print("===========================================")
 
-    # --------------------------------------------------------
-    # VERIFY MESSAGE ACCEPTANCE
-    # --------------------------------------------------------
-
-    messages = result.get("messages") or []
-
-    if not messages or not messages[0].get("id"):
-
-        print(
-            "❌ WhatsApp message ID missing.",
-            flush=True
-        )
-
-        raise RuntimeError(
-            "WhatsApp did not confirm message acceptance."
-        )
-
-    print(
-        "✅ WHATSAPP CUSTOMER OTP ACCEPTED",
-        flush=True
-    )
-
-    print(
-        "Message ID:",
-        messages[0].get("id"),
-        flush=True
-    )
-
-    print(
-        "========================================\n",
-        flush=True
-    )
-
-    return result
-
+    return response.json()
 # ============================================================
 # CUSTOMER AUTH - SEND WHATSAPP OTP
 # ============================================================
@@ -35485,6 +35334,9 @@ def get_rider_applications():
 
         }), 500
 
+import hashlib
+import hmac
+
 
 @app.route(
     "/api/delivery/application",
@@ -35581,6 +35433,25 @@ def submit_rider_application():
         # for admin approval.
         # ======================================================
 
+        # Require a valid, unused verification token bound to this phone.
+        verification_token = (request.form.get("verification_token") or "").strip()
+        if not verification_token or len(verification_token) > 256:
+            raise ValueError("Please verify your mobile number first.")
+
+        verification = (RiderApplicationOTP.query
+                        .filter_by(phone=phone)
+                        .with_for_update().first())
+        now = datetime.utcnow()
+        if (verification is None or not verification.is_verified
+                or verification.is_used or not verification.verified_at
+                or not verification.token_expires_at
+                or verification.token_expires_at <= now
+                or not verification.verification_token_hash
+                or not hmac.compare_digest(
+                    verification.verification_token_hash,
+                    hashlib.sha256(verification_token.encode()).hexdigest())):
+            raise ValueError("Mobile verification is invalid or expired. Please verify again.")
+
         existing_rider = (
             DeliveryPerson.query
             .filter_by(phone=phone)
@@ -35607,6 +35478,8 @@ def submit_rider_application():
         )
 
         if existing_pending_application:
+
+            db.session.rollback()
 
             return jsonify({
 
@@ -35749,6 +35622,9 @@ def submit_rider_application():
             phone=
                 phone,
 
+            phone_verified=True,
+            phone_verified_at=verification.verified_at,
+
             dob=
                 dob,
 
@@ -35793,6 +35669,8 @@ def submit_rider_application():
             application
         )
 
+        verification.is_used = True
+        verification.used_at = datetime.utcnow()
         db.session.commit()
 
         # ======================================================
@@ -35968,7 +35846,424 @@ def submit_rider_application():
 
         }), 500
 
-    
+
+def _check_rider_application_eligibility(phone):
+
+    phone = _normalize_phone(phone)
+
+    approved = RiderApplication.query.filter(
+        RiderApplication.phone == phone,
+        RiderApplication.status == "Approved"
+    ).first()
+
+    if approved:
+        return {
+            "success": False,
+            "code": "ALREADY_APPROVED",
+            "message": (
+                "Your mobile number is already approved "
+                "as a RucHiGo delivery partner. "
+                "Please login to your account."
+            )
+        }
+
+    pending = RiderApplication.query.filter(
+        RiderApplication.phone == phone,
+        RiderApplication.status == "Pending"
+    ).first()
+
+    if pending:
+        return {
+            "success": False,
+            "code": "APPLICATION_PENDING",
+            "message": (
+                "Your application is already submitted "
+                "and awaiting admin approval."
+            )
+        }
+
+    return None
+# Add to app.py after the models and WhatsApp helper are defined.
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta
+from sqlalchemy.exc import IntegrityError
+
+
+def _application_otp_digest(phone, otp):
+    # Stable secret shared across all workers; configure in environment.
+    key = os.environ['RIDER_APPLICATION_OTP_SECRET'].encode()
+    return hmac.new(key, f'{phone}:{otp}'.encode(), hashlib.sha256).hexdigest()
+
+
+def _application_otp_error(message, status):
+    return jsonify(success=False, message=message), status
+@app.route(
+    "/api/delivery/application/send-otp",
+    methods=["POST"]
+)
+def send_rider_application_otp():
+
+    stage = "request_validation"
+
+    try:
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return _application_otp_error(
+                "Invalid request.", 400
+            )
+
+        phone = _normalize_phone(
+            str(data.get("phone") or "")
+        ) or ""
+
+        if (
+            len(phone) != 10
+            or not phone.isascii()
+            or not phone.isdigit()
+        ):
+            return _application_otp_error(
+                "Enter a valid mobile number.", 400
+            )
+
+        now = datetime.utcnow()
+
+        # ==========================================
+        # FIND OTP RECORD
+        # ==========================================
+
+        stage = "database_query"
+
+        row = (
+            RiderApplicationOTP.query
+            .filter_by(phone=phone)
+            .with_for_update()
+            .first()
+        )
+
+        if row is None:
+
+            stage = "create_otp_record"
+
+            row = RiderApplicationOTP(
+                phone=phone,
+                otp_hash="",
+                expires_at=now,
+                attempts=0,
+                send_count=0
+            )
+
+            db.session.add(row)
+            db.session.flush()
+
+        # ==========================================
+        # RESEND COOLDOWN
+        # ==========================================
+
+        stage = "rate_limit"
+
+        if (
+            row.last_sent_at
+            and now < row.last_sent_at + timedelta(seconds=30)
+        ):
+
+            db.session.rollback()
+
+            return _application_otp_error(
+                "Wait 30 seconds before resending.",
+                429
+            )
+
+        if (
+            not row.send_window_started_at
+            or now >= row.send_window_started_at + timedelta(hours=1)
+        ):
+
+            row.send_window_started_at = now
+            row.send_count = 0
+
+        if row.send_count >= 5:
+
+            db.session.rollback()
+
+            return _application_otp_error(
+                "Too many OTP requests. Try again later.",
+                429
+            )
+
+        # ==========================================
+        # GENERATE SECURE OTP
+        # ==========================================
+
+        stage = "generate_otp"
+
+        otp = f"{secrets.randbelow(1000000):06d}"
+
+        stage = "hash_otp"
+
+        row.otp_hash = _application_otp_digest(
+            phone,
+            otp
+        )
+
+        row.expires_at = now + timedelta(minutes=3)
+        row.last_sent_at = now
+        row.send_count += 1
+        row.attempts = 0
+
+        row.is_verified = False
+        row.verified_at = None
+
+        row.verification_token_hash = None
+        row.token_expires_at = None
+
+        row.is_used = False
+        row.used_at = None
+
+        # ==========================================
+        # SAVE OTP AND RATE LIMIT
+        # ==========================================
+
+        stage = "database_commit"
+
+        db.session.commit()
+
+        # ==========================================
+        # SEND WHATSAPP OTP
+        # ==========================================
+
+        stage = "whatsapp_send"
+
+        result = send_rider_application_whatsapp_otp(
+            phone,
+            otp
+        )
+
+        app.logger.info(
+            "Rider application OTP request accepted"
+        )
+
+        return jsonify(
+            success=True,
+            message="OTP sent to WhatsApp.",
+            expires_in=180,
+            resend_after=30
+        ), 200
+
+    except IntegrityError:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Rider application OTP integrity error. Stage: %s",
+            stage
+        )
+
+        return _application_otp_error(
+            "Please wait before requesting another OTP.",
+            429
+        )
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Rider application OTP send failed. Stage: %s",
+            stage
+        )
+
+        return _application_otp_error(
+            "Unable to send OTP. Try again later.",
+            503
+        )
+
+@app.route(
+    "/api/delivery/application/verify-otp",
+    methods=["POST"]
+)
+def verify_rider_application_otp():
+
+    stage = "request_validation"
+
+    try:
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return _application_otp_error(
+                "Invalid request.", 400
+            )
+
+        phone = _normalize_phone(
+            str(data.get("phone") or "")
+        ) or ""
+
+        otp = str(data.get("otp") or "").strip()
+
+        if (
+            len(phone) != 10
+            or not phone.isascii()
+            or not phone.isdigit()
+            or len(otp) != 6
+            or not otp.isascii()
+            or not otp.isdigit()
+        ):
+            return _application_otp_error(
+                "Invalid phone number or OTP.", 400
+            )
+
+        # ==========================================
+        # FIND OTP RECORD
+        # ==========================================
+
+        stage = "database_query"
+
+        row = (
+            RiderApplicationOTP.query
+            .filter_by(phone=phone)
+            .with_for_update()
+            .first()
+        )
+
+        now = datetime.utcnow()
+
+        # ==========================================
+        # VALIDATE OTP EXPIRATION
+        # ==========================================
+
+        if (
+            not row
+            or row.is_verified
+            or row.expires_at <= now
+        ):
+
+            db.session.rollback()
+
+            return _application_otp_error(
+                "Request a new OTP.", 400
+            )
+
+        # ==========================================
+        # MAXIMUM ATTEMPTS
+        # ==========================================
+
+        if row.attempts >= 5:
+
+            db.session.rollback()
+
+            return _application_otp_error(
+                "Too many attempts. Request a new OTP.",
+                429
+            )
+
+        row.attempts += 1
+
+        # ==========================================
+        # VERIFY OTP
+        # ==========================================
+
+        stage = "verify_otp_hash"
+
+        if not hmac.compare_digest(
+            row.otp_hash,
+            _application_otp_digest(phone, otp)
+        ):
+
+            db.session.commit()
+
+            return _application_otp_error(
+                "Incorrect OTP.", 400
+            )
+
+        # ==========================================
+        # CHECK APPLICATION ELIGIBILITY
+        # ==========================================
+
+        stage = "check_application_eligibility"
+
+        eligibility_error = (
+            _check_rider_application_eligibility(phone)
+        )
+
+        if eligibility_error:
+
+            # Consume the OTP without issuing
+            # an application verification token.
+
+            row.is_verified = True
+            row.verified_at = now
+
+            row.verification_token_hash = None
+            row.token_expires_at = None
+
+            row.is_used = True
+            row.used_at = now
+
+            db.session.commit()
+
+            return jsonify(eligibility_error), 409
+
+        # ==========================================
+        # GENERATE SECURE VERIFICATION TOKEN
+        # ==========================================
+
+        stage = "generate_verification_token"
+
+        token = secrets.token_urlsafe(32)
+
+        row.is_verified = True
+        row.verified_at = now
+
+        row.verification_token_hash = (
+            hashlib.sha256(
+                token.encode()
+            ).hexdigest()
+        )
+
+        row.token_expires_at = (
+            now + timedelta(minutes=30)
+        )
+
+        row.is_used = False
+        row.used_at = None
+
+        # ==========================================
+        # SAVE VERIFICATION
+        # ==========================================
+
+        stage = "database_commit"
+
+        db.session.commit()
+
+        app.logger.info(
+            "Rider application mobile verification successful"
+        )
+
+        return jsonify(
+            success=True,
+            message="Mobile number verified successfully.",
+            verification_token=token,
+            expires_in=1800
+        ), 200
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Rider application OTP verification failed. "
+            "Stage: %s",
+            stage
+        )
+
+        return _application_otp_error(
+            "Unable to verify OTP right now.",
+            500
+        )
 from werkzeug.security import check_password_hash
 
 @app.route(
@@ -36100,6 +36395,10 @@ def api_delivery_login():
         # UPDATE LAST LOGIN
         # ======================================================
 
+        from rider_control_center import issue_session
+        session_data, failure = issue_session(rider, data)
+        if failure is not None:
+            return failure
         account.last_login_at = datetime.utcnow()
 
         db.session.commit()
@@ -36111,6 +36410,7 @@ def api_delivery_login():
         return jsonify({
 
             "success": True,
+            **session_data,
 
             "message":
                 "Login successful.",
@@ -42626,6 +42926,9 @@ from surge_status import register_surge_status
 register_surge_status(app)
 
 
+from admin_assignment_center import bp as assignment_center_bp
+
+app.register_blueprint(assignment_center_bp)
 # ==========================================================
 # RIDER APPLICATION ROUTE REGISTRATION
 # ==========================================================
@@ -42634,6 +42937,9 @@ register_surge_status(app)
 
 # ------------------ RUN 
 # Your routes here...
+
+from rider_control_center import bp as rider_control_bp
+app.register_blueprint(rider_control_bp)
 
 if __name__ == "__main__":
 
