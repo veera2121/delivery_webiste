@@ -2434,7 +2434,7 @@ color:#b91c1c;
     <!-- =========================================
          RESTAURANT & STORE MANAGEMENT
     ========================================== -->
-
+<div class="rg-admin-dashboard">
     <section class="rg-admin-section rg-admin-blue">
 
         <div class="rg-admin-section-heading">
@@ -2821,8 +2821,7 @@ color:#b91c1c;
                 <p>Manage employees and rider accounts</p>
             </div>
         </div>
-
-        <div class="rg-admin-grid">
+<div class="rg-admin-grid">
 
             <a href="{{ url_for('admin_employees') }}"
                class="rg-admin-card">
@@ -2860,6 +2859,22 @@ color:#b91c1c;
 
             </a>
 
+            <a href="/admin/delivery-assignments" class="rg-admin-card">
+                <span class="rg-admin-icon">🚚</span>
+                <div class="rg-admin-card-content">
+                    <strong>Delivery Assignment Center</strong>
+                    <small>Monitor and manage delivery assignments</small>
+                </div>
+            </a>
+
+            <a href="/admin/rider-control" class="rg-admin-card">
+                <span class="rg-admin-icon">🛵</span>
+                <div class="rg-admin-card-content">
+                    <strong>Rider Control Center</strong>
+                    <small>Manage delivery partner operations</small>
+                </div>
+            </a>
+
         </div>
 
     </section>
@@ -2883,7 +2898,7 @@ color:#b91c1c;
         <div class="rg-admin-grid">
 
             <a href="{{ url_for('app_updates.manage_app_updates') }}"
-   class="rg-admin-card">
+               class="rg-admin-card">
 
                 <span class="rg-admin-icon">📱</span>
 
@@ -2893,7 +2908,6 @@ color:#b91c1c;
                 </div>
 
             </a>
-
             <a href="{{ url_for('admin_home_content') }}"
                class="rg-admin-card">
 
@@ -2969,7 +2983,7 @@ color:#b91c1c;
         <option value="Delivered" {% if status_filter=='Delivered' %}selected{% endif %}>Delivered</option>
     </select>
     <button type="submit">Apply</button>
-    <a href="{{ url_for('admin_dashboard') }}"><button type="button">Reset</button></a>
+    <a href="{{ url_for('admin_dashboard') }}" class="global-filter-reset">Reset</a>
 </form>
 <!-- ======================================================
      LAZY LOAD DASHBOARD REPORTS
