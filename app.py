@@ -19821,184 +19821,72 @@ from flask import jsonify
 # ============================================================
 # EMPLOYEE UPDATE ORDER STATUS
 # ============================================================
+# In app.py replace the existing employee_update_status route with this entire file.
+@app.template_global()
+def employee_auto_accepted(order):
+    if not (order.delivery_person_id and order.assigned_at and
+            order.rider_response == "Accepted" and order.accepted_at):
+        return False
+    from dispatch_service import DeliveryAssignmentAttempt as Attempt
+    return Attempt.query.filter_by(
+        order_id=order.id, rider_id=order.delivery_person_id,
+        assigned_at=order.assigned_at, status="Accepted"
+    ).with_entities(Attempt.id).first() is not None
 
-@app.route(
-    "/employee/update-status/<int:order_id>",
-    methods=["POST"]
-)
+
+@app.route("/employee/update-status/<int:order_id>", methods=["POST"])
 def employee_update_status(order_id):
-
-    # ========================================================
-    # LOGIN CHECK
-    # ========================================================
-
     if not session.get("employee_id"):
-
-        return jsonify({
-            "success": False,
-            "error": "Not logged in"
-        }), 401
-
-
-    # ========================================================
-    # GET ORDER
-    # ========================================================
-
-    order = Order.query.get_or_404(
-        order_id
-    )
-
-
-    # ========================================================
-    # LOCK FINAL STATUS
-    # ========================================================
-
-    if order.status in [
-        "Delivered",
-        "Cancelled"
-    ]:
-
-        return jsonify({
-            "success": False,
-            "error": "Order locked"
-        })
-
-
-    # ========================================================
-    # NEW STATUS
-    # ========================================================
-
-    new_status = (
-        request.form.get("status")
-        or ""
-    ).strip()
-
-
-    if not new_status:
-
-        return jsonify({
-            "success": False,
-            "error": "No status provided"
-        })
-
-
-    # ========================================================
-    # PREVENT DUPLICATE STATUS
-    # ========================================================
-
-    old_status = (
-        order.status or ""
-    ).strip()
-
-    if old_status.lower() == new_status.lower():
-
-        return jsonify({
-            "success": False,
-            "error": "Order already has this status"
-        })
-
-
-    # ========================================================
-    # UPDATE
-    # ========================================================
-
-    order.status = new_status
-
-
-    # ========================================================
-    # SAVE FIRST
-    # ========================================================
-
+        return jsonify(success=False, error="Not logged in"), 401
+    status = (request.form.get("status") or "").strip()
+    if not status:
+        return jsonify(success=False, error="No status provided")
+    if status.lower() == "ready":
+        status = "Ready"
+    order = Order.query.filter_by(id=order_id).with_for_update().first_or_404()
+    old = (order.status or "").strip().lower()
+    if old in ("delivered", "cancelled"):
+        return jsonify(success=False, error="Order locked")
+    if old == status.lower():
+        return jsonify(success=False, error="Order already has this status")
+    if status == "Ready" and old in ("assignment pending", "out for delivery", "started"):
+        return jsonify(success=False, error="Delivery already in progress")
+    order.status = status
     try:
-
         db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Employee update failed for %s", order_id)
+        return jsonify(success=False, error="Unable to update order"), 500
 
-    except Exception as e:
+    def emit_status(value):
+        try:
+            socketio.emit("order_status_update", dict(order_id=order_id,
+                public_order_id=order.order_id, status=value), room=f"order_{order_id}")
+        except Exception:
+            app.logger.exception("Employee socket error")
 
+    emit_status(status)
+    try:
+        send_whatsapp_order_update(order=order, status_text=status)
+    except Exception:
+        app.logger.exception("Employee WhatsApp error")
         db.session.rollback()
 
-        print(
-            "❌ EMPLOYEE STATUS UPDATE ERROR:",
-            e
-        )
+    offered = False
+    if status == "Ready":
+        try:
+            from dispatch_service import auto_assign_order
+            offered = bool(auto_assign_order(order))
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Dispatch failed for %s", order_id)
+        db.session.refresh(order)
+        if order.status != status:
+            emit_status(order.status)
+    return jsonify(success=True, new_status=order.status,
+                   dispatch_triggered=status == "Ready", offer_created=offered)
 
-        return jsonify({
-            "success": False,
-            "error": "Unable to update order"
-        }), 500
-
-
-    # ========================================================
-    # REAL-TIME UPDATE TO CUSTOMER
-    # ========================================================
-
-    try:
-
-        socketio.emit(
-
-            "order_status_update",
-
-            {
-                "order_id":
-                    order.id,
-
-                "public_order_id":
-                    order.order_id,
-
-                "status":
-                    order.status
-            },
-
-            room=f"order_{order.id}"
-
-        )
-
-    except Exception as e:
-
-        print(
-            "⚠️ EMPLOYEE SOCKET ERROR:",
-            e
-        )
-
-
-    # ========================================================
-    # CUSTOMER WHATSAPP NOTIFICATION
-    # ========================================================
-
-    try:
-
-        whatsapp_sent = (
-            send_whatsapp_order_update(
-                order=order,
-                status_text=order.status
-            )
-        )
-
-        print(
-            "📱 EMPLOYEE → CUSTOMER WHATSAPP:",
-            whatsapp_sent
-        )
-
-    except Exception as e:
-
-        print(
-            "❌ EMPLOYEE WHATSAPP ERROR:",
-            e
-        )
-
-
-    # ========================================================
-    # RESPONSE
-    # ========================================================
-
-    return jsonify({
-
-        "success": True,
-
-        "new_status":
-            order.status
-
-    })
 # ============================================================
 # EMPLOYEE ASSIGN DELIVERY PERSON
 # ============================================================
@@ -42929,6 +42817,9 @@ register_surge_status(app)
 from admin_assignment_center import bp as assignment_center_bp
 
 app.register_blueprint(assignment_center_bp)
+
+
+
 # ==========================================================
 # RIDER APPLICATION ROUTE REGISTRATION
 # ==========================================================

@@ -549,9 +549,9 @@ a {
 .emp-table td:first-child {
     position: sticky;
     left: 0;
-    width: 78px;
-    min-width: 78px;
-    max-width: 78px;
+    width: clamp(112px, 30vw, 148px);
+    min-width: clamp(112px, 30vw, 148px);
+    max-width: clamp(112px, 30vw, 148px);
     box-sizing: border-box;
     border-right: 1px solid var(--border);
     box-shadow: 4px 0 8px rgba(15, 23, 42, 0.06);
@@ -1581,9 +1581,6 @@ a {
 
 }
 
-.status-Pending-Payment { color: #b45309 !important; }
-.status-Assignment-Pending { color: #7c3aed !important; }
-.payment-badge.PendingPayment { background: #fff7ed; color: #b45309; }
 </style>
 </head>
 
@@ -1752,8 +1749,6 @@ a {
             All Status
         </option>
 
-        <option value="Pending Payment">Pending Payment</option>
-        <option value="Assignment Pending">Assignment Pending</option>
         <option value="Pending">
             Pending
         </option>
@@ -1815,11 +1810,12 @@ a {
 
 <!-- ID -->
 
-<td data-label="ID">
+<td data-label="Order / Customer">
 
     <strong>
         #{{ order.order_id }}
     </strong>
+    <span style="display:block;margin-top:5px;color:#087567;font-size:12px;font-weight:700;line-height:1.35;white-space:normal;overflow-wrap:anywhere">{{ order.customer_name or "—" }}</span>
 
 </td>
 
@@ -2104,14 +2100,14 @@ a {
 
     <!-- PAYMENT -->
 
-    {% if order.payment_status == "Paid" and order.payment_verified and order.payment_source == "Checkout" %}
+    {% if order.payment_source == "Checkout" %}
 
         <span class="payment-badge Online">
             💳 Paid During Checkout
         </span>
 
 
-    {% elif order.payment_status == "Paid" and order.payment_verified and order.payment_source == "DeliveryLink" %}
+    {% elif order.payment_source == "DeliveryLink" %}
 
         <span class="payment-badge Online">
             🚚💳 Paid At Delivery
@@ -2127,18 +2123,16 @@ a {
 
 
     {% elif order.payment_type == "COD"
-          and order.payment_status == "Paid" and order.payment_verified %}
+          and order.payment_status == "Paid" %}
 
         <span class="payment-badge Online">
             💳 Paid Online After COD
         </span>
 
 
-    {% elif order.payment_status == "Paid" and order.payment_verified %}
-        <span class="payment-badge Online">Paid Online</span>
     {% else %}
 
-        <span class="payment-badge PendingPayment">
+        <span class="payment-badge NotCollected">
             ⚠ Payment Pending
         </span>
 
@@ -2204,13 +2198,15 @@ a {
     class="dp-cell"
 >
 
-    {% if order.status == 'Assignment Pending' %}
-        <span class="payment-badge" style="background:#f5f3ff;color:#7c3aed;">Waiting for rider acceptance</span><br>
-    {% endif %}
     {% if order.delivery_person %}
 
         <strong>
             {{ order.delivery_person.name }}
+            {% if employee_auto_accepted(order) %}
+            <span style="display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:7px;padding:3px 6px;font-size:11px">✓ Accepted (Auto)</span>
+            {% elif order.status == 'Assignment Pending' %}
+            <span style="color:#92400e">Awaiting rider acceptance</span>
+            {% endif %}
         </strong>
 
         <br>
@@ -2262,14 +2258,11 @@ a {
         class="status-select"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled','Assignment Pending'] %}
+        {% if order.status in ['Delivered','Cancelled'] %}
         disabled
         {% endif %}
-    >
+    >{% if order.status == 'Assignment Pending' %}<option selected disabled value="Assignment Pending">Assignment Pending</option>{% endif %}
 
-        {% if order.status in ['Pending Payment', 'Assignment Pending'] %}
-        <option value="{{ order.status }}" selected disabled>{{ order.status }}</option>
-        {% endif %}
         <option
             value="Pending"
             {% if order.status == 'Pending' %}
@@ -2350,7 +2343,7 @@ a {
         class="update-btn"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled','Assignment Pending'] %}
+        {% if order.status in ['Delivered','Cancelled'] %}
         disabled
         {% endif %}
     >
@@ -2364,7 +2357,7 @@ a {
         class="assign-select"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled','Pending Payment','Assignment Pending'] %}
+        {% if order.status in ['Delivered','Cancelled'] %}
         disabled
         {% endif %}
     >
@@ -2400,7 +2393,7 @@ a {
         class="assign-btn"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled','Pending Payment','Assignment Pending'] %}
+        {% if order.status in ['Delivered','Cancelled'] %}
         disabled
         {% endif %}
     >
@@ -2463,7 +2456,7 @@ a {
 
                 <tr>
 
-                    <th>ID</th>
+                    <th>Order / Customer</th>
                     <th>Restaurant / Location</th>
                     <th>Customer</th>
                     <th>Address</th>
@@ -2668,7 +2661,7 @@ a {
 
                 <tr>
 
-                    <th>ID</th>
+                    <th>Order / Customer</th>
                     <th>Restaurant / Location</th>
                     <th>Customer</th>
                     <th>Address</th>
@@ -2873,7 +2866,7 @@ a {
 
                 <tr>
 
-                    <th>ID</th>
+                    <th>Order / Customer</th>
                     <th>Restaurant / Location</th>
                     <th>Customer</th>
                     <th>Address</th>
@@ -3869,10 +3862,6 @@ document.addEventListener(
             select.value;
 
 
-        if (row.dataset.status === "Pending Payment" && status !== "Cancelled" && !confirm("Payment may still be pending. Verify the customer payment before proceeding. Change order status to " + status + "?")) {
-            return;
-        }
-
         updateButton.disabled =
             true;
 
@@ -3904,7 +3893,6 @@ document.addEventListener(
                     data.error ||
                     "Error updating"
                 );
-                updateButton.disabled = false;
 
                 return;
             }
@@ -3922,11 +3910,8 @@ document.addEventListener(
 
             if (statusCell) {
 
-                const heading = statusCell.querySelector("strong");
-                if (heading) heading.textContent = data.new_status;
-                statusCell.classList.remove("status-" + row.dataset.status.replace(/ /g, "-"));
-                statusCell.classList.add("status-" + data.new_status.replace(/ /g, "-"));
-                row.dataset.status = data.new_status;
+                statusCell.textContent =
+                    data.new_status;
 
             }
 
@@ -4140,7 +4125,7 @@ document.addEventListener(
 
             if (statusCell) {
 
-                statusCell.innerHTML =
+                statusCell.textContent =
                     escapeHtml(
                         data.new_status
                     );
