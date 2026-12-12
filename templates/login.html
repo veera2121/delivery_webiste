@@ -1,170 +1,38 @@
 {% extends "base.html" %}
-{% block meta_robots %}
-<meta name="robots" content="noindex, nofollow">
-{% endblock %}
-
-{% block title %}Login / Sign Up{% endblock %}
-
-{% block content %} 
-
-
-
-<div class="form_main">
-  <div class="heading">Welcome</div>
-  <div class="sub">Login or Sign Up with your Mobile</div>
-
-  <!-- ================= LOGIN ================= -->
-  <form method="POST" action="{{ url_for('users.login') }}">
-    <div class="inputContainer">
-      <input class="inputField" type="text" name="mobile" placeholder="Mobile Number" required>
-    </div>
-    <div class="inputContainer">
-      <input class="inputField" type="text" name="name" placeholder="Your Name" required>
-    </div>
-    <!-- Hidden field to indicate login -->
-    <input type="hidden" name="is_new_user" value="0">
-
-    <!-- 🔹 Pass next_page and restaurant_id for redirect -->
-    <input type="hidden" name="next" value="{{ next or '' }}">
-    <input type="hidden" name="restaurant_id" value="{{ restaurant_id or '' }}">
-
-    <button id="button" type="submit">Login</button>
-</form>
-
-<!-- ================= SIGNUP ================= -->
-<form method="POST" action="{{ url_for('users.login') }}">
-    <div class="inputContainer">
-      <input class="inputField" type="text" name="mobile" placeholder="Mobile Number" required>
-    </div>
-    <div class="inputContainer">
-      <input class="inputField" type="text" name="name" placeholder="Full Name" required>
-    </div>
-    <div class="inputContainer">
-      <input class="inputField" type="email" name="email" placeholder="Email Address (optional)">
-    </div>
-    <!-- Hidden field to indicate signup -->
-    <input type="hidden" name="is_new_user" value="1">
-
-    <!-- 🔹 Pass next_page and restaurant_id for redirect -->
-    <input type="hidden" name="next" value="{{ next or '' }}">
-    <input type="hidden" name="restaurant_id" value="{{ restaurant_id or '' }}">
-
-    <button id="button" type="submit">Create Account</button> 
-    <!-- ================= FLASH MESSAGES ================= -->
-
-
-</form>
-
-
-  <!-- ================= FLASH MESSAGES ================= -->
-
-
-  <!-- ================= COMMENTED OUT OTP ELEMENTS ================= -->
-  {# 
-  <div class="sub">OTP sent to {{ mobile }}</div>
-  <form method="POST" action="{{ url_for('users.verify_otp') }}">
-      <input type="text" name="otp" placeholder="Enter OTP" required>
-      <button type="submit">VERIFY</button>
-  </form>
-  <div class="timer">Resend OTP in <span id="time">30</span>s</div>
-  <form id="resendForm" method="POST" action="{{ url_for('users.resend_otp') }}">
-      <input type="hidden" name="mobile" value="{{ mobile }}">
-      <button id="resendBtn" disabled>Resend OTP</button>
-  </form>
-  <script>
-      // OTP timer and resend JS removed
-  </script>
-  #}
-</div>
-
+{% block title %}Login / Sign Up | RucHiGo{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block content %}
 <style>
-/* ===== PAGE CENTER ===== */
-body {
-  margin: 0;
-  height: 100vh;
-  background: #f4f6f8;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  font-family: Arial, sans-serif;
-}
-
-/* ===== FORM STYLING ===== */
-.form_main {
-  width: 280px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  background-color: #fff;
-  padding: 30px;
-  box-shadow: 0 0 40px rgba(0,0,0,.06);
-  border-radius: 12px;
-  position: relative;
-}
-
-.heading {
-  font-size: 1.6em;
-  font-weight: 900;
-  margin-bottom: 5px;
-}
-
-.sub {
-  font-size: .85em;
-  font-weight: 700;
-  color: #000000;
-  margin: 10px 0;
-}
-
-.inputContainer {
-  width: 100%;
-  margin-bottom: 10px;
-}
-
-.inputField {
-  width: 100%;
-  height: 36px;
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid #aaa;
-  font-size: .9em;
-  padding-left: 8px;
-}
-
-.inputField:focus {
-  outline: none;
-  border-bottom: 2px solid rgb(162, 104, 255);
-}
-
-#button {
-  width: 100%;
-  border: none;
-  background-color: rgb(162, 104, 255);
-  height: 36px;
-  color: #fff;
-  font-size: .85em;
-  letter-spacing: 1px;
-  margin-top: 10px;
-  cursor: pointer;
-  border-radius: 6px;
-}
-
-#button:hover {
-  background-color: rgb(126, 84, 255);
-}
-
-.flash {
-  width: 100%;
-  box-sizing: border-box;
-  margin-top: 10px;
-  padding: 8px;
-  font-size: 15px;
-  color: #c62828;
-  font-weight: 700;
-  text-align: center;
-  background: #ffebee;
-  border-radius: 6px;
-}
-
+.rg-auth{--green:#078447;--blue:#2563eb;--ink:#18251e;--muted:#64736b;box-sizing:border-box;max-width:1000px;margin:40px auto;padding:16px;font-family:inherit;color:var(--ink)}.rg-auth *{box-sizing:border-box}.rg-auth [hidden]{display:none!important}.rg-shell{display:grid;grid-template-columns: .95fr 1.05fr;background:#fff;border:1px solid #e1e9e4;border-radius:28px;overflow:hidden;box-shadow:0 18px 65px #163d2420}.rg-brand{padding:48px 36px;background:linear-gradient(145deg,#eaf8ee,#f4faf7 65%,#e9f1ff);display:flex;flex-direction:column;justify-content:center}.rg-logo{font-size:36px;font-weight:900;letter-spacing:-2px;color:var(--green)}.rg-logo span{color:var(--blue)}.rg-brand h2{font-size:34px;line-height:1.15;margin:32px 0 14px;letter-spacing:-1px}.rg-brand p,.rg-sub{color:var(--muted);line-height:1.6;font-size:14px}.rg-perks{display:grid;gap:14px;margin-top:26px}.rg-perk{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600}.rg-symbol{display:grid;place-items:center;width:42px;height:42px;background:white;border-radius:14px;font-size:22px}.rg-panel{padding:42px 36px}.rg-kicker{color:var(--green);font-size:11px;letter-spacing:1.8px;font-weight:800;text-transform:uppercase}.rg-panel h1{font-size:29px;line-height:1.2;margin:10px 0 8px;letter-spacing:-.8px}.rg-tabs{display:flex;background:#f1f5f2;padding:5px;border-radius:13px;gap:5px;margin:24px 0}.rg-tabs button{flex:1;border:0;background:transparent;padding:12px 8px;border-radius:9px;color:var(--muted);font-weight:700;cursor:pointer}.rg-tabs button[aria-selected=true]{background:#fff;color:var(--green);box-shadow:0 2px 7px #153c2010}.rg-field{display:block;margin:17px 0}.rg-field>span{display:block;font-size:13px;font-weight:700;margin-bottom:8px}.rg-auth input:not([type=checkbox]){width:100%;min-width:0;border:1px solid #d9e3dc;border-radius:12px;padding:14px;font:inherit;font-size:16px;color:var(--ink);background:#fff;outline:none}.rg-auth input:focus{border-color:var(--green);box-shadow:0 0 0 3px #07844718}.rg-phone{display:flex;align-items:center;border:1px solid #d9e3dc;border-radius:12px;overflow:hidden}.rg-phone:focus-within{border-color:var(--green);box-shadow:0 0 0 3px #07844718}.rg-prefix{padding:14px 12px;border-right:1px solid #e1e9e4;font-weight:700;white-space:nowrap}.rg-phone input:not([type=checkbox]){border:0;border-radius:0;box-shadow:none}.rg-note{display:flex;gap:10px;align-items:flex-start;padding:13px;background:#eff9f1;border-radius:12px;color:#21613c;font-size:13px;line-height:1.5;margin:12px 0 20px}.rg-note svg{flex:none;width:22px;height:22px;fill:currentColor}.rg-consent{display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.6;color:var(--muted);margin:18px 0}.rg-consent input{accent-color:var(--green);width:18px;height:18px;flex:none;margin:2px 0}.rg-primary{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:0;border-radius:13px;background:var(--green);color:#fff;padding:15px;font-size:15px;font-weight:800;cursor:pointer;min-height:50px}.rg-primary:hover{background:#066f3d}.rg-auth button:disabled{opacity:.55;cursor:not-allowed}.rg-auth button:focus-visible{outline:3px solid #2563eb;outline-offset:3px}.rg-status{font-size:13px;line-height:1.5;margin:14px 0;overflow-wrap:anywhere}.rg-status:empty{display:none}.rg-status[data-kind=error]{background:#fff1f0;color:#a52323;padding:12px;border-radius:10px}.rg-status[data-kind=success]{color:var(--green)}.rg-bottom{text-align:center;font-size:12px;color:var(--muted);margin-top:22px}.rg-otp{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:20px 0}.rg-otp input:not([type=checkbox]){text-align:center;padding:12px 0;font-size:24px;font-weight:700;min-height:54px}.rg-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 0}.rg-link{border:0;background:transparent;color:var(--green);font-weight:700;font-size:13px;padding:8px 0;cursor:pointer}.rg-spinner{width:17px;height:17px;border:2px solid #ffffff66;border-top-color:white;border-radius:50%;animation:rg-spin .7s linear infinite}@keyframes rg-spin{to{transform:rotate(360deg)}}@media(max-width:760px){.rg-auth{margin:16px auto;padding:12px;max-width:480px}.rg-shell{grid-template-columns:1fr;border-radius:20px}.rg-brand{padding:22px 24px}.rg-brand h2,.rg-brand p,.rg-perks{display:none}.rg-logo{font-size:29px}.rg-panel{padding:25px 22px}.rg-panel h1{font-size:26px}}@media(prefers-reduced-motion:reduce){.rg-spinner{animation:none}}
 </style>
-
+<main class="rg-auth"><div class="rg-shell">
+<aside class="rg-brand"><div class="rg-logo">RucHi<span>Go</span></div><h2>Your favourites.<br>Delivered to you.</h2><p>Discover delicious food, everyday groceries and freshly baked treats, all in one place.</p><div class="rg-perks"><div class="rg-perk"><span class="rg-symbol">🍲</span>Food from local restaurants</div><div class="rg-perk"><span class="rg-symbol">🛍️</span>Groceries &amp; bakery essentials</div><div class="rg-perk"><span class="rg-symbol">🔒</span>Secure WhatsApp verification</div></div></aside>
+<section class="rg-panel" aria-labelledby="rg-title"><div class="rg-kicker">Your RucHiGo account</div><h1 id="rg-title">Welcome back!</h1><p class="rg-sub" id="rg-description">Log in to order your favourites and track deliveries.</p>
+<div class="rg-tabs" id="rg-tabs" role="group" aria-label="Account type"><button type="button" id="rg-login" aria-selected="true">Login</button><button type="button" id="rg-register" aria-selected="false">Create account</button></div>
+<form id="wa-auth">
+<div id="rg-details"><div id="signup" hidden><label class="rg-field"><span>Full name</span><input id="name" maxlength="200" autocomplete="name" placeholder="Enter your full name"></label></div>
+<label class="rg-field"><span>WhatsApp mobile number</span><div class="rg-phone"><span class="rg-prefix">🇮🇳 +91</span><input id="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" pattern="[0-9]{10}" maxlength="10" placeholder="Enter 10-digit number" required></div></label>
+<div class="rg-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 2a8 8 0 1 1-4.7 14.5l-.4-.2-2 .5.5-2-.3-.4A8 8 0 0 1 12 4zm-3.2 3c-.5 0-1.3.7-1.3 2 0 2.5 3.8 6.4 6.6 6.4 1.2 0 2-.8 2-1.5 0-.3-2-1.4-2.3-1.3-.3 0-.7.8-1 .8-.8-.1-2.7-1.9-2.9-2.7-.1-.3.7-.7.7-1 0-.4-1-2.7-1.8-2.7z"/></svg><div><strong>Verify via WhatsApp</strong><br>A one-time password (OTP) will be sent to your provided WhatsApp number. Please enter a number with an active WhatsApp account.</div></div>
+<div id="rg-signup-extra" hidden><label class="rg-field"><span>Referral code (optional)</span><input id="referral" maxlength="32" placeholder="Enter referral code" autocomplete="off"></label><label class="rg-consent"><input type="checkbox" id="marketing"><span>I agree to receive promotional offers and referral rewards from RucHiGo on WhatsApp. This is optional and can be turned off anytime in Profile.</span></label></div></div>
+<div id="otp-row" hidden><div class="rg-note">We sent a verification code to your WhatsApp number. Enter the 6-digit OTP below.</div><strong id="rg-destination"></strong><div class="rg-otp" id="rg-otp" role="group" aria-label="Six digit verification code">{% for i in range(6) %}<input type="text" inputmode="numeric" maxlength="1" aria-label="OTP digit {{ i+1 }}" autocomplete="{{ 'one-time-code' if i == 0 else 'off' }}" {% if i == 0 %}id="rg-first-otp"{% endif %}>{% endfor %}</div><div class="rg-actions"><button class="rg-link" type="button" id="reset">Change number</button><button class="rg-link" type="button" id="rg-resend">Resend OTP</button></div></div>
+<button class="rg-primary" type="submit" id="submit"><span id="rg-spinner" class="rg-spinner" hidden></span><span id="rg-submit-text">Send OTP on WhatsApp</span></button><p class="rg-status" id="status" role="status" aria-live="polite"></p></form><div class="rg-bottom">🔒 Secure login · No password required</div></section></div></main>
+<script>
+(()=>{'use strict';const $=id=>document.getElementById(id);const digits=Array.from($('rg-otp').querySelectorAll('input'));let purpose='login',pending=null,busy=false,timer=null,deadline=0;
+function status(message,kind='error'){$('status').textContent=message;$('status').dataset.kind=kind;}
+function mode(value){if(busy||pending)return;purpose=value;const signup=value==='signup';$('signup').hidden=!signup;$('rg-signup-extra').hidden=!signup;$('name').required=signup;$('rg-login').setAttribute('aria-selected',String(!signup));$('rg-register').setAttribute('aria-selected',String(signup));$('rg-title').textContent=signup?'Create your account':'Welcome back!';$('rg-description').textContent=signup?'Join RucHiGo and enjoy convenient local delivery.':'Log in to order your favourites and track deliveries.';status('');}
+$('rg-login').onclick=()=>mode('login');$('rg-register').onclick=()=>mode('signup');$('mobile').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,10);});
+const storageKey='ruchigo.wa.pending.v1';
+function savePending(){try{if(pending)localStorage.setItem(storageKey,JSON.stringify({body:pending,deadline,savedAt:Date.now()}));else localStorage.removeItem(storageKey);}catch{}}
+function countdown(until=Date.now()+30000){clearInterval(timer);deadline=until;savePending();const tick=()=>{const left=Math.max(0,Math.ceil((deadline-Date.now())/1000));$('rg-resend').textContent=left?`Resend in ${left}s`:'Resend OTP';$('rg-resend').disabled=busy||left>0;if(!left)clearInterval(timer);};tick();timer=setInterval(tick,250);}
+function setBusy(value){busy=value;$('submit').disabled=value;$('reset').disabled=value;$('rg-login').disabled=value;$('rg-register').disabled=value;$('rg-spinner').hidden=!value;$('rg-resend').disabled=value||Date.now()<deadline;for(const el of $('rg-details').querySelectorAll('input'))el.disabled=value||!!pending;for(const el of digits)el.disabled=value;}
+function fillOtp(value,start=0){const clean=value.replace(/\D/g,'').slice(0,6);if(clean.length===6)start=0;for(let j=0;j<clean.length&&start+j<6;j++)digits[start+j].value=clean[j];digits[Math.min(start+clean.length,5)].focus();}
+digits.forEach((el,i)=>{el.addEventListener('input',()=>{const v=el.value.replace(/\D/g,'');el.value='';if(v)fillOtp(v,i);});el.addEventListener('paste',e=>{e.preventDefault();fillOtp(e.clipboardData.getData('text'),i);});el.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!el.value&&i>0){e.preventDefault();digits[i-1].value='';digits[i-1].focus();}if(e.key==='ArrowLeft'&&i>0)digits[i-1].focus();if(e.key==='ArrowRight'&&i<5)digits[i+1].focus();});});
+async function request(action,body){const response=await fetch('/api/app/customer/auth/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let data;try{data=await response.json();}catch{throw Error('Unable to complete the request. Please try again.');}if(!response.ok||!data.success)throw Error(data.message||'Request failed. Please try again.');return data;}
+function showOtp(body,until){pending=body;$('rg-details').hidden=true;$('rg-tabs').hidden=true;$('otp-row').hidden=false;$('rg-title').textContent='Verify your number';$('rg-description').textContent='Enter the code received on WhatsApp.';$('rg-destination').textContent='+91 '+body.mobile;$('rg-submit-text').textContent='Verify & Continue';digits.forEach(el=>el.value='');countdown(until);}
+$('reset').onclick=()=>{if(busy)return;pending=null;savePending();clearInterval(timer);deadline=0;$('rg-details').hidden=false;$('rg-tabs').hidden=false;$('otp-row').hidden=true;$('rg-submit-text').textContent='Send OTP on WhatsApp';setBusy(false);mode(purpose);$('mobile').focus();};
+$('rg-resend').onclick=async()=>{if(busy||!pending||Date.now()<deadline)return;setBusy(true);status('');try{const d=await request('send-otp',pending);digits.forEach(el=>el.value='');countdown();status(d.message||'A new OTP has been sent.','success');}catch(e){status(e.message);}finally{setBusy(false);digits[0].focus();}};
+$('wa-auth').onsubmit=async e=>{e.preventDefault();if(busy)return;status('');const otp=digits.map(el=>el.value).join('');if(pending&&!/^\d{6}$/.test(otp)){status('Please enter all 6 digits of your OTP.');return;}const body=pending?{mobile:pending.mobile,purpose:pending.purpose,otp}:{mobile:$('mobile').value,purpose,name:$('name').value.trim(),referral_code:$('referral').value.trim(),whatsapp_marketing:purpose==='signup'&&$('marketing').checked};if(!pending&&purpose==='signup'&&!body.name){status('Please enter your full name.');$('name').focus();return;}setBusy(true);try{const d=await request(pending?'verify-otp':'send-otp',body);if(pending){pending=null;savePending();location.assign('/profile');return;}showOtp(body);status(d.message||'OTP sent to your WhatsApp number.','success');}catch(e){status(e.message);}finally{setBusy(false);if(pending)digits[0].focus();}};
+try{const saved=JSON.parse(localStorage.getItem(storageKey)||'null');if(saved&&saved.body&&/^\d{10}$/.test(saved.body.mobile)&&['login','signup'].includes(saved.body.purpose)&&Number.isFinite(saved.deadline)&&Date.now()-saved.savedAt<86400000){const b=saved.body;mode(b.purpose);$('mobile').value=b.mobile;$('name').value=b.name||'';$('referral').value=b.referral_code||'';$('marketing').checked=b.whatsapp_marketing===true;showOtp(b,saved.deadline);setBusy(false);status('Enter the OTP you already received. If it has expired, request a new code.','success');}else{localStorage.removeItem(storageKey);}}catch{}
+})();
+</script>
 {% endblock %}

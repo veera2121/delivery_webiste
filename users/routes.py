@@ -12,47 +12,8 @@ users_bp = Blueprint("users", __name__, template_folder="../../templates")
 @users_bp.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        mobile = request.form.get("mobile", "").strip()
-        name = request.form.get("name", "").strip()
-        is_new_user = request.form.get("is_new_user") == "1"
-
-        # Validate mobile
-        if not mobile.isdigit() or len(mobile) != 10:
-            flash("Please enter a valid 10-digit mobile number", "error")
-            return redirect(url_for("users.login"))
-
-        if not name:
-            flash("Please enter your name", "error")
-            return redirect(url_for("users.login"))
-
-        # Normalize mobile with +91
-        normalized_mobile = "+91" + mobile[-10:]
-
-        customer = Customer.query.filter(
-            (Customer.mobile == normalized_mobile) |
-            (Customer.mobile == mobile)
-        ).first()
-
-        if is_new_user:
-            if customer:
-                flash("User already exists. Please login.", "error")
-                return redirect(url_for("users.login"))
-
-            customer = Customer(mobile=normalized_mobile, name=name)
-            db.session.add(customer)
-            db.session.commit()
-            flash(f"Welcome {customer.name}! Your account has been created.", "success")
-
-        else:
-            if not customer:
-                flash("User not found. Please sign up.", "error")
-                return redirect(url_for("users.login"))
-
-        login_user(customer, remember=False)
-        session.permanent = True
-        flash(f"Welcome back {customer.name}!", "success")
-
-        return redirect(url_for("profile"))
+        flash("Please sign in using WhatsApp OTP.", "error")
+        return redirect(url_for("users.login"))
 
     return render_template("login.html")
 @users_bp.route("/save-token", methods=["POST"])

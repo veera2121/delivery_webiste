@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+
+    <meta charset="utf-8">
+
+    <meta name="viewport"
+          content="width=device-width,initial-scale=1">
+
+    <title>Restaurant Settings | RucHiGo</title>
+
+    <style>
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: #f4f7fa;
+            color: #172b40;
+            font: 15px system-ui, sans-serif;
+        }
+
+        main {
+            max-width: 1100px;
+            margin: auto;
+            padding: 24px;
+        }
+
+        header,
+        section {
+            background: white;
+            border: 1px solid #dce5eb;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 16px;
+        }
+
+        header {
+            border-top: 5px solid #078447;
+        }
+
+        h1,
+        h2 {
+            margin: 0 0 12px;
+        }
+
+        h2 {
+            font-size: 18px;
+        }
+
+        a {
+            color: #2563eb;
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        p {
+            color: #526579;
+            line-height: 1.6;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns:
+                repeat(auto-fit, minmax(240px, 1fr));
+            gap: 18px;
+        }
+
+        label {
+            display: block;
+            font-weight: 600;
+        }
+
+        input:not([type=checkbox]),
+        select {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 9px;
+            margin-top: 7px;
+            font: inherit;
+            background: white;
+            transition: all 0.2s ease;
+        }
+
+        input:not([type=checkbox]):focus,
+        select:focus {
+            outline: none;
+            border-color: #078447;
+            box-shadow: 0 0 0 3px rgba(7,132,71,0.09);
+        }
+
+        input[type=checkbox] {
+            accent-color: #078447;
+            width: 18px;
+            height: 18px;
+            vertical-align: middle;
+        }
+
+        button {
+            background: #078447;
+            color: white;
+            border: 0;
+            padding: 15px 28px;
+            border-radius: 10px;
+            font: 600 16px system-ui;
+            cursor: pointer;
+        }
+
+        .notice {
+            padding: 12px;
+            background: #eef5ff;
+            border-radius: 8px;
+            margin: 12px 0;
+        }
+
+        .cats {
+            max-height: 300px;
+            overflow: auto;
+        }
+
+        .actions {
+            position: sticky;
+            bottom: 0;
+            background: white;
+            padding: 16px;
+            border: 1px solid #dce5eb;
+            border-radius: 12px;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+            z-index: 10;
+        }
+
+
+        /* =========================================
+           PARTNER LOGIN
+        ========================================= */
+
+        .login-section {
+            border-top: 4px solid #078447;
+        }
+
+        .login-heading {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .login-icon {
+            width: 46px;
+            height: 46px;
+            background: #e8f6ee;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 23px;
+            flex-shrink: 0;
+        }
+
+        .login-heading h2 {
+            margin: 0 0 4px;
+        }
+
+        .login-heading p {
+            margin: 0;
+            font-size: 13px;
+        }
+
+        .field-help {
+            display: block;
+            color: #64748b;
+            font-size: 12px;
+            font-weight: 400;
+            margin-top: 7px;
+            line-height: 1.5;
+        }
+
+
+        /* =========================================
+           PASSWORD SHOW / HIDE
+        ========================================= */
+
+        .password-wrapper {
+            position: relative;
+            margin-top: 7px;
+            width: 100%;
+        }
+
+        .password-wrapper input {
+            margin-top: 0;
+            padding-right: 52px;
+            min-height: 46px;
+        }
+
+        .password-toggle {
+            position: absolute;
+            right: 7px;
+            top: 50%;
+            transform: translateY(-50%);
+
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            width: 36px;
+            height: 36px;
+
+            padding: 0;
+            margin: 0;
+
+            border: none;
+            border-radius: 7px;
+            background: transparent;
+            color: #64748b;
+
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .password-toggle:hover {
+            color: #078447;
+            background: #edf8f1;
+        }
+
+        .password-toggle:focus-visible {
+            outline: 2px solid #078447;
+            outline-offset: 2px;
+        }
+
+        .password-toggle svg {
+            width: 21px;
+            height: 21px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            pointer-events: none;
+        }
+
+        .password-toggle [hidden] {
+            display: none;
+        }
+
+        .sync-option {
+            margin-top: 22px;
+            padding: 14px;
+            background: #f0f8f3;
+            border: 1px solid #d4ebdc;
+            border-radius: 10px;
+        }
+
+        .sync-option label {
+            color: #166534;
+            font-size: 14px;
+        }
+
+
+        /* =========================================
+           MOBILE RESPONSIVE
+        ========================================= */
+
+        @media(max-width: 600px) {
+
+            main {
+                padding: 12px;
+            }
+
+            section,
+            header {
+                padding: 16px;
+            }
+
+            .grid {
+                grid-template-columns: 1fr;
+            }
+
+            .actions button {
+                flex: 1;
+            }
+
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+<main>
+
+    <!-- PAGE HEADER -->
+
+    <header>
+
+        <a href="{{ url_for('admin_manage_restaurants') }}">
+            ← Manage restaurants
+        </a>
+
+        <h1 style="margin-top:12px;">
+            {{ 'Edit restaurant' if editing else 'Add restaurant' }}
+        </h1>
+
+        <p>
+            {{ restaurant.name if editing else
+               'Configure your new restaurant or store.' }}
+        </p>
+
+    </header>
+
+
+    <!-- FLASH MESSAGES -->
+
+    {% for category,message in get_flashed_messages(with_categories=true) %}
+
+        <div class="notice" role="status">
+            {{ message }}
+        </div>
+
+    {% endfor %}
+
+
+    <!-- SETTINGS FORM -->
+
+    <form method="post">
+
+        <input type="hidden"
+               name="_settings_csrf"
+               value="{{ settings_csrf }}">
+
+
+        <!-- DYNAMIC RESTAURANT SETTINGS -->
+
+        {% for heading,fields in groups %}
+
+        <section>
+
+            <h2>{{ heading }}</h2>
+
+            {% if heading == 'Location and delivery' %}
+
+                <p>
+                    Location-based delivery slabs remain managed
+                    in Delivery Settings. These are store-level values.
+                </p>
+
+            {% endif %}
+
+            <div class="grid">
+
+                {% for key,label,kind,length,default in fields %}
+
+                <label>
+
+                    {% if kind == 'checkbox' %}
+
+                        <input type="checkbox"
+                               name="{{ key }}"
+                               {% if values[key] %}checked{% endif %}>
+
+                        {{ label }}
+
+                    {% else %}
+
+                        {{ label }}
+
+                        <input
+                            name="{{ key }}"
+                            type="{{ kind }}"
+
+                            value="{{ values[key] if values[key] is not none else '' }}"
+
+                            {% if kind == 'number' %}
+                                step="{{ '1' if key == 'homepage_position' else 'any' }}"
+                            {% endif %}
+
+                            {% if length %}
+                                maxlength="{{ length }}"
+                            {% endif %}
+
+                            {% if key == 'location' %}
+                                list="locations"
+                            {% endif %}
+
+                            {% if key in ['name','location','opening_time','closing_time']
+                               or (not editing and key in ['phone','email','sheet_url']) %}
+                                required
+                            {% endif %}
+                        >
+
+                    {% endif %}
+
+                </label>
+
+                {% endfor %}
+
+            </div>
+
+        </section>
+
+        {% endfor %}
+
+
+        <!-- EXISTING LOCATIONS -->
+
+        <datalist id="locations">
+
+            {% for loc in locations %}
+
+                <option value="{{ loc.location }}">
+
+            {% endfor %}
+
+        </datalist>
+
+
+        <!-- BUSINESS TYPE AND ORDER CONTROL -->
+
+        <section>
+
+            <h2>Business type and order control</h2>
+
+            <div class="grid">
+
+                {% for key,label,options in [
+                    ('category_type','Business type',types),
+                    ('status','Store status',['active','coming_soon','suspended']),
+                    ('admin_order_override','Admin order override',['inherit','force_on','force_off'])
+                ] %}
+
+                    <label>
+
+                        {{ label }}
+
+                        <select name="{{ key }}">
+
+                            {% for option in options %}
+
+                                <option value="{{ option }}"
+                                    {% if values[key] == option %}selected{% endif %}>
+
+                                    {{ option|replace('_',' ')|title }}
+
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                    </label>
+
+                {% endfor %}
+
+            </div>
+
+        </section>
+
+
+        <!-- EXISTING MENU CATEGORIES -->
+
+        <section>
+
+            <h2>Existing menu categories</h2>
+
+            <p>
+                Select the categories assigned to this store.
+            </p>
+
+            <div class="grid cats">
+
+                {% for c in categories %}
+
+                    <label>
+
+                        <input type="checkbox"
+                               name="categories"
+                               value="{{ c.id }}"
+                               {% if c.id in selected %}checked{% endif %}>
+
+                        {{ c.name }} · {{ c.section }}
+
+                        {% if not c.is_active %}
+                            (inactive)
+                        {% endif %}
+
+                    </label>
+
+                {% else %}
+
+                    <p>No categories found.</p>
+
+                {% endfor %}
+
+            </div>
+
+        </section>
+
+
+        {% if editing %}
+
+
+        <!-- EDIT RESTAURANT PROTECTED SETTINGS -->
+
+        <section>
+
+            <h2>Limited drop and partner credentials</h2>
+
+            <p>
+
+                Limited drop:
+                {{ 'Enabled' if restaurant.is_limited_drop else 'Disabled' }}
+
+                · Remaining:
+                {{ restaurant.limited_remaining_qty }}
+                /
+                {{ restaurant.limited_total_qty }}
+
+            </p>
+
+            <p>
+                Inventory and partner passwords are not changed
+                by this form. Use the existing restaurant card
+                editor for limited-drop settings.
+            </p>
+
+            <a href="{{ url_for('edit_restaurant_card', restaurant_id=restaurant.id) }}">
+                Open existing card editor
+            </a>
+
+        </section>
+
+
+        {% else %}
+
+
+        <!-- CREATE RESTAURANT PARTNER LOGIN -->
+
+        <section class="login-section">
+
+            <div class="login-heading">
+
+                <div class="login-icon">🔐</div>
+
+                <div>
+
+                    <h2>Restaurant Partner Login</h2>
+
+                    <p>
+                        Optional login credentials for the restaurant partner.
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div class="grid">
+
+
+                <!-- USERNAME -->
+
+                <div>
+
+                    <label for="admin_username">
+                        Username
+                    </label>
+
+                    <input type="text"
+                           id="admin_username"
+                           name="admin_username"
+                           placeholder="Enter partner username"
+                           autocomplete="off"
+                           maxlength="200">
+
+                    <small class="field-help">
+                        Used to log in to the restaurant partner dashboard.
+                    </small>
+
+                </div>
+
+
+                <!-- PASSWORD WITH EYE ICON -->
+
+                <div>
+
+                    <label for="admin_password">
+                        Password
+                    </label>
+
+                    <div class="password-wrapper">
+
+                        <input type="password"
+                               id="admin_password"
+                               name="admin_password"
+                               placeholder="Enter partner password"
+                               autocomplete="new-password"
+                               minlength="8">
+
+                        <button type="button"
+                                class="password-toggle"
+                                id="password_toggle"
+                                onclick="togglePassword()"
+                                aria-label="Show password"
+                                aria-pressed="false"
+                                title="Show password">
+
+
+                            <!-- EYE OPEN -->
+
+                            <svg id="eye_open"
+                                 viewBox="0 0 24 24"
+                                 aria-hidden="true">
+
+                                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
+
+                                <circle cx="12"
+                                        cy="12"
+                                        r="3"/>
+
+                            </svg>
+
+
+                            <!-- EYE CLOSED -->
+
+                            <svg id="eye_closed"
+                                 viewBox="0 0 24 24"
+                                 aria-hidden="true"
+                                 hidden>
+
+                                <path d="M3 3l18 18"/>
+
+                                <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
+
+                                <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.5 17.5 0 0 1-2.2 3.1"/>
+
+                                <path d="M6.3 6.3C3.5 8.4 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 5.7-1.7"/>
+
+                            </svg>
+
+                        </button>
+
+                    </div>
+
+                    <small class="field-help">
+                        Minimum 8 characters. Tap the eye icon
+                        to show or hide the password.
+                    </small>
+
+                </div>
+
+            </div>
+
+
+            <!-- MENU SYNC OPTION -->
+
+            <div class="sync-option">
+
+                <label>
+
+                    <input type="checkbox"
+                           name="sync_now"
+                           checked>
+
+                    Sync menu after creating restaurant
+
+                </label>
+
+            </div>
+
+        </section>
+
+        {% endif %}
+
+
+        <!-- SAVE ACTIONS -->
+
+        <div class="actions">
+
+            <button type="submit">
+
+                {{ 'Save changes' if editing else 'Create restaurant' }}
+
+            </button>
+
+            <a href="{{ url_for('admin_manage_restaurants') }}">
+                Cancel
+            </a>
+
+        </div>
+
+    </form>
+
+</main>
+
+
+<!-- PASSWORD VISIBILITY SCRIPT -->
+
+<script>
+
+    function togglePassword() {
+
+        const password =
+            document.getElementById("admin_password");
+
+        const toggle =
+            document.getElementById("password_toggle");
+
+        const eyeOpen =
+            document.getElementById("eye_open");
+
+        const eyeClosed =
+            document.getElementById("eye_closed");
+
+        if (!password || !toggle) {
+            return;
+        }
+
+        const showPassword =
+            password.type === "password";
+
+        password.type =
+            showPassword ? "text" : "password";
+
+        eyeOpen.hidden = showPassword;
+
+        eyeClosed.hidden = !showPassword;
+
+        toggle.setAttribute(
+            "aria-label",
+            showPassword ? "Hide password" : "Show password"
+        );
+
+        toggle.setAttribute(
+            "aria-pressed",
+            String(showPassword)
+        );
+
+        toggle.title =
+            showPassword ? "Hide password" : "Show password";
+
+    }
+
+</script>
+
+</body>
+
+</html>

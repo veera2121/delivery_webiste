@@ -481,6 +481,33 @@
         =================================== -->
 
         <!-- <p><a href="/notifications">Notifications</a></p> -->
+        <h2>WhatsApp preferences</h2>
+        <div class="rg-list">
+          <label><input id="wa-consent" type="checkbox" disabled> I agree to receive promotional offers and referral rewards from RucHiGo on WhatsApp.</label>
+          <p>Optional. Turn off anytime. Order updates continue separately.</p>
+          <p id="wa-consent-status" role="status"></p>
+        </div>
+        <script>
+        (() => {
+          const box = document.getElementById('wa-consent');
+          const status = document.getElementById('wa-consent-status');
+          let saved = false;
+          async function update(choice) {
+            box.disabled = true;
+            try {
+              const response = await fetch('/api/app/customer/whatsapp-consent', choice === undefined ? {cache:'no-store'} : {method:'POST',headers:{'Content-Type':'application/json','X-RucHiGo-Consent':'1'},body:JSON.stringify({opted_in:choice})});
+              const data = await response.json();
+              if (!response.ok || !data.success) throw Error(data.message || 'Unable to save preference');
+              saved = data.opted_in === true;
+              status.textContent = choice === undefined ? '' : 'Preference saved.';
+              box.disabled = false;
+            } catch(e) { status.textContent = e.message; if(choice !== undefined) box.disabled = false; }
+            box.checked = saved;
+          }
+          box.addEventListener('change', () => update(box.checked));
+          update();
+        })();
+        </script>
         <h2>Account details</h2>
 
         <div class="rg-list">

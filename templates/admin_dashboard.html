@@ -2435,117 +2435,159 @@ color:#b91c1c;
          RESTAURANT & STORE MANAGEMENT
     ========================================== -->
 <div class="rg-admin-dashboard">
-    <section class="rg-admin-section rg-admin-blue">
+<section class="rg-admin-section rg-admin-blue">
 
-        <div class="rg-admin-section-heading">
-            <span class="rg-admin-section-icon">🍽️</span>
+    <div class="rg-admin-section-heading">
 
-            <div>
-                <h2>Restaurant & Store Management</h2>
-                <p>Manage restaurant partners, menus and stores</p>
-            </div>
+        <span class="rg-admin-section-icon">🍽️</span>
+
+        <div>
+            <h2>Restaurant & Store Management</h2>
+            <p>Manage restaurant partners, menus and stores</p>
         </div>
 
-        <div class="rg-admin-grid">
+    </div>
 
+    <div class="rg-admin-grid">
+
+        <!-- ADD RESTAURANT -->
+
+        <a href="{{ url_for('admin_manage_restaurants') }}" class="rg-admin-card"><span class="rg-admin-icon">⚙️</span><div class="rg-admin-card-content"><strong>Manage Restaurants</strong><small>Edit store settings and categories</small></div></a>
             <a href="{{ url_for('add_restaurant') }}"
-               class="rg-admin-card">
+           class="rg-admin-card">
 
-                <span class="rg-admin-icon">🍽️</span>
+            <span class="rg-admin-icon">🍽️</span>
 
-                <div class="rg-admin-card-content">
-                    <strong>Add Restaurant</strong>
-                    <small>Register a new restaurant or store</small>
-                </div>
+            <div class="rg-admin-card-content">
+                <strong>Add Restaurant</strong>
+                <small>Register a new restaurant or store</small>
+            </div>
 
-            </a>
-            <a href="{{ url_for('add_restaurant_user') }}"
-               class="rg-admin-card">
+        </a>
 
-                <span class="rg-admin-icon">👤</span>
 
-                <div class="rg-admin-card-content">
-                    <strong>Restaurant Users</strong>
-                    <small>Create partner login accounts</small>
-                </div>
+        <!-- RESTAURANT USERS -->
 
-            </a>
+        <a href="{{ url_for('add_restaurant_user') }}"
+           class="rg-admin-card">
 
-            <a href="{{ url_for('update_menus') }}"
-               class="rg-admin-card">
+            <span class="rg-admin-icon">👤</span>
 
-                <span class="rg-admin-icon">🔄</span>
+            <div class="rg-admin-card-content">
+                <strong>Restaurant Users</strong>
+                <small>Create partner login accounts</small>
+            </div>
 
-                <div class="rg-admin-card-content">
-                    <strong>Update Menus</strong>
-                    <small>Manage items, prices and availability</small>
-                </div>
+        </a>
 
-            </a>
 
-            <a href="{{ url_for('manage_categories') }}"
-               class="rg-admin-card">
+        <!-- RESTAURANT MENU UPDATE LINKS -->
 
-                <span class="rg-admin-icon">🗂️</span>
+        <a href="{{ url_for('admin_restaurant_menu_links') }}"
+           class="rg-admin-card">
 
-                <div class="rg-admin-card-content">
-                    <strong>Manage Categories</strong>
-                    <small>Organize menu categories</small>
-                </div>
+            <span class="rg-admin-icon">🔗</span>
 
-            </a>
+            <div class="rg-admin-card-content">
+                <strong>Restaurant Menu Update Links</strong>
+                <small>View, open and copy all restaurant menu links</small>
+            </div>
 
-            <a href="{{ url_for('restaurant_control') }}"
-               class="rg-admin-card">
+        </a>
 
-                <span class="rg-admin-icon">🏢</span>
 
-                <div class="rg-admin-card-content">
-                    <strong>Central Control</strong>
-                    <small>Manage restaurant operations</small>
-                </div>
+        <!-- UPDATE MENUS -->
 
-            </a>
+        <a href="{{ url_for('update_menus') }}"
+           class="rg-admin-card">
 
-            <a href="{{ url_for('restaurant_pickup_qr') }}"
-               class="rg-admin-card">
+            <span class="rg-admin-icon">🔄</span>
 
-                <span class="rg-admin-icon">📲</span>
+            <div class="rg-admin-card-content">
+                <strong>Update Menus</strong>
+                <small>Manage items, prices and availability</small>
+            </div>
 
-                <div class="rg-admin-card-content">
-                    <strong>Restaurant Pickup QR</strong>
-                    <small>Generate and manage pickup QR codes</small>
-                </div>
+        </a>
 
-            </a>
 
-            <a href="{{ url_for('admin_menu_alerts') }}"
-               class="rg-admin-card">
+        <!-- MANAGE CATEGORIES -->
 
-                <span class="rg-admin-icon">⚠️</span>
+        <a href="{{ url_for('manage_categories') }}"
+           class="rg-admin-card">
 
-                <div class="rg-admin-card-content">
-                    <strong>Menu Alerts</strong>
-                    <small>Manage important menu announcements</small>
-                </div>
+            <span class="rg-admin-icon">🗂️</span>
 
-            </a>
+            <div class="rg-admin-card-content">
+                <strong>Manage Categories</strong>
+                <small>Organize menu categories</small>
+            </div>
 
-            <a href="{{ url_for('grocery_sync_page') }}"
-               class="rg-admin-card">
+        </a>
 
-                <span class="rg-admin-icon">🛒</span>
 
-                <div class="rg-admin-card-content">
-                    <strong>Grocery Sync</strong>
-                    <small>Synchronize grocery products</small>
-                </div>
+        <!-- CENTRAL CONTROL -->
 
-            </a>
+        <a href="{{ url_for('restaurant_control') }}"
+           class="rg-admin-card">
 
-        </div>
+            <span class="rg-admin-icon">🏢</span>
 
-    </section>
+            <div class="rg-admin-card-content">
+                <strong>Central Control</strong>
+                <small>Manage restaurant operations</small>
+            </div>
+
+        </a>
+
+
+        <!-- RESTAURANT PICKUP QR -->
+
+        <a href="{{ url_for('restaurant_pickup_qr') }}"
+           class="rg-admin-card">
+
+            <span class="rg-admin-icon">📲</span>
+
+            <div class="rg-admin-card-content">
+                <strong>Restaurant Pickup QR</strong>
+                <small>Generate and manage pickup QR codes</small>
+            </div>
+
+        </a>
+
+
+        <!-- MENU ALERTS -->
+
+        <a href="{{ url_for('admin_menu_alerts') }}"
+           class="rg-admin-card">
+
+            <span class="rg-admin-icon">⚠️</span>
+
+            <div class="rg-admin-card-content">
+                <strong>Menu Alerts</strong>
+                <small>Manage important menu announcements</small>
+            </div>
+
+        </a>
+
+
+        <!-- GROCERY SYNC -->
+
+        <a href="{{ url_for('grocery_sync_page') }}"
+           class="rg-admin-card">
+
+            <span class="rg-admin-icon">🛒</span>
+
+            <div class="rg-admin-card-content">
+                <strong>Grocery Sync</strong>
+                <small>Synchronize grocery products</small>
+            </div>
+
+        </a>
+
+    </div>
+
+</section>
 
 
     <!-- =========================================

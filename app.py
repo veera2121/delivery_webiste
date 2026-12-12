@@ -212,6 +212,8 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 # ================= BLUEPRINTS =================
 app.register_blueprint(users_bp, url_prefix="/users")
+from whatsapp_consent import bp as whatsapp_consent_bp
+app.register_blueprint(whatsapp_consent_bp)
 
 from ratings_reviews_routes import ratings_reviews_bp
 app.register_blueprint(ratings_reviews_bp)
@@ -9745,6 +9747,27 @@ from datetime import datetime, timedelta
 from flask import session, redirect, url_for, render_template, request
 from models import Order, Restaurant, DeliveryPerson, db
 from sqlalchemy import or_
+
+@app.route("/admin/restaurant-menu-links")
+def admin_restaurant_menu_links():
+    if not session.get("admin_logged_in"):
+        return redirect(url_for("admin_login"))
+    from urllib.parse import urlsplit
+    rows = []
+    for restaurant in Restaurant.query.order_by(Restaurant.name, Restaurant.id).all():
+        raw = (restaurant.sheet_url or "").strip()
+        try:
+            parsed = urlsplit(raw)
+            valid = parsed.scheme == "https" and bool(parsed.hostname) and not parsed.username and not parsed.password
+        except ValueError:
+            valid = False
+        rows.append(dict(id=restaurant.id, name=restaurant.name,
+                         category=restaurant.category_type or "Other",
+                         location=restaurant.location or "", link=raw if valid else ""))
+    response = app.make_response(render_template("admin_restaurant_menu_links.html", rows=rows))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 @app.route("/admin/dashboard")
 def admin_dashboard():
 
@@ -25986,6 +26009,7 @@ def api_customer_auth_send_otp():
             "mobile": mobile,
             "name": name,
             "referral_code": str(data.get("referral_code") or "")[:32],
+            "whatsapp_marketing": data.get("whatsapp_marketing") is True,
         }
 
     # --------------------------------------------------------
@@ -26186,6 +26210,14 @@ def api_customer_auth_verify_otp():
             db.session.flush()
             from referral_service import attribute
             attribute(customer.id, pending.get("referral_code"))
+        if pending.get("whatsapp_marketing") is True:
+            try:
+                with db.session.begin_nested():
+                    db.session.flush()
+                    from whatsapp_consent import save_consent
+                    save_consent(customer, True, "signup_explicit_v1")
+            except Exception:
+                app.logger.exception("Signup consent could not be saved")
 
     # --------------------------------------------------------
     # CONSUME OTP AND SAVE
@@ -26219,6 +26251,8 @@ def api_customer_auth_verify_otp():
     )
 
     session.permanent = True
+    from whatsapp_delivery_rewards import phone
+    session["wa_verified_customer"] = [customer.id, phone(customer.mobile)]
 
     return jsonify({
         "success": True,
@@ -43245,6 +43279,10 @@ app.register_blueprint(rider_control_bp)
 from customer_engagement import bp as engagement_bp
 
 app.register_blueprint(engagement_bp)
+
+# RUCHIGO_RESTAURANT_SETTINGS_V1
+from restaurant_settings_routes import register_restaurant_settings
+register_restaurant_settings(app, db, Restaurant, Category, RestaurantUser, DeliveryLocationSettings, get_or_create_delivery_location, sync_restaurant_menu)
 
 if __name__ == "__main__":
 
