@@ -612,6 +612,8 @@ class Order(db.Model):
     discount = db.Column(db.Float, default=0.0)             # FIRST30 discount
     delivery_charge = db.Column(db.Float, default=0.0)
     original_delivery_charge = db.Column(db.Float, nullable=True)
+    wallet_discount_paise = db.Column(db.Integer, nullable=False, default=0, server_default=db.text("0"))
+    wallet_reservation_id = db.Column(db.Integer, nullable=True, unique=True)
     final_total = db.Column(db.Float, default=0.0)          # items_total - discount + delivery_charge
     coupon_used = db.Column(db.String(50), nullable=True)
     device_fingerprint = db.Column(db.Text, nullable=True)
@@ -973,6 +975,9 @@ class Order(db.Model):
         
     # ---------------- HELPER FUNCTION ----------------
     def get_final_total(self):
+        return round(max(0, self.get_pre_wallet_total() - (self.wallet_discount_paise or 0) / 100), 2)
+
+    def get_pre_wallet_total(self):
 
 
         items_total = float(

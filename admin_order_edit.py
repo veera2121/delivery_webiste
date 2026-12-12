@@ -184,6 +184,10 @@ def register_admin_order_edit(
             select(Order.id).where(Order.id == order.id).with_for_update()
         ).scalar_one()
         db.session.expire(order)
+        if order.wallet_reservation_id or order.wallet_discount_paise:
+            db.session.rollback()
+            flash("Wallet-funded orders require an audited adjustment workflow.", "danger")
+            return redirect(url_for("admin_edit_order", order_id=order.id))
 
         # Locking and accounting are handled in the same transaction below.
         # A snapshot alone is not a reason to block an edit.

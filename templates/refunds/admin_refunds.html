@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Refunds · RucHiGo Admin</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f6;color:#143444;font:16px/1.5 system-ui,sans-serif}
+main{max-width:850px;margin:auto;padding:22px 14px}header{background:#143d48;color:white;padding:20px;border-radius:16px}
+h1,h2,p{margin:0}h2{font-size:18px}form,article{margin-top:14px;padding:16px;background:white;border:1px solid #d7e3e3;border-radius:14px}
+input,button,.action{font:inherit;padding:8px 12px;border-radius:8px}input{border:1px solid #84989d;max-width:100%}
+button,.action{background:#126453;color:white;border:0;cursor:pointer;text-decoration:none}
+.line,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+a{color:#175b64}ul{padding-left:20px}li{overflow-wrap:anywhere}nav{margin:16px 0}
+</style><main><header><h1>Refunds</h1><p>RucHiGo Admin</p></header>
+<form method="get"><label>Order ID <input name="order_id" value="{{ search }}" placeholder="ORD-…" maxlength="80"></label>
+<button>Search</button> {% if search %}<a href="{{ url_for('admin_refunds') }}">Clear</a>{% endif %}</form>
+{% for order in orders %}
+<article><div class="line"><div><h2>{{ order.order_id }}</h2>
+<p>Order total ₹{{ '%.2f'|format(order.final_total or 0) }} · {{ order.status }}</p>{% if order.wallet_discount_paise %}<p>Wallet used: ₹{{ '%.2f'|format(order.wallet_discount_paise / 100) }} · wallet restoration follows confirmed refunds</p>{% endif %}</div>
+<a class="action" href="{{ url_for('admin_order_refund',order_ref=order.order_id) }}">Open refund form</a></div>
+{% set records = history.get(order.id, []) %}
+{% if records %}<ul>{% for refund in records %}
+<li><strong>₹{{ '%d.%02d'|format(refund.amount_paise // 100,refund.amount_paise % 100) }}</strong> · {{ refund.status|capitalize }} · {{ refund.reason or 'Reason not provided' }}
+<br><small>{{ refund.refund_id }} · {{ refund.created_at.strftime('%Y-%m-%d') }}</small></li>
+{% endfor %}</ul>{% else %}<p>No refunds recorded.</p>{% endif %}</article>
+{% else %}<article>No matching paid orders.</article>{% endfor %}
+<nav>{% if page > 1 %}<a href="{{ url_for('admin_refunds',order_id=search,page=page-1) }}">Previous</a>{% endif %}
+{% if more %}<a href="{{ url_for('admin_refunds',order_id=search,page=page+1) }}">Next</a>{% endif %}</nav>
+</main></html>

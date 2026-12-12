@@ -211,6 +211,11 @@ def generate_weekly_drafts(db, Order, Restaurant, SettlementLine, RestaurantSett
             if any(money(line.restaurant_gross) - money(line.commission_amount)
                    != money(line.restaurant_payable) for line in lines):
                 return "snapshot payout mismatch"
+            from wallet_settlement_guard import validate_lines
+            try:
+                validate_lines(order, lines, OrderItem.query.filter_by(order_id=order.id).all())
+            except ValueError as exc:
+                return str(exc)
             return None
 
         # Keep already assigned draft lines in the totals, but block approval if
@@ -342,6 +347,11 @@ def approve_settlement(db, RestaurantSettlement, settlement_id, admin_name=None)
     if settlement.payout_total < 0:
         raise ValueError("Cannot approve a negative payout.")
 
+    from models import Order, OrderItem, SettlementLine
+    from wallet_settlement_guard import validate_lines
+    for oid in {line.order_id for line in settlement.lines}:
+        order = Order.query.filter_by(id=oid).populate_existing().with_for_update().one()
+        validate_lines(order, SettlementLine.query.filter_by(order_id=oid).all(), OrderItem.query.filter_by(order_id=oid).all())
     settlement.status = "approved"
     settlement.approved_at = datetime.utcnow()
     settlement.approved_by = (admin_name or "admin")[:120]

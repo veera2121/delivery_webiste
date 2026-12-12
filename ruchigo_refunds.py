@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import click
 import requests
-from flask import redirect, url_for, abort, jsonify, render_template_string, request, session
+from flask import redirect, url_for, abort, jsonify, render_template, request, session
 from sqlalchemy import text
 
 
@@ -55,11 +55,55 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
               (refund_id,order_pk,payment_id,captured_paise,amount_paise,status,reason,created_at)
             VALUES (:id,:pk,:payment,:captured,:amount,:status,:reason,:created)
             ON CONFLICT (refund_id) DO UPDATE SET
-              status=EXCLUDED.status, reason=COALESCE(EXCLUDED.reason,ruchigo_order_refund.reason)
+              status = CASE
+                  WHEN ruchigo_order_refund.status = 'processed'
+                  THEN 'processed'
+                  ELSE EXCLUDED.status
+              END,
+              reason = COALESCE(EXCLUDED.reason, ruchigo_order_refund.reason)
         """), dict(id=refund["id"], pk=order.id, payment=payment["id"],
                    captured=payment["amount"], amount=refund["amount"],
                    status=refund["status"], reason=str(reason)[:250] if reason else None,
                    created=datetime.fromtimestamp(refund["created_at"], timezone.utc)))
+
+    def preview_wallet_restoration(order):
+        # Rollback-only until live redemption and refund policies are approved.
+        if not order.wallet_reservation_id:
+            return 0
+        from wallet_refund_reconciliation import reconcile_processed_refunds
+        with db.session.begin_nested() as tx:
+            amount = reconcile_processed_refunds(order.id)
+            tx.rollback()
+        app.logger.info("Wallet restoration preview order=%s paise=%s", order.id, amount)
+        return amount
+
+    def restore_confirmed_wallet(order):
+        # Gateway records are committed first; recovery worker can retry safely.
+        if not order.wallet_reservation_id:
+            return 0
+        if os.environ.get("RUCHIGO_LIFECYCLE_COMMIT") != "1":
+            return 0
+        from wallet_refund_reconciliation import reconcile_processed_refunds
+        try:
+            amount = reconcile_processed_refunds(order.id)
+            db.session.commit()
+            return amount
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Wallet restoration requires review; order=%s", order.id)
+            return 0
+
+    @app.cli.command("preview-wallet-refund")
+    @click.argument("order_ref")
+    def preview_wallet_refund(order_ref):
+        try:
+            order = Order.query.filter_by(order_id=order_ref).with_for_update().one_or_none()
+            if order is None:
+                raise click.ClickException("Order not found")
+            amount = preview_wallet_restoration(order)
+            click.echo(f"Wallet restoration preview: {amount} paise; no credits committed")
+        finally:
+            db.session.rollback()
 
     @lru_cache(maxsize=1024)
     def lookup_refund(refund_id, payment_id, amount_paise, time_bucket):
@@ -137,12 +181,19 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
             entity = event["payload"]["refund"]["entity"]
             order = locked_order(entity["payment_id"])
             if order is None:
+                from late_payment_refunds import eligible, save_refund
+                late = Order.query.filter_by(payment_review_payment_id=entity["payment_id"]).populate_existing().with_for_update().one_or_none()
+                if late is not None and eligible(late):
+                    save_refund(late, client.payment.fetch(entity["payment_id"]), client.refund.fetch(entity["id"]))
+                    db.session.commit()
+                    return "", 204
                 # Request redelivery if local payment verification is still in flight.
                 return jsonify(message="Payment not linked to a RucHiGo order"), 503
             # Fetch current state to handle duplicate and out-of-order deliveries.
             refund = client.refund.fetch(entity["id"])
             save(order, client.payment.fetch(order.payment_id), refund)
             db.session.commit()
+            restore_confirmed_wallet(order)
         return "", 204
 
     @app.cli.command("sync-order-refunds")
@@ -167,6 +218,7 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
                 break
         db.session.commit()
         click.echo(f"Synced {offset} refund(s)")
+        restore_confirmed_wallet(order)
 
     @app.get("/admin/refunds")
     @admin_required
@@ -185,7 +237,7 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
                        .order_by(OrderRefund.created_at.desc()).all())
             for refund in refunds:
                 history.setdefault(refund.order_pk, []).append(refund)
-        return render_template_string(ADMIN_REFUNDS, orders=orders, history=history,
+        return render_template("refunds/admin_refunds.html", orders=orders, history=history,
                                       search=search, page=page, more=len(batch) > 25)
 
     @app.route("/admin/order-refunds/<order_ref>", methods=["GET", "POST"])
@@ -196,9 +248,69 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
             abort(404)
         token = session.setdefault("refund_csrf", secrets.token_urlsafe(32))
         if request.method == "GET":
-            return render_template_string(FORM, order=order, token=token, key=str(uuid4()))
+            from wallet_checkout import paise
+            from rewards_models import WalletTransaction
+            cash = paise(order.final_total)
+            wallet = int(order.wallet_discount_paise or 0)
+            refunds = (OrderRefund.query.filter_by(order_pk=order.id, payment_id=order.payment_id)
+                       .order_by(OrderRefund.created_at.desc()).all())
+            processed = sum(r.amount_paise for r in refunds if r.status == "processed")
+            pending = sum(r.amount_paise for r in refunds if r.status == "pending")
+            restored = 0
+            if order.wallet_reservation_id:
+                restored = sum(t.amount_paise for t in WalletTransaction.query.filter(
+                    WalletTransaction.customer_id == order.customer_id,
+                    WalletTransaction.kind == "restoration",
+                    WalletTransaction.reference.startswith(f"walletrestore:{order.wallet_reservation_id}:")
+                ).all())
+            remaining = max(0, cash - processed - pending)
+            warning = ""
+            try:
+                payment = client.payment.fetch(order.payment_id)
+                if (payment.get("id") != order.payment_id or not order.payment_order_id
+                        or payment.get("order_id") != order.payment_order_id
+                        or payment.get("currency") != "INR"
+                        or payment.get("status") not in ("captured", "refunded")
+                        or int(payment["amount"]) != cash):
+                    raise ValueError("Payment mismatch")
+                gateway_refunded = int(payment.get("amount_refunded") or 0)
+                remaining = min(remaining, max(0, cash - gateway_refunded))
+                if gateway_refunded > processed + pending:
+                    warning = "Gateway has additional refunds. Synchronize refund history before continuing."
+            except Exception:
+                app.logger.exception("Refund page payment verification failed; order=%s", order.id)
+                warning = "Unable to verify gateway payment. Refund submission is disabled."
+            if processed + pending > cash or restored > wallet or restored < 0:
+                warning = "Refund ledger mismatch. Manual review required."
+            if wallet and (not order.wallet_reservation_id or os.environ.get("RUCHIGO_LIFECYCLE_COMMIT") != "1"
+                           or order.payment_type != "Online" or not order.payment_verified
+                           or order.payment_status != "Paid" or order.payment_review_required):
+                warning = "Wallet payment requires review before refunding."
+            if warning:
+                remaining = 0
+            stats = dict(cash=cash, wallet=wallet, processed=processed, pending=pending,
+                         restored=restored, remaining=remaining, wallet_remaining=max(0, wallet-restored),
+                         complete=(cash > 0 and processed == cash and pending == 0 and restored == wallet),
+                         warning=warning)
+            return render_template("refunds/refund_form.html", order=order, token=token,
+                                   key=str(uuid4()), stats=stats, refunds=refunds)
         if not secrets.compare_digest(token, request.form.get("refund_csrf", "")):
             abort(403)
+        wallet_funded = bool(order.wallet_reservation_id or order.wallet_discount_paise)
+        if wallet_funded:
+            from wallet_order_payment import _reservation
+            from wallet_checkout import paise
+            if os.environ.get("RUCHIGO_LIFECYCLE_COMMIT") != "1":
+                abort(409, "Wallet reconciliation is disabled")
+            try:
+                row = _reservation(order)
+                if (row.status != "captured" or order.payment_type != "Online"
+                        or not order.payment_verified or order.payment_status != "Paid"
+                        or order.payment_review_required
+                        or paise(order.final_total) != paise(order.get_final_total())):
+                    raise ValueError("Invalid wallet payment")
+            except ValueError:
+                abort(409, "Wallet payment requires review")
         reason = request.form.get("reason", "").strip()
         try:
             key = str(UUID(request.form["request_key"]))
@@ -215,6 +327,19 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
                 or payment.get("currency") != "INR" or payment.get("status") not in ("captured","refunded")
                 or amount > payment["amount"]):
             abort(409, "Payment is not eligible for this refund")
+        local_reserved = sum(r.amount_paise for r in OrderRefund.query.filter_by(
+            order_pk=order.id, payment_id=order.payment_id).all()
+            if r.status in ("processed", "pending"))
+        if amount > payment["amount"] - max(local_reserved, int(payment.get("amount_refunded") or 0)):
+            abort(409, "Amount exceeds remaining online payment; synchronize refunds before retrying")
+        if wallet_funded:
+            if payment.get("id") != order.payment_id or payment.get("amount") != paise(order.final_total):
+                abort(409, "Captured amount does not match wallet-adjusted payable")
+
+            try:
+                preview_wallet_restoration(order)
+            except ValueError:
+                abort(409, "Existing wallet refund ledger requires review")
         # Razorpay enforces the remaining refundable balance, including concurrent dashboard refunds.
         try:
             result = requests.post(
@@ -237,13 +362,14 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
             app.logger.warning("Refund request for %s: Razorpay HTTP %s (%s)",
                                order.order_id, result.status_code, code)
             status = result.status_code if result.status_code in (400, 409, 422, 429) else 502
-            return render_template_string(
-                REFUND_ERROR, order=order, gateway_status=result.status_code,
+            return render_template(
+                "refunds/refund_error.html", order=order, gateway_status=result.status_code,
                 code=code, description=description,
             ), status
         refund = client.refund.fetch(result.json()["id"])
         save(order, payment, refund)
         db.session.commit()
+        restore_confirmed_wallet(order)
         if request.form.get("return_to") == "refund_history" or request.accept_mimetypes.best == "text/html":
             return redirect(url_for("admin_refunds", order_id=order.order_id), code=303)
         return jsonify(refund_id=refund["id"], amount_paise=refund["amount"], status=refund["status"])
@@ -251,57 +377,5 @@ def register_refunds(app, db, Order, client, get_customer, admin_required):
     return ruchigo_refund_webhook
 
 
-FORM = """
-<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Issue refund</title><main style="max-width:36rem;margin:3rem auto;font:1rem system-ui">
-<a href="{{ url_for('admin_refunds') }}">← Refunds</a><h1>Issue refund</h1><p>Order {{ order.order_id }}</p>
-<form method="post">
-<input type="hidden" name="return_to" value="refund_history">
-{% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
-<input type="hidden" name="refund_csrf" value="{{ token }}">
-<input type="hidden" name="request_key" value="{{ key }}">
-<p><label>Refund amount (₹) <input required type="number" step=".01" min=".01" name="amount"></label></p>
-<p><label>Reason shown to customer<br><textarea required maxlength="250" name="reason"></textarea></label></p>
-<button type="submit">Issue refund to original payment method</button>
-</form></main></html>
-"""
 
-ADMIN_REFUNDS = """
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Refunds · RucHiGo Admin</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f2f6f6;color:#143444;font:16px/1.5 system-ui,sans-serif}
-main{max-width:850px;margin:auto;padding:22px 14px}header{background:#143d48;color:white;padding:20px;border-radius:16px}
-h1,h2,p{margin:0}h2{font-size:18px}form,article{margin-top:14px;padding:16px;background:white;border:1px solid #d7e3e3;border-radius:14px}
-input,button,.action{font:inherit;padding:8px 12px;border-radius:8px}input{border:1px solid #84989d;max-width:100%}
-button,.action{background:#126453;color:white;border:0;cursor:pointer;text-decoration:none}
-.line,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
-a{color:#175b64}ul{padding-left:20px}li{overflow-wrap:anywhere}nav{margin:16px 0}
-</style><main><header><h1>Refunds</h1><p>RucHiGo Admin</p></header>
-<form method="get"><label>Order ID <input name="order_id" value="{{ search }}" placeholder="ORD-…" maxlength="80"></label>
-<button>Search</button> {% if search %}<a href="{{ url_for('admin_refunds') }}">Clear</a>{% endif %}</form>
-{% for order in orders %}
-<article><div class="line"><div><h2>{{ order.order_id }}</h2>
-<p>Order total ₹{{ '%.2f'|format(order.final_total or 0) }} · {{ order.status }}</p></div>
-<a class="action" href="{{ url_for('admin_order_refund',order_ref=order.order_id) }}">Open refund form</a></div>
-{% set records = history.get(order.id, []) %}
-{% if records %}<ul>{% for refund in records %}
-<li><strong>₹{{ '%d.%02d'|format(refund.amount_paise // 100,refund.amount_paise % 100) }}</strong> · {{ refund.status|capitalize }} · {{ refund.reason or 'Reason not provided' }}
-<br><small>{{ refund.refund_id }} · {{ refund.created_at.strftime('%Y-%m-%d') }}</small></li>
-{% endfor %}</ul>{% else %}<p>No refunds recorded.</p>{% endif %}</article>
-{% else %}<article>No matching paid orders.</article>{% endfor %}
-<nav>{% if page > 1 %}<a href="{{ url_for('admin_refunds',order_id=search,page=page-1) }}">Previous</a>{% endif %}
-{% if more %}<a href="{{ url_for('admin_refunds',order_id=search,page=page+1) }}">Next</a>{% endif %}</nav>
-</main></html>
-"""
-REFUND_ERROR = """
-<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Refund request · RucHiGo Admin</title>
-<main style="max-width:40rem;margin:3rem auto;padding:1rem;font:1rem/1.5 system-ui">
-<h1>Refund request needs review</h1><p>Order {{ order.order_id }}</p>
-<p>Razorpay HTTP {{ gateway_status }} · {{ code }}</p><p>{{ description }}</p>
-<p>Check this payment in the Razorpay Dashboard before submitting another refund.</p>
-<a href="{{ url_for('admin_refunds', order_id=order.order_id) }}">View locally recorded refunds</a>
-</main></html>
-"""
 

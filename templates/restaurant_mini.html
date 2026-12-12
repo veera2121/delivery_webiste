@@ -1,206 +1,143 @@
 <style>
-/* =========================================
-   MINI RESTAURANT CARD — RATINGS
-========================================= */
-
-.mini-rating-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 5px;
-    margin: 6px 0;
-}
-
-.mini-rating-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-
-    background: linear-gradient(135deg, #16803d, #16a34a);
-    color: #ffffff;
-
-    padding: 4px 8px;
-    border-radius: 7px;
-
-    font-size: 11px;
-    font-weight: 800;
-    line-height: 1.3;
-
-    box-shadow: 0 3px 8px rgba(22, 163, 74, .18);
-}
-
-.mini-rating-star {
-    font-size: 11px;
-    color: #ffffff;
-}
-
-.mini-rating-count {
-    font-size: 10px;
-    font-weight: 600;
-    color: #71717a;
-}
-
-/* Keep ratings visible on closed restaurants */
-.mini-card.disabled .mini-rating-row {
-    opacity: 1;
-}
-
-/* Mobile responsive */
-@media (max-width: 480px) {
-
-    .mini-rating-row {
-        gap: 4px;
-        margin: 4px 0;
-    }
-
-    .mini-rating-badge {
-        font-size: 10px;
-        padding: 3px 6px;
-    }
-
-    .mini-rating-count {
-        font-size: 9px;
-    }
-}
+/* MINI RESTAURANT CARD — RATINGS */
+.mini-rating-row {display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:6px 0;}
+.mini-rating-badge {display:inline-flex;align-items:center;justify-content:center;gap:4px;background:linear-gradient(135deg,#16803d,#16a34a);color:#fff;padding:4px 8px;border-radius:7px;font-size:11px;font-weight:800;line-height:1.3;box-shadow:0 3px 8px rgba(22,163,74,.18);}
+.mini-rating-star {font-size:11px;color:#fff;}
+.mini-rating-count {font-size:10px;font-weight:600;color:#71717a;}
+.mini-card.disabled .mini-rating-row {opacity:1;}
+@media(max-width:480px){.mini-rating-row{gap:4px;margin:4px 0}.mini-rating-badge{font-size:10px;padding:3px 6px}.mini-rating-count{font-size:9px}}
+/* Keep the heart outside the menu link: no nested interactive controls. */
+#restaurantsSection .rg-fav-mini-shell {position:relative;flex:0 0 auto;display:flex;min-width:0;}
+#restaurantsSection .rg-fav-mini-shell > .mini-card-link {display:block;}
+#restaurantsSection .rg-fav-mini-shell > .rg-fav-mini-heart {position:absolute;right:7px;top:7px;z-index:12;pointer-events:auto;opacity:1;width:36px;height:36px;min-width:36px;min-height:36px;font-size:25px;}
+/* Keep the diet dot separate from the heart and the NEW badge. */
+#restaurantsSection .rg-fav-mini-shell .mini-card-media .diet-dot {position:absolute;top:auto;right:auto;bottom:7px;left:7px;}
+#restaurantsSection .rg-fav-mini-shell[hidden],
+#restaurantsSection .rg-fav-mini-shell:has(> .mini-card-link[hidden]),
+#restaurantsSection .rg-fav-mini-shell:has(> .mini-card-link.hidden),
+#restaurantsSection .rg-fav-mini-shell:has(.mini-card[hidden]),
+#restaurantsSection .rg-fav-mini-shell:has(> .mini-card-link[style*="display: none"]),
+#restaurantsSection .rg-fav-mini-shell:has(.mini-card[style*="display: none"]),
+#restaurantsSection .rg-fav-mini-shell:has(.mini-card.hidden) {display:none!important;}
 </style>
-
-
 {% if restaurants|length > 0 %}
-
 <section id="restaurantsSection" class="restaurant-mini-section">
-
     <div class="container restaurant-preview">
-
         <div class="section-heading">
-
-            <span class="section-subtitle">
-                Freshly Delivered
-            </span>
-
+            <span class="section-subtitle">Freshly Delivered</span>
             <h2>Discover Amazing Restaurants</h2>
-
             <p>Order from the best restaurants near you.</p>
-
         </div>
-
         <div class="restaurant-scroll">
-
+            {% set rating_map = restaurant_ratings | default({}, true) %}
             {% for r in restaurants %}
-
-            <a href="/menu/{{ r.id }}" class="mini-card-link">
-
-                <div class="mini-card
-                    {% if not r.deliverable or not r.is_open or not r.can_accept_orders %}
-                        disabled
-                    {% endif %}
-                "
-                data-category-ids="{{ r.categories | map(attribute='id') | join(',') }}">
-
-                    <!-- =============================
-                         RESTAURANT IMAGE
-                    ============================== -->
-
-                    <div class="mini-card-media">
-
-                        <img
-                            src="/static/images/restaurants/{{ r.id }}.webp"
-                            alt="{{ r.name }}"
-                            loading="lazy"
-                            onerror="this.onerror=null;this.src='/static/images/restaurants/img1.webp';"
-                        >
-
-                        {% if is_new_restaurant(r) %}
-
-                        <span class="corner-badge new-badge">
-                            NEW
-                        </span>
-
-                        {% endif %}
-
-                        <span
-                            class="mini-badge diet-dot {{ 'veg' if r.is_veg else 'nonveg' }}"
-                            title="{{ 'Veg' if r.is_veg else 'Non-Veg' }}">
-                        </span>
-
-                        {% if not r.is_open %}
-
-                        <div class="closed-scrim">
-                            Closed
+            <div class="rg-fav-mini-shell" data-category-ids="{{ r.categories | map(attribute='id') | join(',') }}">
+                <a href="/menu/{{ r.id }}" class="mini-card-link">
+                    <div class="mini-card {% if not r.deliverable or not r.is_open or not r.can_accept_orders %}disabled{% endif %}"
+                         data-category-ids="{{ r.categories | map(attribute='id') | join(',') }}">
+                        <div class="mini-card-media">
+                            <img src="/static/images/restaurants/{{ r.id }}.webp"
+                                 alt="{{ r.name }}" loading="lazy"
+                                 onerror="this.onerror=null;this.src='/static/images/restaurants/img1.webp';">
+                            {% if is_new_restaurant(r) %}
+                            <span class="corner-badge new-badge">NEW</span>
+                            {% endif %}
+                            <span class="mini-badge diet-dot {{ 'veg' if r.is_veg else 'nonveg' }}"
+                                  title="{{ 'Veg' if r.is_veg else 'Non-Veg' }}"></span>
+                            {% if not r.is_open %}
+                            <div class="closed-scrim">Closed</div>
+                            {% endif %}
                         </div>
-
-                        {% endif %}
-
+                        <div class="mini-card-body">
+                            <div class="mini-name two-line">{{ r.name }}</div>
+                            {% set review = rating_map.get(r.id) %}
+                            {% if review and review.rating is not none and review.review_count > 0 %}
+                            <div class="mini-rating-row">
+                                <span class="mini-rating-badge"><span class="mini-rating-star">★</span> {{ "%.1f"|format(review.rating) }}</span>
+                                <span class="mini-rating-count">({{ review.review_count }})</span>
+                            </div>
+                            {% endif %}
+                            <span class="mini-badge {{ 'open' if r.is_open else 'closed' }}">{{ "Open now" if r.is_open else "Closed" }}</span>
+                        </div>
                     </div>
-
-                    <!-- =============================
-                         RESTAURANT DETAILS
-                    ============================== -->
-
-                    <div class="mini-card-body">
-
-                        <!-- RESTAURANT NAME -->
-
-                        <div class="mini-name two-line">
-                            {{ r.name }}
-                        </div>
-
-                        <!-- =========================
-                             ACTUAL RESTAURANT RATING
-                        ========================== -->
-
-                        {% set rating_map = restaurant_ratings | default({}, true) %}
-
-                        {% set review = rating_map.get(r.id) %}
-
-                        {% if review
-                              and review.rating is not none
-                              and review.review_count > 0 %}
-
-                        <div class="mini-rating-row">
-
-                            <span class="mini-rating-badge">
-
-                                <span class="mini-rating-star">
-                                    ★
-                                </span>
-
-                                {{ "%.1f"|format(review.rating) }}
-
-                            </span>
-
-                            <span class="mini-rating-count">
-
-                                ({{ review.review_count }})
-
-                            </span>
-
-                        </div>
-
-                        {% endif %}
-
-                        <!-- =========================
-                             OPEN / CLOSED STATUS
-                        ========================== -->
-
-                        <span class="mini-badge {{ 'open' if r.is_open else 'closed' }}">
-
-                            {{ "Open now" if r.is_open else "Closed" }}
-
-                        </span>
-
-                    </div>
-
-                </div>
-
-            </a>
-
+                </a>
+                <button type="button" class="rg-fav-heart rg-fav-mini-heart"
+                        data-favourite-kind="restaurants" data-favourite-id="{{ r.id }}"
+                        aria-pressed="false" aria-label="Save to favourites">♡</button>
+            </div>
             {% endfor %}
-
         </div>
-
     </div>
-
 </section>
-
 {% endif %}
+<span hidden data-favourite-csrf="{{ csrf_token() if csrf_token is defined else '' }}"></span>
+
+<style>
+/* RucHiGo favourites: local menu styles */
+.rg-fav-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:920px;margin:12px auto;padding:0 14px;box-sizing:border-box}
+.rg-fav-store-control{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#475569}
+.rg-fav-menu-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:100%;min-width:0;margin:3px 0}
+button.rg-fav-heart{box-sizing:border-box;width:38px;height:38px;min-width:38px;min-height:38px;border:1px solid #e5e7eb;border-radius:50%;display:inline-grid;place-items:center;background:#fff;color:#64748b;font-family:Arial,sans-serif;font-size:25px;line-height:1;font-weight:400;cursor:pointer;box-shadow:0 2px 8px #17223813;flex-shrink:0;padding:0;vertical-align:middle;position:relative;overflow:visible;isolation:isolate;transition:color .12s ease,border-color .12s ease;-webkit-tap-highlight-color:transparent}
+button.rg-fav-heart[aria-pressed="true"]{color:#ec4899;background:#fff;border-color:#fbcfe8}
+button.rg-fav-heart[aria-busy="true"]{cursor:default;opacity:1}
+button.rg-fav-heart:focus-visible,.rg-fav-link:focus-visible{outline:2px solid #ec4899;outline-offset:3px}
+a.rg-fav-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#be185d;background:#fdf2f8;border:1px solid #fbcfe8;padding:8px 12px;border-radius:12px;font-size:12px;font-weight:750}
+.rg-fav-toast{position:fixed;bottom:85px;left:50%;transform:translateX(-50%);z-index:2147483000;max-width:calc(100vw - 32px);padding:12px 18px;color:white;background:#172238;border-radius:12px;box-shadow:0 5px 18px #0002;font-size:14px;text-align:center;pointer-events:none}
+.rg-fav-toast[hidden]{display:none!important}
+.rg-fav-pop{animation:rg-fav-pop .42s ease both}.rg-fav-shrink{animation:rg-fav-shrink .22s ease both}.rg-fav-pop::after{content:'';position:absolute;inset:-2px;border:2px solid #ec4899;border-radius:50%;pointer-events:none;animation:rg-fav-halo .42s ease-out both}.rg-fav-pop::before{content:'';position:absolute;width:4px;height:4px;border-radius:50%;top:50%;left:50%;background:#f9a8d4;box-shadow:0 -22px #ec4899,16px -16px #f9a8d4,22px 0 #fb7185,16px 16px #ec4899,0 22px #f9a8d4,-16px 16px #fb7185,-22px 0 #ec4899,-16px -16px #f9a8d4;pointer-events:none;animation:rg-fav-spark .42s ease-out both}@keyframes rg-fav-pop{0%,100%{transform:scale(1)}20%{transform:scale(.87)}53%{transform:scale(1.15)}80%{transform:scale(.98)}}@keyframes rg-fav-shrink{50%{transform:scale(.85)}}@keyframes rg-fav-halo{from{transform:scale(.8);opacity:.7}to{transform:scale(1.5);opacity:0}}@keyframes rg-fav-spark{from{transform:translate(-50%,-50%) scale(.45);opacity:.9}to{transform:translate(-50%,-50%) scale(1.4);opacity:0}}
+@media(prefers-reduced-motion:reduce){.rg-fav-pop,.rg-fav-shrink,.rg-fav-pop::before,.rg-fav-pop::after{animation:none!important}.rg-fav-pop::before,.rg-fav-pop::after{display:none}}
+</style>
+<script>
+(function(){
+  'use strict';
+  if(window.RucHiGoFavourites)return;
+  const root='/api/app/favourites';
+  let ids={restaurants:new Set(),items:new Set()},ready=false,loading=null,epoch=0,failure='';
+  const pending=new Map();let timer;
+  function notice(message){let el=document.getElementById('rg-fav-toast');if(!el){el=document.createElement('div');el.id='rg-fav-toast';el.className='rg-fav-toast';el.setAttribute('role','status');document.body.append(el);}el.textContent=message;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>{el.hidden=true;},3500);}
+  async function api(path,method='GET'){
+    const headers={Accept:'application/json'};
+    const csrf=document.querySelector('meta[name="csrf-token"]')?.content||document.querySelector('[data-favourite-csrf]')?.dataset.favouriteCsrf||document.querySelector('input[name="csrf_token"]')?.value;
+    if(csrf)headers['X-CSRFToken']=csrf;
+    if(method==='POST')headers['Content-Type']='application/json';
+    const response=await fetch(root+path,{method,headers,credentials:'same-origin',cache:'no-store',...(method==='POST'?{body:'{}'}:{})});
+    let data;try{data=await response.json();}catch(_){data=null;}
+    if(!response.ok||data?.success!==true){const e=new Error(data?.message||(response.status===401?'Please sign in to use favourites.':'Unable to update favourites. Please try again.'));e.status=response.status;throw e;}return data;
+  }
+  function key(kind,id){return `${kind}:${id}`;}
+  function saved(kind,id){return pending.get(key(kind,id))?.save??(ids[kind]?.has(id)||false);}
+  function sync(){document.querySelectorAll('button[data-favourite-kind][data-favourite-id]').forEach(b=>{
+    const kind=b.dataset.favouriteKind,id=Number(b.dataset.favouriteId);if(!ids[kind]||!Number.isSafeInteger(id)||id<=0)return;
+    const value=ready?saved(kind,id):b.getAttribute('aria-pressed')==='true';
+    const glyph=value?'♥':'♡';if(b.textContent!==glyph)b.textContent=glyph;
+    b.setAttribute('aria-pressed',String(value));b.title=value?'Remove from favourites':'Save to favourites';b.setAttribute('aria-label',b.title);
+    b.setAttribute('aria-busy',String(pending.has(key(kind,id))));
+    // Keep the filled colour and button dimensions stable during refresh and writes.
+  });}
+  function clear(){epoch++;ready=false;ids={restaurants:new Set(),items:new Set()};pending.clear();document.querySelectorAll('button[data-favourite-kind][data-favourite-id]').forEach(b=>b.setAttribute('aria-pressed','false'));sync();}
+  async function refresh(){if(loading)return loading;const start=epoch;
+    loading=(async()=>{try{const data=await api('/ids');if(start!==epoch)return;ids={restaurants:new Set((data.restaurant_ids||[]).map(Number)),items:new Set((data.item_ids||[]).map(Number))};ready=true;failure='';}catch(e){if(start!==epoch)return;failure=e.message;if(e.status===401||e.status===403)clear();}finally{loading=null;sync();}})();return loading;
+  }
+  function animate(b,save){b.classList.remove('rg-fav-pop','rg-fav-shrink');void b.offsetWidth;b.classList.add(save?'rg-fav-pop':'rg-fav-shrink');}
+  document.addEventListener('click',async e=>{
+    const b=e.target.closest?.('button[data-favourite-kind][data-favourite-id]');if(!b)return;
+    e.preventDefault();e.stopPropagation();const kind=b.dataset.favouriteKind,id=Number(b.dataset.favouriteId),k=key(kind,id);
+    if(!ids[kind]||!Number.isSafeInteger(id)||id<=0||pending.has(k))return;
+    if(!ready){await refresh();if(!ready){notice(failure||'Please sign in to use favourites.');return;}}
+    if(pending.has(k))return;
+    const op={save:!saved(kind,id)};pending.set(k,op);sync();animate(b,op.save);
+    try{const result=await api(`/${kind}/${id}`,op.save?'POST':'DELETE');if(pending.get(k)!==op)return;
+      if(result.saved!==op.save)throw new Error('Could not confirm the favourite update. Please try again.');
+      // Invalidate any read started before this confirmed write.
+      epoch++;if(op.save)ids[kind].add(id);else ids[kind].delete(id);pending.delete(k);sync();
+      document.dispatchEvent(new CustomEvent('rg-favourites-changed',{detail:{kind,id,saved:op.save}}));
+    }catch(err){if(pending.get(k)!==op)return;pending.delete(k);if(err.status===401||err.status===403)clear();sync();notice(err.message);if(loading)await loading;await refresh();}
+  },true);
+  const observer=new MutationObserver(records=>{if(records.some(r=>Array.from(r.addedNodes).some(n=>n.nodeType===1&&(n.matches?.('[data-favourite-kind]')||n.querySelector?.('[data-favourite-kind]')))))sync();});
+  function start(){observer.observe(document.body,{childList:true,subtree:true});refresh();}
+  window.RucHiGoFavourites={api,refresh,sync,notice};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  window.addEventListener('pageshow',()=>refresh());document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+})();
+
+</script>

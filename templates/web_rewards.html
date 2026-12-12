@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}RucHiGo Cash &amp; Rewards{% endblock %}{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/web_rewards.css') }}">
+<main class="rg-rewards" data-rg-page><h1>RucHiGo Cash &amp; Rewards</h1><p role="status" id="rg-status">Loading your rewards…</p>
+<section class="rg-cash"><small>AVAILABLE RUCHIGO CASH</small><h2 id="rg-balance">—</h2><p>Reserved: <span id="rg-reserved">—</span></p></section>
+<section id="rg-invite" hidden><img src="{{ url_for('static', filename='images/referral_share.jpg') }}" alt="Invite and earn"><h2>Refer &amp; Earn <span id="rg-earn"></span></h2><p id="rg-terms"></p><p>Your code: <strong id="rg-code"></strong></p><button id="rg-share" type="button">Share invitation</button> <button id="rg-copy" type="button">Copy link</button> <a id="rg-wa" target="_blank" rel="noopener">WhatsApp text</a><p><small>Image sharing depends on browser and receiving app support.</small></p></section>
+<section><h2>Referral history</h2><ul id="rg-referrals"></ul></section><section><h2>Cash transactions</h2><ul id="rg-transactions"></ul><button id="rg-more" hidden type="button">Load more</button></section><p>Existing Coins &amp; Rewards are separate. Website cash redemption is not enabled by this update.</p></main>
+<script defer src="{{ url_for('static', filename='js/web_rewards.js') }}"></script>{% endblock %}

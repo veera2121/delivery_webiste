@@ -941,6 +941,10 @@ def cancel_unpaid_orders():
 
     for order in unpaid_orders:
 
+        # Wallet orders require explicit gateway reconciliation before cancellation.
+        if order.wallet_reservation_id or order.wallet_discount_paise:
+            continue
+
         # Optional but recommended:
         # reconcile_razorpay_payment(order)
         # before cancelling.
@@ -1322,6 +1326,7 @@ def send_delivery_otp_whatsapp(order):
 
         return False
 
+
 def send_whatsapp_order_update(order, status_text):
     """
     Send WhatsApp order-status notifications using
@@ -1334,7 +1339,8 @@ def send_whatsapp_order_update(order, status_text):
         ruchigo_short_status
 
     Delivered:
-        ruchigo_order_delivered
+        ruchigo_order_delivered (utility fallback)
+        ruchigo_order_delivered_rewards (eligible opted-in customers)
 
     Order placement notifications are handled separately
     by send_whatsapp_order_placed().
@@ -1787,7 +1793,7 @@ def send_whatsapp_order_update(order, status_text):
 
         print("Status:", display_status)
 
-        print("Template:", template_name)
+        print("Base template:", template_name)
 
         print("Language:", template_language)
 
@@ -1803,6 +1809,23 @@ def send_whatsapp_order_update(order, status_text):
         # ====================================================
         # SEND WHATSAPP MESSAGE
         # ====================================================
+
+        # Route delivered notifications through the rewards service.
+        # The service selects the marketing or utility template.
+        if normalized_status == "delivered":
+            from whatsapp_delivery_rewards import enabled as rewards_enabled, send_delivered
+
+            if rewards_enabled():
+                print("WhatsApp delivered rewards routing:", public_order_id)
+                return send_delivered(
+                    order.id,
+                    payload,
+                    url,
+                    {
+                        "Authorization": f"Bearer {access_token}",
+                        "Content-Type": "application/json",
+                    },
+                )
 
         response = requests.post(
 
@@ -1970,6 +1993,8 @@ def send_whatsapp_order_update(order, status_text):
         )
 
         return False
+
+
 def send_out_for_delivery_notifications(order):
 
     if not order:
@@ -2788,55 +2813,105 @@ import pandas as pd
 
 from datetime import datetime, time as datetime_time, timezone
 from zoneinfo import ZoneInfo
-
-
 def sync_restaurant_menu(restaurant):
 
     if not restaurant.sheet_url:
         print(restaurant.name, "skipped: no sheet URL")
         return False
 
+    def normalize_food_type(value):
+
+        value = (
+            str(value or "")
+            .strip()
+            .lower()
+            .replace("-", "")
+            .replace("_", "")
+            .replace(" ", "")
+        )
+
+        if value in ("veg", "vegetarian"):
+            return "veg"
+
+        if value in ("nonveg", "nonvegetarian"):
+            return "non_veg"
+
+        return None
+
     try:
+
         df = pd.read_csv(
             restaurant.sheet_url,
             engine="python",
             on_bad_lines="skip"
         ).fillna("")
 
+        df.columns = df.columns.str.strip().str.lower()
+
         synced = 0
         added = 0
+        classified = 0
+        unclassified = 0
+        conflicts = 0
+
+        # Known conflicting items identified by the audit.
+        suspect_names = {
+            "non-veg soup",
+            "chicken corn soup",
+            "chicken manchow soup",
+            "sweet corn soup (chicken)",
+            "chicken hot and sour soup"
+        }
 
         for _, row in df.iterrows():
 
             name = str(row.get("name", "")).strip()
+
             if not name:
                 continue
 
+            # ================================================
+            # PRICE
+            # ================================================
+
             try:
-                price = float(str(row.get("price", "")).strip())
+                price = float(
+                    str(row.get("price", "")).strip()
+                )
             except (ValueError, TypeError):
                 price = 0
 
-            raw_mrp = str(row.get("original_price", "")).strip()
+            raw_mrp = str(
+                row.get("original_price", "")
+            ).strip()
+
             try:
                 mrp = float(raw_mrp) if raw_mrp else None
             except (ValueError, TypeError):
                 mrp = None
 
-            # Match existing item by restaurant and name.
-            # Preserve its ID and existing database references.
+            # ================================================
+            # PRESERVE EXISTING ITEM ID
+            # ================================================
+
             item = MenuItem.query.filter_by(
                 restaurant_id=restaurant.id,
                 name=name
             ).first()
 
             if item is None:
+
                 item = MenuItem(
                     restaurant_id=restaurant.id,
                     name=name
                 )
+
                 db.session.add(item)
                 added += 1
+
+            # ================================================
+            # BASIC ITEM INFORMATION
+            # ================================================
 
             item.description = str(
                 row.get("description", "")
@@ -2854,39 +2929,143 @@ def sync_restaurant_menu(restaurant):
             ).strip()
 
             item.availability = (
-                str(row.get("availability", "yes")).strip().lower()
+                str(
+                    row.get("availability", "yes")
+                ).strip().lower()
                 or "yes"
             )
 
+            # ================================================
+            # PRODUCT TYPE
+            # ================================================
+
+            raw_type = str(
+                row.get("type", "")
+            ).strip()
+
             item.item_type = (
-                str(row.get("type", "")).strip()
-                or restaurant.category_type
+                raw_type or restaurant.category_type
             )
 
-            # Preserve spreadsheet metadata.
-            # Keep is_addon if it exists in existing extra_data
-            # but is not included in the spreadsheet.
+            # ================================================
+            # EXISTING METADATA
+            # ================================================
+
             extra_data = dict(item.extra_data or {})
+
             extra_data.update(row.to_dict())
+
+            # ================================================
+            # DIETARY CLASSIFICATION
+            # ================================================
+
+            legacy_food_type = normalize_food_type(
+                raw_type
+            )
+
+            if "food_type" in df.columns:
+
+                food_type = normalize_food_type(
+                    row.get("food_type")
+                )
+
+            else:
+
+                food_type = legacy_food_type
+
+            conflict = False
+
+            # Explicit dietary field conflicts with legacy type.
+            if (
+                food_type
+                and legacy_food_type
+                and food_type != legacy_food_type
+            ):
+                conflict = True
+
+            # Known incorrect VEG classifications.
+            if (
+                food_type == "veg"
+                and name.lower() in suspect_names
+            ):
+                conflict = True
+
+            if conflict:
+
+                print(
+                    "DIETARY CONFLICT:",
+                    restaurant.id,
+                    name,
+                    "| Sheet type:", raw_type
+                )
+
+                food_type = None
+                conflicts += 1
+
+            # Store classification independently.
+            extra_data["food_type"] = food_type
+            extra_data["dietary_conflict"] = conflict
+
+            if food_type:
+
+                classified += 1
+
+                # Maintain compatibility with legacy menus.
+                # Never replace bakery product types.
+                if legacy_food_type:
+
+                    corrected_type = (
+                        "veg"
+                        if food_type == "veg"
+                        else "nonveg"
+                    )
+
+                    extra_data["type"] = corrected_type
+                    item.item_type = corrected_type
+
+            else:
+
+                unclassified += 1
+
+                # Remove misleading legacy dietary values,
+                # but preserve non-dietary product types.
+                if legacy_food_type:
+
+                    extra_data["type"] = ""
+                    item.item_type = restaurant.category_type
+
             item.extra_data = extra_data
 
             synced += 1
+
+        # ================================================
+        # SAVE
+        # ================================================
 
         db.session.commit()
 
         print(
             restaurant.name,
-            "synced:", synced,
-            "| added:", added
+            "| Synced:", synced,
+            "| Added:", added,
+            "| Classified:", classified,
+            "| Unclassified:", unclassified,
+            "| Dietary conflicts:", conflicts
         )
+
         return True
 
     except Exception as e:
+
         db.session.rollback()
-        print(restaurant.name, "sync failed:", str(e))
+
+        print(
+            restaurant.name,
+            "sync failed:",
+            str(e)
+        )
+
         return False
-
-
 def sync_all_restaurants():
 
     restaurants = Restaurant.query.all()
@@ -4523,6 +4702,54 @@ def get_active_home_announcements(
         })
 
     return result
+
+
+def home_item_metadata(item):
+
+    if item is None:
+
+        return {
+            "food_type": None,
+            "description": ""
+        }
+
+    extra = item.extra_data or {}
+
+    if not isinstance(extra, dict):
+        extra = {}
+
+    food_type = None
+
+    if not extra.get("dietary_conflict"):
+
+        if "food_type" in extra:
+            value = extra.get("food_type")
+        else:
+            value = extra.get("type")
+
+        raw_type = (
+            str(value or "")
+            .strip()
+            .lower()
+            .replace("-", "")
+            .replace("_", "")
+            .replace(" ", "")
+        )
+
+        if raw_type in ("veg", "vegetarian"):
+            food_type = "veg"
+
+        elif raw_type in ("nonveg", "nonvegetarian"):
+            food_type = "non_veg"
+
+    return {
+        "food_type": food_type,
+        "description": str(
+            item.description
+            or extra.get("description")
+            or ""
+        ).strip()
+    }
 # ============================================================
 # RUCHIGO FLUTTER - FULL HOME API
 #
@@ -4538,6 +4765,33 @@ def get_active_home_announcements(
 #   is_new_restaurant()
 #   haversine()
 #   reconcile_razorpay_payment()
+
+def home_menu_metadata_lookup(pairs):
+    from sqlalchemy import tuple_
+
+    pairs = {(rid, name) for rid, name in pairs if rid is not None and name}
+    if not pairs:
+        return {}
+
+    rows = MenuItem.query.filter(
+        tuple_(MenuItem.restaurant_id, MenuItem.name).in_(list(pairs))
+    ).all()
+    grouped = {}
+    for item in rows:
+        grouped.setdefault((item.restaurant_id, item.name), []).append(
+            home_item_metadata(item)
+        )
+    return {
+        key: {
+            field: values[0][field] if all(
+                value[field] == values[0][field] for value in values
+            ) else default
+            for field, default in (("food_type", None), ("description", ""))
+        }
+        for key, values in grouped.items()
+    }
+
+
 def load_home_offer_badges(restaurant_ids):
     from sqlalchemy.orm import selectinload
 
@@ -4595,11 +4849,13 @@ def load_home_offer_badges(restaurant_ids):
                 continue
 
             result.append({
+
                 "id": item.id,
                 "item_name": name,
                 "image_url": item.image_url,
                 "price": price,
                 "original_price": original_price,
+                **home_item_metadata(item),
             })
 
         result.sort(key=lambda item: (
@@ -5716,6 +5972,10 @@ def api_app_home():
 
     popular_items = []
 
+    popular_metadata = home_menu_metadata_lookup(
+        (row.restaurant_id, row.item_name) for row in popular_items_raw
+    )
+
     for row in popular_items_raw:
 
         restaurant = restaurant_lookup.get(
@@ -5790,6 +6050,7 @@ def api_app_home():
         )
 
         popular_items.append({
+            **popular_metadata.get((row.restaurant_id, row.item_name), home_item_metadata(None)),
 
             "restaurant_id":
                 row.restaurant_id,
@@ -5901,6 +6162,7 @@ def api_app_home():
             grouped[
                 item.restaurant_id
             ].append({
+                **home_item_metadata(item),
 
                 "id":
                     item.id,
@@ -6207,6 +6469,10 @@ def api_app_home():
             .all()
         )
 
+        trending_metadata = home_menu_metadata_lookup(
+            (item.restaurant_id, item.name) for item in rows
+        )
+
         for item in rows:
 
             restaurant = restaurant_lookup.get(
@@ -6218,6 +6484,7 @@ def api_app_home():
             )
 
             trending_items.append({
+                **trending_metadata.get((item.restaurant_id, item.name), home_item_metadata(None)),
 
                 "id":
                     item.id,
@@ -9466,6 +9733,7 @@ def admin_login():
 
         if username == ADMIN_USERNAME and check_password_hash(ADMIN_PASSWORD_HASH, password):
             session["admin_logged_in"] = True
+            session["admin_username"] = username
             return redirect(url_for("admin_dashboard"))
 
         flash("Invalid login", "danger")
@@ -10881,6 +11149,7 @@ def update_status(order_id):
 @app.route("/admin/logout")
 def admin_logout():
     session.pop("admin_logged_in", None)
+    session.pop("admin_username", None)
     flash("Logged out successfully", "success")
     return redirect(url_for("admin_login"))
 def admin_required(f):
@@ -14408,7 +14677,11 @@ from flask_login import logout_user
 @app.route("/logout")
 @login_required
 def logout():
-
+    from customer_engagement_models import EngagementDevice
+    token = session.get('_engagement_web_token')
+    if token and current_user.is_authenticated:
+        EngagementDevice.query.filter_by(token=token, customer_id=current_user.id, platform='web').delete()
+        db.session.commit()
     logout_user()         # Flask-Login logout
     session.clear()       # Clear all session data
 
@@ -15998,12 +16271,20 @@ def db_test():
     from sqlalchemy import text
     db.session.execute(text("SELECT 1"))
     return "PostgreSQL Connected ✅"
-
-
 @app.errorhandler(404)
 def page_not_found(e):
-    # Fetch all active offers
-    active_offers = RestaurantOffer.query.filter_by(is_active=True).all()
+
+    # API requests must receive JSON, not HTML redirects.
+    if request.path.startswith("/api/"):
+
+        return jsonify({
+            "success": False,
+            "message": "API endpoint not found",
+            "path": request.path
+        }), 404
+
+    # Preserve existing website behaviour.
+    return redirect(url_for("promotions"))
     
     return render_template("404.html", offers=active_offers), 404
 # 🔹 Optional: handle other common errors
@@ -21690,7 +21971,11 @@ def sync_payment(order_id):
 @app.route("/create_payment/<int:order_id>")
 def create_payment(order_id):
 
-    order = Order.query.get_or_404(order_id)
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first_or_404()
+    if order.wallet_reservation_id or order.wallet_discount_paise:
+        return _payment_error('Use the customer app for wallet checkout', 409)
+    if order.status == 'Cancelled':
+        return _payment_error('Order cancelled', 409)
 
     if order.payment_status == "Paid":
         return jsonify({
@@ -21741,6 +22026,8 @@ def verify_payment():
     # CANCELLED ORDER
     # ========================================================
 
+    if order.wallet_reservation_id or order.wallet_discount_paise:
+        return _payment_error('Use customer app payment verification', 409)
     if order.status == "Cancelled":
 
         return jsonify({
@@ -22071,7 +22358,9 @@ import urllib.parse
 @app.route("/delivery_payment_link/<int:order_id>")
 def delivery_payment_link(order_id):
 
-    order = Order.query.get_or_404(order_id)
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first_or_404()
+    if order.status == 'Cancelled' or (order.payment_type == 'Online' and (order.wallet_reservation_id or order.wallet_discount_paise)):
+        return _payment_error('Payment link unavailable for this order', 409)
 
     payment_link = razorpay_client.payment_link.create({
 
@@ -22124,7 +22413,9 @@ Thank you for choosing RucHiGo.
 @app.route("/delivery_payment_qr/<int:order_id>")
 def delivery_payment_qr(order_id):
 
-    order = Order.query.get_or_404(order_id)
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first_or_404()
+    if order.status == 'Cancelled' or (order.payment_type == 'Online' and (order.wallet_reservation_id or order.wallet_discount_paise)):
+        return _payment_error('Payment link unavailable for this order', 409)
 
     # Create payment link only if it doesn't exist
     if not order.payment_link_url:
@@ -22205,6 +22496,10 @@ def sync_razorpay_payment(order):
                 order,
                 with_for_update=True
             )
+
+            if order.wallet_reservation_id or order.wallet_discount_paise:
+                _save_captured_payment(order, payment, 'RazorpaySync')
+                return bool(order.payment_verified and order.payment_status == 'Paid' and not order.payment_review_required)
 
             if payment.get("order_id") != order.payment_order_id:
 
@@ -22642,7 +22937,7 @@ def razorpay_webhook():
 
             order = Order.query.filter_by(
                 payment_order_id=razorpay_order_id
-            ).first()
+            ).populate_existing().with_for_update().first()
 
         except Exception as e:
 
@@ -22718,6 +23013,21 @@ def razorpay_webhook():
             order.payment_order_id
         )
 
+
+        if order.wallet_reservation_id or order.wallet_discount_paise:
+            try:
+                payment = razorpay_client.payment.fetch(razorpay_payment_id)
+                if (payment.get('id') != razorpay_payment_id or
+                        payment.get('order_id') != order.payment_order_id or
+                        payment.get('status') != 'captured'):
+                    db.session.rollback()
+                    return jsonify(success=False), 503
+                _save_captured_payment(order, payment, 'RazorpayWebhook')
+                return jsonify(success=True), 200
+            except Exception:
+                db.session.rollback()
+                app.logger.exception('Wallet webhook reconciliation failed')
+                return jsonify(success=False), 503
 
         # ========================================================
         # STEP 9 — ALREADY PAID?
@@ -22970,7 +23280,7 @@ def razorpay_webhook():
 
             order = Order.query.filter_by(
                 payment_order_id=razorpay_order_id
-            ).first()
+            ).populate_existing().with_for_update().first()
 
 
             print(
@@ -22988,7 +23298,7 @@ def razorpay_webhook():
 
 
                 # NEVER turn Paid back into Failed
-                if order.payment_status != "Paid":
+                if order.payment_status != "Paid" and order.status != "Cancelled" and not order.payment_review_required:
 
                     print(
                         "Updating payment to Failed"
@@ -23789,9 +24099,9 @@ def global_search_page():
 from flask import request, jsonify, url_for
 from sqlalchemy import or_, func, case
 
-
 @app.route("/api/global-menu-search")
 def global_menu_search():
+    from models import MenuItemReview, RestaurantReview
 
     # =========================================================
     # SEARCH / LOCATION / MODE INPUT
@@ -25061,6 +25371,45 @@ def global_menu_search():
 
 
     # =========================================================
+    # PUBLIC RATINGS (BATCHED, VISIBLE REVIEWS ONLY)
+    # =========================================================
+
+    def attach_ratings(cards, review_model, entity_column):
+        if not cards:
+            return
+
+        ids = {card["id"] for card in cards}
+        rows = (
+            db.session.query(
+                entity_column,
+                func.avg(review_model.rating),
+                func.count(review_model.id),
+            )
+            .filter(
+                entity_column.in_(ids),
+                review_model.moderation_status == "visible",
+                review_model.rating.between(1, 5),
+            )
+            .group_by(entity_column)
+            .all()
+        )
+        ratings = {
+            entity_id: (round(float(average), 1), int(count))
+            for entity_id, average, count in rows
+        }
+        for card in cards:
+            average, count = ratings.get(card["id"], (None, 0))
+            card["average_rating"] = average
+            card["rating_count"] = count
+
+    attach_ratings(search_items, MenuItemReview, MenuItemReview.menu_item_id)
+    attach_ratings(
+        restaurant_search_items,
+        RestaurantReview,
+        RestaurantReview.restaurant_id,
+    )
+
+    # =========================================================
     # API RESPONSE
     # =========================================================
 
@@ -25636,6 +25985,7 @@ def api_customer_auth_send_otp():
         session["customer_signup_pending"] = {
             "mobile": mobile,
             "name": name,
+            "referral_code": str(data.get("referral_code") or "")[:32],
         }
 
     # --------------------------------------------------------
@@ -25832,6 +26182,10 @@ def api_customer_auth_verify_otp():
         )
 
         db.session.add(customer)
+        if pending.get("referral_code") and os.environ.get("RUCHIGO_REFERRAL_ATTRIBUTION") == "1":
+            db.session.flush()
+            from referral_service import attribute
+            attribute(customer.id, pending.get("referral_code"))
 
     # --------------------------------------------------------
     # CONSUME OTP AND SAVE
@@ -27448,7 +27802,17 @@ def api_validate_cart():
 
         }), 409
 
+    # Optional read-only wallet preview; existing clients are unaffected.
+    wallet_preview = None
+    if data.get("wallet_preview") is True:
+        customer = get_authenticated_customer()
+        if customer is None:
+            return jsonify(success=False, message="Login required"), 401
+        from wallet_checkout import cart_preview
+        wallet_preview = cart_preview(customer.id, restaurant, server_subtotal, data)
+
     return jsonify({
+        "wallet_preview": wallet_preview,
 
         "success": True,
 
@@ -27584,6 +27948,14 @@ def api_place_order():
             "success": False,
             "message": "Invalid order request.",
         }), 400
+
+    # Only the canonical integer-paise field is accepted. Live activation
+    # deliberately remains unavailable until refund and gateway audits pass.
+    from wallet_route_integration import parse_request, WalletRouteError
+    try:
+        wallet_requested = parse_request(data)
+    except WalletRouteError as exc:
+        return jsonify(success=False, message=str(exc)), 409
 
     # ========================================================
     # MANDATORY VERIFIED CUSTOMER LOGIN
@@ -28789,7 +29161,15 @@ def api_place_order():
 
         # ====================================================
 
+        if wallet_requested:
+            from wallet_route_integration import prepare_checkout
+            final_total = prepare_checkout(new_order, authenticated_customer.id, wallet_requested)
+
         db.session.commit()
+
+    except WalletRouteError as e:
+        db.session.rollback()
+        return jsonify(success=False, message=str(e)), 409
 
     except CouponError as e:
         db.session.rollback()
@@ -29270,6 +29650,10 @@ def _save_captured_payment(order, payment, source, signature=None):
     # ========================================================
     # SAVE PAYMENT FIRST
     # ========================================================
+
+    if order.wallet_reservation_id:
+        from wallet_order_payment import capture_order
+        capture_order(order.id)
 
     db.session.commit()
 
@@ -42710,6 +43094,14 @@ def download_restaurant_windows():
 
 
 
+# Public app-link landing pages: deliberately disclose no order/customer data.
+@app.get("/review/<int:order_id>")
+def whatsapp_review_landing(order_id):
+    return render_template("whatsapp_app_link.html", action="review")
+@app.get("/rewards")
+def whatsapp_rewards_landing():
+    return redirect(url_for("customer_rewards.web_rewards"))
+
 @app.get("/app")
 def ruchigo_app_page():
     location = request.args.get("location", "").strip()
@@ -42819,18 +43211,40 @@ from admin_assignment_center import bp as assignment_center_bp
 app.register_blueprint(assignment_center_bp)
 
 
-
+from customer_rewards import bp as customer_rewards_bp
+app.register_blueprint(customer_rewards_bp)
 # ==========================================================
 # RIDER APPLICATION ROUTE REGISTRATION
 # ==========================================================
 
 # ------------------ DB INIT ------------------
-
+@app.route("/.well-known/assetlinks.json", methods=["GET"])
+def android_asset_links():
+    return jsonify([
+        {
+            "relation": [
+                "delegate_permission/common.handle_all_urls"
+            ],
+            "target": {
+                "namespace": "android_app",
+                "package_name": "com.ruchigo.customer",
+                "sha256_cert_fingerprints": [
+                    "9B:90:E6:10:E1:1B:17:86:D3:61:87:73:EC:AE:92:BC:14:26:9A:7A:4B:09:A3:47:9F:D1:3A:EC:5D:F5:36:65"
+                ]
+            }
+        }
+    ])
 # ------------------ RUN 
 # Your routes here...
 
 from rider_control_center import bp as rider_control_bp
 app.register_blueprint(rider_control_bp)
+
+
+
+from customer_engagement import bp as engagement_bp
+
+app.register_blueprint(engagement_bp)
 
 if __name__ == "__main__":
 

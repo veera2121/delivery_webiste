@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Customer Engagement | RucHiGo</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#18334a;font:15px/1.5 system-ui}main{max-width:1200px;margin:auto;padding:24px}header{background:linear-gradient(120deg,#116b40,#185a9b);color:white;padding:26px;border-radius:18px}h1,h2,p{margin:0 0 10px}h2{font-size:19px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}.card,section{background:white;border:1px solid #dce5eb;border-radius:14px;padding:20px;margin-bottom:16px}.metric{font-size:30px;font-weight:700;color:#168447}label{display:block;margin:10px 0}input:not([type=checkbox]),select,textarea{display:block;width:100%;padding:11px;border:1px solid #c8d5df;border-radius:8px;font:inherit}button{background:#168447;color:white;border:0;border-radius:8px;padding:12px 20px;font:inherit;font-weight:600;cursor:pointer}.muted{color:#607385}.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:10px;border-bottom:1px solid #e3e9ef}a{color:#1769a8}@media(max-width:700px){.split{grid-template-columns:1fr}main{padding:12px}}header{box-shadow:0 8px 24px #18334a15}section{box-shadow:0 3px 12px #18334a08}form[action] {margin:0}input[type=checkbox]{accent-color:#168447;width:18px;height:18px;vertical-align:middle;margin-right:8px}input:focus,select:focus,textarea:focus{outline:2px solid #168447;outline-offset:2px}th{background:#eef5f8;font-size:13px}td{vertical-align:top}button:hover{background:#116b40}.grid .card{margin:0}.muted{font-size:13px}section h2{margin-bottom:16px}header p{opacity:.9}</style>
+</head>
+<body>
+<main>
+<header>
+<h1>RucHiGo Customer Engagement</h1>
+<p>Android app + website · Shared customer inbox</p>
+<strong>{{ 'Paused' if not settings or settings.paused else 'Not paused — individual rules and worker gates apply' }}</strong>
+</header>
+<div class="grid">{% for label,value in [('Opted-in customers',opted),('Registered devices',devices),('Queued',counts.get('queued',0)),('FCM accepted',counts.get('accepted',0)),('Uncertain',counts.get('uncertain',0)),('Inbox only',counts.get('inbox_only',0)),('Read',read_count),('Skipped',counts.get('skipped',0))] %}<div class="card">
+<div class="muted">{{label}}</div>
+<div class="metric">{{value}}</div>
+</div>{% endfor %}</div>
+<div class="split">
+<section>
+<h2>Automation controls</h2>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{flask_token}}">
+<input type="hidden" name="engagement_csrf" value="{{token}}">
+<input type="hidden" name="action" value="settings">
+<label>
+<input type="checkbox" name="paused" value="1" {% if not settings or settings.paused %}checked{% endif %}> Pause all engagement sending</label>{% for name,label in [('meal','Meal-time reminders'),('inactive','Inactivity: 3, 7, 15, 30 days'),('wallet','Wallet expiry within 48 hours'),('abandoned','Abandoned cart reminders (45 minutes)'),('nearby','Nearby orders (2 km)'),('offers','Personalized restaurant offers')] %}<label>
+<input type="checkbox" name="{{name}}" value="1" {% if settings and settings[name] %}checked{% endif %}> {{label}}</label>{% endfor %}<p class="muted">7 AM–10 PM IST · 3 automatic per rolling 24 hours · 4-hour gap · active orders suppressed for automatic messages. Manual Android messages have no frequency cap or sending-hour restriction; consent and master pause still apply.</p>
+<button>Save controls</button>
+</form>
+<p class="muted">Smart Android rules use saved delivery location and serviceability checks. Enable only the rules you want to run.</p>
+</section>
+<section>
+<h2>Find opted-in customers</h2>
+<form method="get">
+<label>Name or mobile<input name="q" value="{{search}}">
+</label>
+<button>Search</button>
+</form>
+<p class="muted">Up to 50 matches. Only opted-in customers appear.</p>
+<div class="scroll">
+<table>
+<tr>
+<th>ID</th>
+<th>Name</th>
+<th>Mobile ending</th>
+</tr>{% for c in customers %}<tr>
+<td>{{c.id}}</td>
+<td>{{c.name}}</td>
+<td>{{c.mobile[-4:]}}</td>
+</tr>{% endfor %}</table>
+</div>
+</section>
+</div>
+<section>
+<h2>Conversion analytics</h2>
+<p class="muted">Android engagement · last 30 days. FCM acceptance is not proof of device delivery. Conversion attribution uses delivered orders placed within 24 hours of opening.</p>
+<div class="scroll">
+<table>
+<thead>
+<tr>
+<th>Notification type</th>
+<th>FCM accepted</th>
+<th>Opened</th>
+<th>Converted messages</th><th>Attributed orders</th>
+</tr>
+</thead>
+<tbody>{% for a in analytics %}<tr>
+<td>{{ a.kind|replace('_',' ')|replace('-',' ')|title }}</td>
+<td>{{ a.accepted }}</td>
+<td>{{ a.opened }}</td>
+<td>{{ a.converted }}</td><td>{{ a.attributed_orders|default(0) }}</td>
+</tr>{% else %}<tr>
+<td colspan="5">No analytics yet.</td>
+</tr>{% endfor %}</tbody>
+</table>
+</div>
+</section>
+<section>
+<h2>Create notification</h2>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{flask_token}}">
+<input type="hidden" name="engagement_csrf" value="{{token}}">
+<input type="hidden" name="action" value="queue">
+<div class="split">
+<div>
+<label>Audience<select name="audience">
+<option value="one">One customer</option>
+<option value="all">All opted-in (max 500)</option>
+</select>
+</label>
+<label>Customer ID<input type="number" name="customer_id" min="1">
+</label>
+<label>
+<input type="checkbox" name="confirm_all" value="1"> Confirm bulk queue if all selected</label>
+<label>Platform<select name="platform">
+<option value="both">Either platform (latest device)</option>
+<option value="android">Android</option>
+<option value="web">Website</option>
+</select>
+</label>
+</div>
+<div>
+<label>Title<input name="title" maxlength="120" required>
+</label>
+<label>Message<textarea name="body" maxlength="500" rows="3" required>
+</textarea>
+</label>
+<label>Schedule (IST, blank = now)<input type="datetime-local" name="scheduled_at">
+</label>
+</div>
+</div>
+<button>Queue notification</button>
+<p class="muted">Queueing is not sending. Worker gates and consent apply.</p>
+</form>
+</section>
+<section>
+<h2>Recent messages</h2>
+<div class="scroll">
+<table>
+<tr>
+<th>Customer</th>
+<th>Message</th>
+<th>Platform</th>
+<th>State</th>
+<th>Scheduled (UTC)</th>
+<th>Read</th>
+<th>Opened (Android)</th>
+</tr>{% for m in rows %}<tr>
+<td>{{m.customer_id}}</td>
+<td>
+<strong>{{m.title}}</strong>
+<br>{{m.body}}</td>
+<td>{{m.platform}}</td>
+<td>{{m.state}}</td>
+<td>{{m.scheduled_at or m.created_at}}</td>
+<td>{{'Yes' if m.read_at else 'No'}}</td>
+<td>{{'Yes' if m.opened_at else 'No'}}</td>
+</tr>{% else %}<tr>
+<td colspan="7">No messages yet.</td>
+</tr>{% endfor %}</table>
+</div>
+</section>
+</main>
+</body>
+</html>

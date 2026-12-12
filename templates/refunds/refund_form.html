@@ -1,0 +1,606 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Issue Refund | RucHiGo Admin</title>
+
+<style>
+*{box-sizing:border-box}
+:root{
+    --primary:#165a49;
+    --green:#15803d;
+    --text:#1e293b;
+    --muted:#64748b;
+    --border:#e2e8f0;
+    --bg:#f4f7fa;
+}
+body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font:14px/1.6 system-ui,sans-serif;
+}
+main{
+    max-width:1150px;
+    margin:auto;
+    padding:28px 18px;
+}
+.back{
+    color:var(--primary);
+    text-decoration:none;
+    font-weight:700;
+}
+header{
+    margin:18px 0 24px;
+    background:#143d48;
+    color:white;
+    padding:24px;
+    border-radius:18px;
+}
+h1,h2,h3,p{margin:0}
+h1{font-size:27px}
+h2{font-size:18px;margin-bottom:18px}
+header p{opacity:.8;margin-top:5px}
+.layout{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:22px;
+    align-items:start;
+}
+.card{
+    background:white;
+    border:1px solid var(--border);
+    border-radius:18px;
+    padding:22px;
+    margin-bottom:20px;
+    box-shadow:0 5px 20px rgba(15,23,42,.04);
+}
+.line{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:15px;
+    padding:10px 0;
+}
+.line span:first-child{color:var(--muted)}
+.line strong{
+    text-align:right;
+    overflow-wrap:anywhere;
+}
+.discount{color:var(--green)}
+hr{
+    border:0;
+    border-top:1px solid var(--border);
+    margin:10px 0;
+}
+.badge{
+    display:inline-block;
+    background:#dcfce7;
+    color:#166534;
+    padding:5px 12px;
+    border-radius:20px;
+    font-size:12px;
+    font-weight:700;
+}
+.total{
+    background:#f0f7f4;
+    border-radius:12px;
+    padding:14px;
+    margin-top:12px;
+}
+.total strong{
+    color:var(--primary);
+    font-size:25px;
+}
+.wallet{
+    background:#f0fdf4;
+    border:1px solid #bbf7d0;
+    border-radius:12px;
+    padding:14px;
+    margin:14px 0;
+}
+.wallet strong{color:var(--green)}
+.options{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:12px;
+    margin-bottom:20px;
+}
+.option{
+    background:white;
+    color:var(--text);
+    border:1px solid var(--border);
+    border-radius:12px;
+    padding:15px 8px;
+    cursor:pointer;
+    font-weight:700;
+}
+.option.active{
+    background:#eaf5ef;
+    color:var(--primary);
+    border:2px solid var(--primary);
+}
+label{
+    display:block;
+    font-weight:600;
+    margin:14px 0 7px;
+}
+input,textarea{
+    width:100%;
+    border:1px solid #cbd5e1;
+    border-radius:10px;
+    padding:13px;
+    font:inherit;
+    outline:none;
+}
+input:focus,textarea:focus{
+    border-color:var(--primary);
+    box-shadow:0 0 0 3px #165a4915;
+}
+textarea{min-height:100px;resize:vertical}
+.preview{
+    background:#f8fafc;
+    border:1px solid var(--border);
+    padding:16px;
+    border-radius:12px;
+    margin-top:20px;
+}
+.note{
+    background:#fffbeb;
+    color:#92400e;
+    border:1px solid #fde68a;
+    padding:13px;
+    border-radius:10px;
+    margin-top:16px;
+    font-size:12px;
+}
+.submit{
+    width:100%;
+    border:0;
+    border-radius:12px;
+    background:var(--primary);
+    color:white;
+    padding:16px;
+    font-size:15px;
+    font-weight:700;
+    cursor:pointer;
+    margin-top:20px;
+}
+.submit:hover{background:#104537}
+.submit:disabled{opacity:.5;cursor:not-allowed}
+small{color:var(--muted)}
+@media(max-width:800px){
+    .layout{grid-template-columns:1fr;gap:0}
+    main{padding:15px 12px}
+    .card{padding:17px}
+    header{padding:20px}
+}
+</style>
+</head>
+
+<body>
+
+{% set cash = stats.cash / 100 %}
+{% set wallet = stats.wallet / 100 %}
+
+<main>
+
+<a class="back" href="{{ url_for('admin_refunds') }}">
+    ← Back to Refund Dashboard
+</a>
+
+<header>
+    <h1>Issue Refund</h1>
+    <p>RucHiGo Payment & Refund Management</p>
+</header>
+
+<div class="layout">
+
+<!-- LEFT SIDE -->
+<div>
+
+<section class="card">
+
+    <h2>Customer & Order Details</h2>
+
+    <div class="line">
+        <span>Order ID</span>
+        <strong>{{ order.order_id }}</strong>
+    </div>
+
+    <div class="line">
+        <span>Customer</span>
+        <strong>{{ order.customer_name or '-' }}</strong>
+    </div>
+
+    <div class="line">
+        <span>Mobile Number</span>
+        <strong>{{ order.phone or '-' }}</strong>
+    </div>
+
+    <div class="line">
+        <span>Order Status</span>
+        <strong>{{ order.status }}</strong>
+    </div>
+
+    <div class="line">
+        <span>Order Type</span>
+        <strong>{{ order.order_type or '-' }}</strong>
+    </div>
+
+    <div class="line">
+        <span>Payment Type</span>
+        <strong>{{ order.payment_type or '-' }}</strong>
+    </div>
+
+    <div class="line">
+        <span>Payment Status</span>
+        <strong class="badge">{{ order.payment_status }}</strong>
+    </div>
+
+    <div class="line">
+        <span>Payment Method</span>
+        <strong>{{ order.payment_method_used or '-' }}</strong>
+    </div>
+
+    <div class="line">
+        <span>Payment ID</span>
+        <strong>{{ order.payment_id or '-' }}</strong>
+    </div>
+
+</section>
+
+<!-- BILL BREAKDOWN -->
+
+<section class="card">
+
+    <h2>Complete Bill Breakdown</h2>
+
+    <div class="line">
+        <span>Item Total</span>
+        <strong>₹{{ '%.2f'|format(order.items_total or 0) }}</strong>
+    </div>
+
+    {% if order.original_delivery_charge is defined and order.original_delivery_charge is not none
+       and order.original_delivery_charge > (order.delivery_charge or 0) %}
+
+    <div class="line">
+        <span>Original Delivery Charge</span>
+        <strong>
+            <del>₹{{ '%.2f'|format(order.original_delivery_charge) }}</del>
+        </strong>
+    </div>
+
+    <div class="line">
+        <span>Delivery Savings</span>
+        <strong class="discount">
+            − ₹{{ '%.2f'|format(
+                order.original_delivery_charge -
+                (order.delivery_charge or 0)
+            ) }}
+        </strong>
+    </div>
+
+    {% endif %}
+
+    <div class="line">
+        <span>Actual Delivery Charge</span>
+        <strong>₹{{ '%.2f'|format(order.delivery_charge or 0) }}</strong>
+    </div>
+
+    {% if order.extra_charge %}
+    <div class="line">
+        <span>Extra Charges</span>
+        <strong>+ ₹{{ '%.2f'|format(order.extra_charge) }}</strong>
+    </div>
+    {% endif %}
+
+    <hr>
+
+    <div class="line">
+        <span>
+            Coupon Discount
+            {% if order.coupon_used %}
+                ({{ order.coupon_used }})
+            {% endif %}
+        </span>
+        <strong class="discount">
+            − ₹{{ '%.2f'|format(order.discount or 0) }}
+        </strong>
+    </div>
+
+    <div class="line">
+        <span>Restaurant Offer</span>
+        <strong class="discount">
+            − ₹{{ '%.2f'|format(order.restaurant_offer_discount or 0) }}
+        </strong>
+    </div>
+
+    <div class="line">
+        <span>Coins Discount</span>
+        <strong class="discount">
+            − ₹{{ '%.2f'|format(order.coins_discount_amount or 0) }}
+        </strong>
+    </div>
+
+    <div class="line">
+        <span>Manual Discount</span>
+        <strong class="discount">
+            − ₹{{ '%.2f'|format(order.manual_discount or 0) }}
+        </strong>
+    </div>
+
+    <hr>
+
+    <div class="line">
+        <span>Total Before Wallet</span>
+        <strong>₹{{ '%.2f'|format(cash + wallet) }}</strong>
+    </div>
+
+    <div class="wallet">
+        <div class="line">
+            <span>💰 RucHiGo Cash Used</span>
+            <strong>− ₹{{ '%.2f'|format(wallet) }}</strong>
+        </div>
+    </div>
+
+    <div class="total">
+        <div class="line">
+            <span>Final Payable Amount</span>
+            <strong>₹{{ '%.2f'|format(cash) }}</strong>
+        </div>
+    </div>
+
+</section>
+
+</div>
+
+<!-- RIGHT SIDE -->
+
+<div>
+
+<section class="card">
+
+<h2>Refund Summary</h2>
+{% if stats.complete and not stats.warning %}<span class="badge">Fully refunded</span>{% elif stats.pending %}<span class="badge">Refund pending</span>{% elif stats.processed %}<span class="badge">Partially refunded / restoration pending</span>{% endif %}
+{% for label, value in [('Original online payment', stats.cash), ('Online refunded', stats.processed), ('Pending online refunds', stats.pending), ('Wallet restored (ledger)', stats.restored), ('Wallet restoration remaining', stats.wallet_remaining), ('Total refund completed', stats.processed + stats.restored)] %}
+<div class="line"><span>{{ label }}</span><strong>₹{{ '%.2f'|format(value / 100) }}</strong></div>
+{% endfor %}
+<div class="total"><div class="line"><span>Available to refund</span><strong>₹{{ '%.2f'|format(stats.remaining / 100) }}</strong></div></div>
+{% if stats.warning %}<div class="note">{{ stats.warning }}</div>{% endif %}
+{% if refunds %}<hr><h2>Previous Refunds</h2>
+{% for r in refunds %}<div class="preview"><div class="line"><strong>₹{{ '%.2f'|format(r.amount_paise / 100) }}</strong><strong>{{ r.status|title }}</strong></div><small style="overflow-wrap:anywhere">{{ r.refund_id }} · {{ r.created_at }}</small><p>{{ r.reason or 'No reason provided' }}</p></div>{% endfor %}{% endif %}
+</section><section class="card">
+<h2>Refund Configuration</h2>
+{% if stats.remaining <= 0 %}
+<button class="submit" disabled>{{ 'Already Fully Refunded' if stats.complete and not stats.warning else 'Refund unavailable — check history' }}</button>
+{% else %}
+
+<form method="post" id="refundForm">
+
+<input type="hidden" name="return_to" value="refund_history">
+
+{% if csrf_token is defined %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% endif %}
+
+<input type="hidden" name="refund_csrf" value="{{ token }}">
+<input type="hidden" name="request_key" value="{{ key }}">
+
+<div class="options">
+
+    <button type="button" class="option" id="fullBtn"
+            onclick="selectFull()">
+        Refund Remaining
+    </button>
+
+    <button type="button" class="option active" id="partialBtn"
+            onclick="selectPartial()">
+        Partial Refund
+    </button>
+
+</div>
+
+<label for="amount">Online Refund Amount (₹)</label>
+
+<input type="number"
+       id="amount"
+       name="amount"
+       required
+       min="0.01"
+       step="0.01"
+       max="{{ '%.2f'|format(stats.remaining / 100) }}"
+       placeholder="Enter refund amount"
+       oninput="calculateRefund()">
+
+<small>
+Enter only the amount to be returned through Razorpay.
+</small>
+
+<div class="preview">
+
+    <h2>Estimated Refund Breakdown</h2>
+
+    <div class="line">
+        <span>Online Refund</span>
+        <strong id="onlineRefund">₹0.00</strong>
+    </div>
+
+    <div class="line">
+        <span>Estimated Wallet Restoration</span>
+        <strong class="discount" id="walletRefund">₹0.00</strong>
+    </div>
+
+    <hr>
+
+    <div class="line">
+        <span>Total Refund Value</span>
+        <strong style="font-size:24px;color:#165a49"
+                id="totalRefund">₹0.00</strong>
+    </div>
+
+</div>
+
+{% if wallet > 0 %}
+<div class="note">
+    RucHiGo Cash is restored proportionally after the
+    online refund is processed, subject to original
+    credit expiry and eligibility.
+    The estimate is incremental, assuming this refund is processed next. Pending refunds and earlier unreconciled credits may change the actual restoration.
+</div>
+{% endif %}
+
+<div class="note">
+    Refund Remaining selects the available online balance. Pending refunds are reserved. The backend validates the gateway payment again before submission.
+</div>
+
+<p style="margin-top:12px">
+    <a class="back"
+       href="{{ url_for('admin_refunds', order_id=order.order_id) }}">
+        View Existing Refund History →
+    </a>
+</p>
+
+<label for="reason">Refund Reason</label>
+
+<textarea id="reason"
+          name="reason"
+          maxlength="250"
+          required
+          placeholder="Enter the reason shown to the customer..."></textarea>
+
+<small>This reason will be visible to the customer.</small>
+
+<button type="submit" class="submit" id="submitBtn">
+    {% if wallet > 0 %}
+        Confirm Split Refund
+    {% else %}
+        Confirm Online Refund
+    {% endif %}
+</button>
+
+</form>
+{% endif %}
+
+</section>
+
+</div>
+
+</div>
+
+</main>
+
+<script>
+
+{% if stats.remaining > 0 %}
+const originalCashPaise = {{ stats.cash | int }};
+const remainingPaise = {{ stats.remaining | int }};
+const processedPaise = {{ stats.processed | int }};
+
+const originalWalletPaise =
+    {{ (order.wallet_discount_paise or 0) | int }};
+
+const amountInput = document.getElementById("amount");
+
+function money(paise){
+    return "₹" + (paise / 100).toFixed(2);
+}
+
+function selectFull(){
+
+    amountInput.value =
+        (remainingPaise / 100).toFixed(2);
+
+    document.getElementById("fullBtn")
+        .classList.add("active");
+
+    document.getElementById("partialBtn")
+        .classList.remove("active");
+
+    calculateRefund();
+}
+
+function selectPartial(){
+
+    amountInput.value = "";
+
+    document.getElementById("partialBtn")
+        .classList.add("active");
+
+    document.getElementById("fullBtn")
+        .classList.remove("active");
+
+    calculateRefund();
+    amountInput.focus();
+}
+
+function calculateRefund(){
+
+    let onlinePaise = Math.round(
+        (Number(amountInput.value) || 0) * 100
+    );
+
+    onlinePaise = Math.max(0, onlinePaise);
+
+    let walletPaise = 0;
+
+    if(originalCashPaise > 0){
+
+        const target = n => Number(BigInt(originalWalletPaise) * BigInt(Math.min(n, originalCashPaise)) / BigInt(originalCashPaise));
+        walletPaise = Math.max(0, target(processedPaise + Math.min(onlinePaise, remainingPaise)) - target(processedPaise));
+    }
+
+    document.getElementById("onlineRefund")
+        .textContent = money(onlinePaise);
+
+    document.getElementById("walletRefund")
+        .textContent = money(walletPaise);
+
+    document.getElementById("totalRefund")
+        .textContent = money(onlinePaise + walletPaise);
+
+    if(onlinePaise !== remainingPaise){
+
+        document.getElementById("fullBtn")
+            .classList.remove("active");
+
+        document.getElementById("partialBtn")
+            .classList.add("active");
+    }
+}
+
+document.getElementById("refundForm")
+    .addEventListener("submit", function(e){
+
+    const requested = Math.round(Number(amountInput.value) * 100);
+    if (!amountInput.checkValidity() || !Number.isSafeInteger(requested) || requested <= 0 || requested > remainingPaise) {
+        e.preventDefault();
+        return;
+    }
+    const confirmed = window.confirm(
+        "Confirm online refund of ₹" +
+        Number(amountInput.value).toFixed(2) +
+        "?\n\nCheck that this amount has not already been refunded."
+    );
+
+    if(!confirmed){
+        e.preventDefault();
+        return;
+    }
+
+    const btn = document.getElementById("submitBtn");
+
+    btn.disabled = true;
+    btn.textContent = "Processing refund...";
+
+});
+
+calculateRefund();
+
+{% endif %}
+</script>
+
+</body>
+</html>

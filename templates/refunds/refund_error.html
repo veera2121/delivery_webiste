@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Refund request · RucHiGo Admin</title>
+<main style="max-width:40rem;margin:3rem auto;padding:1rem;font:1rem/1.5 system-ui">
+<h1>Refund request needs review</h1><p>Order {{ order.order_id }}</p>
+<p>Razorpay HTTP {{ gateway_status }} · {{ code }}</p><p>{{ description }}</p>
+<p>Check this payment in the Razorpay Dashboard before submitting another refund.</p>
+<a href="{{ url_for('admin_refunds', order_id=order.order_id) }}">View locally recorded refunds</a>
+</main></html>
