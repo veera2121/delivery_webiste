@@ -2459,31 +2459,7 @@ color:#b91c1c;
                 </div>
 
             </a>
-<a href="/admin/referral-management" class="rewards-btn"
-      class="rg-admin-card">
-          <strong>🎁 Refer & Earn Management</strong>
-    
-</a>
-        
-<a href="/admin/customer-engagement"
-   style="
-       display: inline-flex;
-       align-items: center;
-       gap: 10px;
-       padding: 12px 20px;
-       background: linear-gradient(135deg, #168447, #1769c2);
-       color: #ffffff;
-       border-radius: 10px;
-       text-decoration: none;
-       font-size: 14px;
-       font-weight: 600;
-       margin: 5px;
-       box-shadow: 0 3px 8px rgba(0,0,0,0.12);
-   ">
-    🔔 Customer Engagement & Notifications
-</a>
-
-<a href="{{ url_for('add_restaurant_user') }}"
+            <a href="{{ url_for('add_restaurant_user') }}"
                class="rg-admin-card">
 
                 <span class="rg-admin-icon">👤</span>
@@ -2829,6 +2805,59 @@ color:#b91c1c;
 
     </section>
 
+
+    <!-- CUSTOMER GROWTH & REWARDS -->
+    <section class="rg-admin-section rg-admin-green">
+        <div class="rg-admin-section-heading">
+            <span class="rg-admin-section-icon">🚀</span>
+            <div>
+                <h2>Customer Growth &amp; Rewards</h2>
+                <p>Manage marketing, referrals and RucHiGo Cash</p>
+            </div>
+        </div>
+        <div class="rg-admin-grid">
+            <a href="/admin/customer-engagement" class="rg-admin-card">
+                <span class="rg-admin-icon">🔔</span>
+                <div class="rg-admin-card-content">
+                    <strong>Customer Engagement &amp; Notifications</strong>
+                    <small>Smart notifications and marketing automation</small>
+                </div>
+            </a>
+
+            <a href="/admin/referral-management" class="rg-admin-card">
+                <span class="rg-admin-icon">🎁</span>
+                <div class="rg-admin-card-content">
+                    <strong>Refer &amp; Earn Management</strong>
+                    <small>Configure referral campaigns and rewards</small>
+                </div>
+            </a>
+
+            <a href="/admin/referral-management/referrals" class="rg-admin-card">
+                <span class="rg-admin-icon">👥</span>
+                <div class="rg-admin-card-content">
+                    <strong>Referral History</strong>
+                    <small>Track referrals and reward status</small>
+                </div>
+            </a>
+
+            <a href="/admin/referral-management/wallets" class="rg-admin-card">
+                <span class="rg-admin-icon">💰</span>
+                <div class="rg-admin-card-content">
+                    <strong>Customer Wallets</strong>
+                    <small>View RucHiGo Cash and customer balances</small>
+                </div>
+            </a>
+
+            <a href="/admin/referral-management/transactions" class="rg-admin-card">
+                <span class="rg-admin-icon">📋</span>
+                <div class="rg-admin-card-content">
+                    <strong>Wallet Transactions</strong>
+                    <small>Track credits, redemptions and reversals</small>
+                </div>
+            </a>
+
+        </div>
+    </section>
 
     <!-- =========================================
          EMPLOYEES & DELIVERY PARTNERS
