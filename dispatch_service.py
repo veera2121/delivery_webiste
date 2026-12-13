@@ -654,8 +654,62 @@ def assign_waiting_order_to_rider(rider):
     return None
 
 
+# Process-local cursor for the dedicated single-replica delivery worker.
+_dispatch_cursor = None
+
+
 def dispatch_waiting_orders(limit=50):
-    from sqlalchemy import func
-    orders = Order.query.filter(Order.status == READY_STATUS, Order.delivery_person_id.is_(None),
-        func.lower(func.trim(Order.order_type)) == 'delivery').order_by(Order.created_at, Order.id).limit(limit).all()
-    return sum(bool(auto_assign_order(order)) for order in orders)
+    from sqlalchemy import func, and_, or_
+    global _dispatch_cursor
+
+    limit = max(1, int(limit))
+    query = Order.query.filter(
+        Order.status == READY_STATUS,
+        Order.delivery_person_id.is_(None),
+        func.lower(func.trim(Order.order_type)) == 'delivery',
+    )
+    page = query
+    if _dispatch_cursor is not None:
+        created_at, oid = _dispatch_cursor
+        if created_at is None:
+            page = page.filter(Order.created_at.is_(None), Order.id > oid)
+        else:
+            page = page.filter(or_(
+                Order.created_at > created_at,
+                and_(Order.created_at == created_at, Order.id > oid),
+                Order.created_at.is_(None),
+            ))
+
+    def fetch(q):
+        return q.with_entities(Order.created_at, Order.id).order_by(
+            Order.created_at.asc().nullslast(), Order.id.asc()
+        ).limit(limit).all()
+
+    rows = fetch(page)
+    if not rows and _dispatch_cursor is not None:
+        _dispatch_cursor = None
+        rows = fetch(query)
+    # Capture scalar keys before assignment commits expire ORM objects.
+    keys = [(created_at, oid) for created_at, oid in rows]
+    db.session.rollback()
+    assigned = 0
+    for created_at, oid in keys:
+        try:
+            order = db.session.get(Order, oid)
+            if order is not None and auto_assign_order(order):
+                assigned += 1
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('Dispatch scan failed order=%s', oid)
+        finally:
+            db.session.rollback()
+            _dispatch_cursor = (created_at, oid)
+    if len(keys) < limit:
+        _dispatch_cursor = None
+    current_app.logger.info(
+        'Dispatch scan: scanned=%s assigned=%s first_id=%s last_id=%s next=%s',
+        len(keys), assigned, keys[0][1] if keys else None,
+        keys[-1][1] if keys else None,
+        'oldest' if _dispatch_cursor is None else 'continue',
+    )
+    return assigned

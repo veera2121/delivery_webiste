@@ -192,7 +192,6 @@ app.config["WTF_CSRF_ENABLED"] = False
 IS_FLASK_CLI = any(cmd in sys.argv for cmd in ["flask", "db", "migrate", "upgrade"])
 
 # Optional: print DB URI for debug (remove in production)
-print("DB URI:", app.config["SQLALCHEMY_DATABASE_URI"])
 
 # ================= INIT EXTENSIONS =================
 db.init_app(app)
@@ -2815,6 +2814,7 @@ import pandas as pd
 
 from datetime import datetime, time as datetime_time, timezone
 from zoneinfo import ZoneInfo
+
 def sync_restaurant_menu(restaurant):
 
     if not restaurant.sheet_url:
@@ -2856,7 +2856,12 @@ def sync_restaurant_menu(restaurant):
         unclassified = 0
         conflicts = 0
 
-        # Known conflicting items identified by the audit.
+        # Food image statistics
+        images_matched = 0
+        images_preserved = 0
+        images_from_sheet = 0
+        images_missing = 0
+
         suspect_names = {
             "non-veg soup",
             "chicken corn soup",
@@ -2926,9 +2931,34 @@ def sync_restaurant_menu(restaurant):
             item.price = price
             item.mrp = mrp
 
-            item.image_url = str(
+            # ================================================
+            # SMART IMAGE PRESERVATION
+            # ================================================
+
+            sheet_image_url = str(
                 row.get("image_url", "")
             ).strip()
+
+            existing_image_url = str(
+                item.image_url or ""
+            ).strip()
+
+            # Priority 1: Google Sheets image
+            if sheet_image_url:
+
+                item.image_url = sheet_image_url
+                images_from_sheet += 1
+
+            # Priority 2: Preserve existing image
+            elif existing_image_url:
+
+                item.image_url = existing_image_url
+                images_preserved += 1
+
+            # Priority 3: Match from library later
+            else:
+
+                item.image_url = ""
 
             item.availability = (
                 str(
@@ -2977,7 +3007,6 @@ def sync_restaurant_menu(restaurant):
 
             conflict = False
 
-            # Explicit dietary field conflicts with legacy type.
             if (
                 food_type
                 and legacy_food_type
@@ -2985,7 +3014,6 @@ def sync_restaurant_menu(restaurant):
             ):
                 conflict = True
 
-            # Known incorrect VEG classifications.
             if (
                 food_type == "veg"
                 and name.lower() in suspect_names
@@ -3004,7 +3032,6 @@ def sync_restaurant_menu(restaurant):
                 food_type = None
                 conflicts += 1
 
-            # Store classification independently.
             extra_data["food_type"] = food_type
             extra_data["dietary_conflict"] = conflict
 
@@ -3012,8 +3039,6 @@ def sync_restaurant_menu(restaurant):
 
                 classified += 1
 
-                # Maintain compatibility with legacy menus.
-                # Never replace bakery product types.
                 if legacy_food_type:
 
                     corrected_type = (
@@ -3029,14 +3054,52 @@ def sync_restaurant_menu(restaurant):
 
                 unclassified += 1
 
-                # Remove misleading legacy dietary values,
-                # but preserve non-dietary product types.
                 if legacy_food_type:
 
                     extra_data["type"] = ""
                     item.item_type = restaurant.category_type
 
             item.extra_data = extra_data
+
+            # ================================================
+            # SMART FOOD IMAGE LIBRARY
+            # ================================================
+
+            if (
+                restaurant.category_type == "restaurant"
+                and not item.image_url
+                and not conflict
+                and food_type in ("veg", "non_veg")
+            ):
+
+                # Ensure the item has a database ID
+                db.session.flush()
+
+                # Match from the central image library
+                if match_food_image(item):
+
+                    images_matched += 1
+
+                    print(
+                        "FOOD IMAGE MATCHED:",
+                        restaurant.name,
+                        "| Item:", item.name
+                    )
+
+            # ================================================
+            # IMAGE STATISTICS
+            # ================================================
+
+            if not item.image_url:
+
+                images_missing += 1
+
+            # Keep image metadata consistent
+            extra_data["image_url"] = (
+                item.image_url or ""
+            )
+
+            item.extra_data = dict(extra_data)
 
             synced += 1
 
@@ -3053,6 +3116,20 @@ def sync_restaurant_menu(restaurant):
             "| Classified:", classified,
             "| Unclassified:", unclassified,
             "| Dietary conflicts:", conflicts
+        )
+
+        print(
+            "========== FOOD IMAGE REPORT =========="
+        )
+
+        print("Restaurant:", restaurant.name)
+        print("Images from sheet:", images_from_sheet)
+        print("Existing images preserved:", images_preserved)
+        print("Library images matched:", images_matched)
+        print("Images still missing:", images_missing)
+
+        print(
+            "======================================="
         )
 
         return True
@@ -9572,7 +9649,7 @@ def place_order():
                 SettlementLine,
                 new_order,
                 order_item,
-                restaurant_unit_price=item_price,
+                restaurant_unit_price=original_unit_price,
                 customer_unit_price=item_price,
                 commission_percent=(
                     db.session.query(RestaurantSettlementTerms.commission_percent)
@@ -14133,7 +14210,6 @@ from sqlalchemy import func, case
 from flask import session, redirect, url_for, request, render_template
 from datetime import datetime
 from sqlalchemy import func
-from app import db
 from models import Order, OrderItem
 from flask import render_template, request, session, redirect, url_for
 from datetime import datetime
@@ -32633,136 +32709,43 @@ def api_delivery_rider_status():
 )
 @csrf.exempt
 def api_delivery_rider_location():
+    from math import isfinite
+    from rider_control_center import restricted
+    from dispatch_service import rider_has_active_order, assign_waiting_order_to_rider
 
-    data = (
-        request.get_json(
-            silent=True
-        )
-        or {}
-    )
-
-    rider_id = data.get(
-        "rider_id"
-    )
-
+    data = request.get_json(silent=True) or {}
     try:
+        rider_id = int(data.get("rider_id"))
+        latitude = float(data.get("latitude"))
+        longitude = float(data.get("longitude"))
+        if not (isfinite(latitude) and isfinite(longitude) and
+                -90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise ValueError("Invalid GPS")
+    except (TypeError, ValueError):
+        return jsonify(success=False, message="Invalid location."), 400
 
-        latitude = float(
-            data.get(
-                "latitude"
-            )
-        )
-
-        longitude = float(
-            data.get(
-                "longitude"
-            )
-        )
-
-    except (
-        TypeError,
-        ValueError
-    ):
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Invalid location."
-        }), 400
-
-
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
-
-
+    rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
     if not rider:
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Delivery partner not found."
-        }), 404
-
-
-    # ========================================================
-    # UPDATE GPS + HEARTBEAT
-    # ========================================================
-
+        db.session.rollback()
+        return jsonify(success=False, message="Delivery partner not found."), 404
+    if not rider.is_active or restricted(rider):
+        db.session.rollback()
+        return jsonify(success=False, message="Account unavailable."), 403
+    # Never turn an offline rider online from a heartbeat.
     rider.latitude = latitude
     rider.longitude = longitude
     rider.last_seen = datetime.utcnow()
-
+    rider.is_available = bool(rider.is_online and not rider_has_active_order(rider.id))
+    eligible = rider.is_available
     db.session.commit()
-
-
-    # ========================================================
-    # CHECK WAITING READY ORDERS
-    # ========================================================
-
-    if rider.is_online and rider.is_available:
-
+    if eligible:
         try:
+            assign_waiting_order_to_rider(rider)
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Location dispatch failed rider=%s", rider_id)
+    return jsonify(success=True), 200
 
-            from dispatch_service import (
-                assign_waiting_order_to_rider
-            )
-
-            print(
-                "========================================"
-            )
-            print(
-                "🔎 LOCATION HEARTBEAT: "
-                "CHECK WAITING ORDERS"
-            )
-            print(
-                "RIDER:",
-                rider.id,
-                rider.name
-            )
-            print(
-                "ONLINE:",
-                rider.is_online,
-                "AVAILABLE:",
-                rider.is_available
-            )
-            print(
-                "========================================"
-            )
-
-            assigned_order = (
-                assign_waiting_order_to_rider(
-                    rider
-                )
-            )
-
-            if assigned_order:
-
-                print(
-                    f"✅ Waiting order "
-                    f"{assigned_order.order_id} "
-                    f"assigned to {rider.name}"
-                )
-
-            else:
-
-                print(
-                    f"ℹ️ No waiting Ready order "
-                    f"for {rider.name}"
-                )
-
-        except Exception as e:
-
-            print(
-                "⚠️ Waiting order assignment error:",
-                e
-            )
-
-
-    return jsonify({
-        "success": True
-    }), 200
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -43280,10 +43263,36 @@ from customer_engagement import bp as engagement_bp
 
 app.register_blueprint(engagement_bp)
 
-# RUCHIGO_RESTAURANT_SETTINGS_V1
+
 from restaurant_settings_routes import register_restaurant_settings
 register_restaurant_settings(app, db, Restaurant, Category, RestaurantUser, DeliveryLocationSettings, get_or_create_delivery_location, sync_restaurant_menu)
 
+
+from restaurant_finance_routes import register_restaurant_finance
+
+register_restaurant_finance(
+    app,
+    db,
+    Order,
+    OrderItem,
+    Restaurant
+)
+# ============================================================
+# SMART FOOD IMAGE LIBRARY
+# ============================================================
+
+from food_image_library import register_food_image_library
+
+match_food_image = register_food_image_library(
+    app,
+    db,
+    MenuItem,
+    is_admin=lambda: bool(
+        session.get("admin_logged_in")
+    ),
+    type_field="item_type"
+)
+# RUCHIGO_RESTAURANT_SETTINGS_V1
 if __name__ == "__main__":
 
     port = int(

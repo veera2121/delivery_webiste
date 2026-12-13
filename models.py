@@ -3055,7 +3055,7 @@ class SettlementPayout(db.Model):
     __tablename__ = "settlement_payout"
 
     id = db.Column(db.BigInteger, primary_key=True)
-    settlement_id = db.Column(db.BigInteger, db.ForeignKey("restaurant_settlement.id"), nullable=False, unique=True)
+    settlement_id = db.Column(db.BigInteger, db.ForeignKey("restaurant_settlement.id"), nullable=False, index=True)
     amount = db.Column(db.Numeric(12, 2), nullable=False)
     payment_method = db.Column(db.String(40), nullable=False, default="bank_transfer")
     payment_reference = db.Column(db.String(160), nullable=False)

@@ -112,9 +112,9 @@ def register_settlement_routes(app, db, Order, OrderItem, Restaurant):
         if guard:
             return guard
 
-        today = date.today()
-        default_start = today - timedelta(days=today.weekday() + 7)
-        default_end = default_start + timedelta(days=6)
+        today = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+        default_start = today
+        default_end = today
 
         try:
             period_start = date.fromisoformat(
@@ -213,34 +213,23 @@ def register_settlement_routes(app, db, Order, OrderItem, Restaurant):
             period_start, period_end, location_filter
         ).order_by(RestaurantSettlement.created_at.desc()).all()
 
-        # Delivered COD orders awaiting cash collection reconciliation for this period/location.
-        delivered_orders = Order.query.filter(Order.status.ilike("delivered")).all()
         cod_pending = []
-
-        for order in delivered_orders:
-            if (
-                filtered_restaurant_ids is not None
-                and order.restaurant_id not in filtered_restaurant_ids
-            ):
+        history = []
+        orders = Order.query.filter(func.lower(Order.status).in_(["delivered", "customer not available"])).order_by(Order.id.desc()).all()
+        for order in orders:
+            if filtered_restaurant_ids is not None and order.restaurant_id not in filtered_restaurant_ids:
                 continue
-            if is_online(order):
+            dt = order.delivered_time or order.not_delivered_time or order.updated_at
+            if not dt or not period_start <= (dt + timedelta(hours=5, minutes=30)).date() <= period_end:
                 continue
-
-            delivered_at = getattr(order, "delivered_time", None) or getattr(
-                order, "updated_at", None
-            )
-            if not delivered_at:
-                continue
-
-            delivered_date = (
-                delivered_at.date() if hasattr(delivered_at, "date") else delivered_at
-            )
-            if delivered_date < period_start or delivered_date > period_end:
-                continue
-
-            cod = CODCollection.query.filter_by(order_id=order.id).first()
-            if not cod or cod.status != "reconciled":
-                cod_pending.append(order)
+            items = OrderItem.query.filter_by(order_id=order.id, is_removed=False).all()
+            lines = SettlementLine.query.filter_by(order_id=order.id).all()
+            history.append(dict(order=order, items=items, lines=lines, complete=bool(items) and {i.id for i in items} == {l.order_item_id for l in lines}))
+        ledger = RestaurantSettlement.query.order_by(RestaurantSettlement.id.desc()).all()
+        paid_by = {}
+        for p in SettlementPayout.query.all():
+            paid_by[p.settlement_id] = paid_by.get(p.settlement_id, money(0)) + money(p.amount)
+        ledger = [s for s in ledger if filtered_restaurant_ids is None or s.restaurant_id in filtered_restaurant_ids]
 
         restaurant_query = Restaurant.query
         if filtered_restaurant_ids is not None:
@@ -270,12 +259,113 @@ def register_settlement_routes(app, db, Order, OrderItem, Restaurant):
             summary=summary,
             period_start=period_start,
             period_end=period_end,
-            cod_pending=cod_pending,
+            cod_pending=cod_pending, history=history, ledger=ledger, paid_by=paid_by, today=today,
             restaurants=restaurants,
             commission_terms=commission_terms,
             locations=locations,
             location_filter=location_filter,
         )
+
+    @app.route("/admin/restaurant-finance/<int:restaurant_id>", methods=["GET", "POST"])
+    def admin_restaurant_finance(restaurant_id):
+        guard = _require_admin()
+        if guard:
+            return guard
+        from settlement_service import _lock_settlement_generation, calculate_line
+        from wallet_settlement_guard import validate_lines
+        from decimal import Decimal
+        restaurant = Restaurant.query.get_or_404(restaurant_id)
+        today = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+        def day(o):
+            dt = o.delivered_time or o.not_delivered_time or o.updated_at
+            return (dt + timedelta(hours=5, minutes=30)).date() if dt else None
+        def inspect(o):
+            items = OrderItem.query.filter_by(order_id=o.id, is_removed=False).all()
+            lines = SettlementLine.query.filter_by(order_id=o.id).all()
+            if not is_delivered(o) or not day(o) or getattr(o, 'payment_review_required', False):
+                return items, lines, 'Order requires review'
+            if not items or len(items) != len(lines) or {i.id for i in items} != {l.order_item_id for l in lines}:
+                return items, lines, 'Missing snapshots'
+            by_id = {i.id:i for i in items}
+            try:
+                for l in lines:
+                    i = by_id[l.order_item_id]
+                    if l.restaurant_id != restaurant_id or l.quantity != i.quantity or money(l.customer_unit_price) != money(i.price):
+                        raise ValueError('Item mismatch')
+                    expected = calculate_line(l.restaurant_unit_price, i.price, i.quantity, l.commission_percent)
+                    if any(money(getattr(l,k)) != money(expected[k]) for k in ('restaurant_gross','commission_amount','restaurant_payable','markup_amount','customer_item_value')):
+                        raise ValueError('Legacy calculation requires review')
+                validate_lines(o, lines, items)
+            except ValueError as exc:
+                return items, lines, str(exc)
+            return items, lines, None
+        if request.method == 'POST':
+            try:
+                _lock_settlement_generation(db)
+                action = request.form.get('action')
+                if action == 'review':
+                    o = Order.query.filter_by(id=int(request.form['order_id']), restaurant_id=restaurant_id).with_for_update().one()
+                    items, lines, issue = inspect(o)
+                    if not is_delivered(o) or not day(o) or getattr(o,'payment_review_required',False) or not items or any(l.settlement_id is not None for l in lines):
+                        raise ValueError('Only eligible unassigned orders can be corrected here.')
+                    if not request.form.get('confirmed') or not request.form.get('reason','').strip():
+                        raise ValueError('Confirm historical prices and enter evidence.')
+                    old = {l.order_item_id:l for l in lines}
+                    if set(old) - {i.id for i in items}:
+                        raise ValueError('Removed item snapshots require manual review.')
+                    for i in items:
+                        base = Decimal(request.form['base_'+str(i.id)])
+                        rate = Decimal(request.form['rate_'+str(i.id)])
+                        if not base.is_finite() or not rate.is_finite():
+                            raise ValueError('Invalid price or rate')
+                        values = calculate_line(base,i.price,i.quantity,rate)
+                        l = old.get(i.id)
+                        if l is None:
+                            l = SettlementLine(order_id=o.id,order_item_id=i.id,restaurant_id=restaurant_id)
+                            db.session.add(l)
+                        for k,v in values.items(): setattr(l,k,v)
+                    db.session.flush()
+                    _,_,issue = inspect(o)
+                    if issue: raise ValueError(issue)
+                    app.logger.warning('Finance price review order=%s admin=%s evidence=%s',o.id,_admin_name(),request.form['reason'][:500])
+                    db.session.commit()
+                    flash('Historical prices confirmed. Order ready for payment.','success')
+                elif action == 'pay':
+                    ids = sorted(set(int(x) for x in request.form.getlist('order_ids')))
+                    if not ids: raise ValueError('Select verified unpaid orders.')
+                    orders = Order.query.filter(Order.id.in_(ids),Order.restaurant_id==restaurant_id).order_by(Order.id).with_for_update().all()
+                    if len(orders)!=len(ids): raise ValueError('Invalid order selection')
+                    lines=[]
+                    for o in orders:
+                        _, ls, issue=inspect(o)
+                        if issue or any(l.settlement_id is not None for l in ls): raise ValueError('Order already assigned or requires review')
+                        lines.extend(ls)
+                    total=lambda k: sum((money(getattr(l,k)) for l in lines),money(0))
+                    st=RestaurantSettlement(restaurant_id=restaurant_id,period_start=min(day(o) for o in orders),period_end=max(day(o) for o in orders),status='approved',order_count=len(orders),food_gross=total('restaurant_gross'),customer_item_value=total('customer_item_value'),markup_total=total('markup_amount'),commission_total=total('commission_amount'),adjustment_total=money(0),payout_total=total('restaurant_payable'),missing_snapshot_count=0,approved_at=datetime.utcnow(),approved_by=_admin_name(),notes='Direct payment: verified selected orders')
+                    db.session.add(st); db.session.flush()
+                    for l in lines: l.settlement_id=st.id
+                    db.session.flush()
+                    record_payout(db,RestaurantSettlement,SettlementPayout,st.id,request.form.get('amount'),request.form.get('payment_reference'),date.fromisoformat(request.form.get('paid_on') or today.isoformat()),request.form.get('payment_method') or 'bank_transfer',request.form.get('notes'),_admin_name())
+                    flash('Payment recorded.','success')
+                else: raise ValueError('Unknown action')
+            except Exception as exc:
+                db.session.rollback(); app.logger.exception('Restaurant finance action failed'); flash(str(exc),'danger')
+            return redirect(url_for('admin_restaurant_finance',restaurant_id=restaurant_id,start=request.args.get('start','2000-01-01'),end=request.args.get('end',today.isoformat())))
+        try:
+            start=date.fromisoformat(request.args.get('start','2000-01-01')); end=date.fromisoformat(request.args.get('end',today.isoformat()))
+            if end<start: raise ValueError()
+        except ValueError: start,end=date(2000,1,1),today
+        rows=[]
+        for o in Order.query.filter_by(restaurant_id=restaurant_id).order_by(Order.id.desc()).all():
+            if not is_delivered(o) or (day(o) and not start<=day(o)<=end): continue
+            items,lines,issue=inspect(o)
+            assigned=any(l.settlement_id is not None for l in lines)
+            rows.append(dict(order=o,items=items,lines=lines,issue=issue,assigned=assigned,payable=sum((money(l.restaurant_payable) for l in lines),money(0)),day=day(o)))
+        statements=RestaurantSettlement.query.filter_by(restaurant_id=restaurant_id).order_by(RestaurantSettlement.id.desc()).all()
+        payments=SettlementPayout.query.join(RestaurantSettlement, SettlementPayout.settlement_id==RestaurantSettlement.id).filter(RestaurantSettlement.restaurant_id==restaurant_id).order_by(SettlementPayout.id.desc()).all()
+        paid_by={}
+        for p in payments: paid_by[p.settlement_id]=paid_by.get(p.settlement_id,money(0))+money(p.amount)
+        return render_template('restaurant_finance.html',restaurant=restaurant,rows=rows,statements=statements,payments=payments,paid_by=paid_by,today=today,start=start,end=end,yesterday=today-timedelta(days=1),rate=get_restaurant_commission_percent(RestaurantSettlementTerms,restaurant_id))
 
     @app.route("/admin/settlements/<int:settlement_id>", methods=["GET", "POST"])
     def admin_settlement_detail(settlement_id):
@@ -335,7 +425,7 @@ def register_settlement_routes(app, db, Order, OrderItem, Restaurant):
             "settlement_detail.html",
             settlement=settlement,
             lines=lines,
-            payouts=payouts,
+            payouts=payouts, outstanding=money(settlement.payout_total)-sum((money(p.amount) for p in payouts),money(0)),
         )
 
     @app.route("/admin/settlements/cod/<int:order_id>", methods=["POST"])

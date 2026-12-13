@@ -13,7 +13,7 @@ def money(value):
 
 
 def calculate_line(restaurant_unit_price, customer_unit_price, quantity, commission_percent):
-    """Calculate commission and restaurant payable using offer-price totals."""
+    """Calculate commission and restaurant payable using original-price commission and restaurant-funded item discounts."""
     original = money(restaurant_unit_price)
     offer_price = money(customer_unit_price)
     qty = int(quantity)
@@ -31,15 +31,18 @@ def calculate_line(restaurant_unit_price, customer_unit_price, quantity, commiss
     discount = money(max(original_total - offer_total, Decimal("0.00")))
 
     # Commission is based on the actual offer price.
-    commission = money(offer_total * rate / Decimal("100"))
-    payable = money(offer_total - commission)
+    commission = money(original_total * rate / Decimal("100"))
+    gross = min(original_total, offer_total)
+    payable = money(gross - commission)
+    if payable < 0:
+        raise ValueError("Discount exceeds restaurant payable; review funding.")
 
     return {
         "quantity": qty,
         "restaurant_unit_price": original,
         "customer_unit_price": offer_price,
         "commission_percent": rate,
-        "restaurant_gross": offer_total,
+        "restaurant_gross": gross,
         "customer_item_value": offer_total,
         "markup_amount": money(offer_total - original_total),
         "commission_amount": commission,
@@ -83,7 +86,7 @@ def create_settlement_line(db, SettlementLine, order, order_item,
 
 
 def is_delivered(order):
-    return str(getattr(order, "status", "") or "").strip().lower() == "delivered"
+    return str(getattr(order, "status", "") or "").strip().lower() in {"delivered", "customer not available"}
 
 
 def is_online(order):
@@ -190,10 +193,10 @@ def generate_weekly_drafts(db, Order, Restaurant, SettlementLine, RestaurantSett
             issues.setdefault(rid, {}).setdefault(oid, set()).add(reason)
 
         def in_period(order):
-            dt = getattr(order, "delivered_time", None) or getattr(order, "updated_at", None)
+            dt = getattr(order, "delivered_time", None) or getattr(order, "not_delivered_time", None) or getattr(order, "updated_at", None)
             if dt is None:
                 return False
-            day = dt.date() if hasattr(dt, "date") else dt
+            day = (dt + timedelta(hours=5, minutes=30)).date() if isinstance(dt, datetime) else dt
             return period_start <= day <= period_end
 
         def problem(order, lines):
@@ -201,8 +204,6 @@ def generate_weekly_drafts(db, Order, Restaurant, SettlementLine, RestaurantSett
                 return "delivery status/date invalid"
             if getattr(order, "payment_review_required", False):
                 return "payment review required"
-            if not order_collection_verified(order, CODCollection):
-                return "collection not verified"
             ids = active_ids.get(order.id, set())
             if not ids or ids != {line.order_item_id for line in lines} or len(ids) != len(lines):
                 return "missing or inconsistent item snapshots"
@@ -211,6 +212,10 @@ def generate_weekly_drafts(db, Order, Restaurant, SettlementLine, RestaurantSett
             if any(money(line.restaurant_gross) - money(line.commission_amount)
                    != money(line.restaurant_payable) for line in lines):
                 return "snapshot payout mismatch"
+            for line in lines:
+                expected = calculate_line(line.restaurant_unit_price, line.customer_unit_price, line.quantity, line.commission_percent)
+                if any(money(getattr(line, k)) != money(expected[k]) for k in ('restaurant_gross','commission_amount','restaurant_payable')):
+                    return "legacy calculation requires review"
             from wallet_settlement_guard import validate_lines
             try:
                 validate_lines(order, lines, OrderItem.query.filter_by(order_id=order.id).all())
@@ -238,7 +243,7 @@ def generate_weekly_drafts(db, Order, Restaurant, SettlementLine, RestaurantSett
                 continue
             lines = by_order.get(order.id, [])
             if not in_period(order):
-                if not (getattr(order, "delivered_time", None) or getattr(order, "updated_at", None)) and (not lines or any(line.settlement_id is None for line in lines)):
+                if not (getattr(order, "delivered_time", None) or getattr(order, "not_delivered_time", None) or getattr(order, "updated_at", None)) and (not lines or any(line.settlement_id is None for line in lines)):
                     flag(rid, order.id, "delivery date missing")
                 continue
             draft = drafts.get(rid)
@@ -302,7 +307,7 @@ def generate_weekly_drafts(db, Order, Restaurant, SettlementLine, RestaurantSett
                 )
                 settlement.notes = prefix + "Review required before approval: " + details
             else:
-                settlement.notes = prefix + "Review totals and payment reconciliation before approval."
+                settlement.notes = prefix + "Review totals before approval."
             created_or_updated.append(settlement)
 
         db.session.commit()
@@ -338,7 +343,7 @@ def approve_settlement(db, RestaurantSettlement, settlement_id, admin_name=None)
 
     if settlement.missing_snapshot_count:
         raise ValueError(
-            "Cannot approve: missing price snapshots or unverified payment collections must be resolved."
+            "Cannot approve: missing or inconsistent price snapshots must be resolved."
         )
 
     if not settlement.order_count:
@@ -351,7 +356,15 @@ def approve_settlement(db, RestaurantSettlement, settlement_id, admin_name=None)
     from wallet_settlement_guard import validate_lines
     for oid in {line.order_id for line in settlement.lines}:
         order = Order.query.filter_by(id=oid).populate_existing().with_for_update().one()
-        validate_lines(order, SettlementLine.query.filter_by(order_id=oid).all(), OrderItem.query.filter_by(order_id=oid).all())
+        lines = SettlementLine.query.filter_by(order_id=oid).all()
+        items = OrderItem.query.filter_by(order_id=oid).all()
+        if not is_delivered(order) or {i.id for i in items if not i.is_removed} != {l.order_item_id for l in lines} or any(l.settlement_id != settlement.id for l in lines):
+            raise ValueError("Order changed; regenerate statement.")
+        for line in lines:
+            expected = calculate_line(line.restaurant_unit_price, line.customer_unit_price, line.quantity, line.commission_percent)
+            if any(money(getattr(line,k)) != expected[k] for k in ("restaurant_gross","commission_amount","restaurant_payable")):
+                raise ValueError("Legacy snapshot requires review.")
+        validate_lines(order, lines, items)
     settlement.status = "approved"
     settlement.approved_at = datetime.utcnow()
     settlement.approved_by = (admin_name or "admin")[:120]
@@ -374,6 +387,7 @@ def record_payout(
     from sqlalchemy import select
     from datetime import datetime
 
+    _lock_settlement_generation(db)
     # Lock only the settlement table row; avoid ORM relationship joins.
     table = RestaurantSettlement.__table__
 
@@ -400,22 +414,17 @@ def record_payout(
     if settlement.status != "approved":
         raise ValueError("Only approved settlements can be marked paid.")
 
-    # Prevent duplicate payout records.
-    if SettlementPayout.query.filter_by(
-        settlement_id=settlement.id
-    ).first():
-        raise ValueError("A payout is already recorded for this settlement.")
-
+    from sqlalchemy import text, func
+    db.session.execute(text("SELECT pg_advisory_xact_lock(784621, 31002)"))
+    paid = sum((money(p.amount) for p in SettlementPayout.query.filter_by(settlement_id=settlement.id).all()), money(0))
     amount = money(amount)
-
-    if amount != money(settlement.payout_total):
-        raise ValueError(
-            f"Payout amount must match approved total ₹{money(settlement.payout_total)}."
-        )
-
+    if not amount.is_finite() or amount <= 0 or amount > money(settlement.payout_total) - paid:
+        raise ValueError("Amount must be positive and no greater than outstanding balance.")
     reference = str(payment_reference or "").strip()
-    if not reference:
-        raise ValueError("Payment reference/UTR is required.")
+    if not reference or len(reference) > 160:
+        raise ValueError("Valid payment reference required.")
+    if SettlementPayout.query.filter(func.lower(SettlementPayout.payment_reference) == reference.lower()).first():
+        raise ValueError("Payment reference already recorded.")
 
     payout = SettlementPayout(
         settlement_id=settlement.id,
@@ -428,8 +437,9 @@ def record_payout(
     )
 
     db.session.add(payout)
-    settlement.status = "paid"
-    settlement.paid_at = datetime.utcnow()
+    if paid + amount == money(settlement.payout_total):
+        settlement.status = "paid"
+        settlement.paid_at = datetime.utcnow()
 
     db.session.commit()
     return payout
