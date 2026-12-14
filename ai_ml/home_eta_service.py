@@ -23,6 +23,13 @@ def home_eta_enabled():
     }
 
 
+def home_eta_customer_visible():
+    """Explicit rollout switch; estimates remain experimental."""
+    return os.getenv('RUCHIGO_HOME_ETA_CUSTOMER_VISIBLE', 'false').strip().lower() in {
+        '1', 'true', 'yes', 'on'
+    }
+
+
 def _number(value):
     try:
         value = float(value)
@@ -125,5 +132,5 @@ def get_home_store_eta(store, *, app, location_id, user_lat, user_lng):
         'distance_km': round(distance, 2),
         'distance_basis': 'straight_line_proxy',
         'experimental': True,
-        'customer_visible': False,
+        'customer_visible': home_eta_customer_visible(),
     }
