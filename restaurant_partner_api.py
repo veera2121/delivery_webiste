@@ -553,10 +553,14 @@ def _notify_customer_status(order, status):
             "Restaurant partner customer push sender is not configured. "
             "Pass send_order_push_to_customer to register_restaurant_partner_api."
         )
-
-
 def _update_order_status(restaurant, order, new_status):
-    normalized = str(new_status or "").strip().lower().replace("_", " ")
+
+    from ai_ml.eta_timestamps import record_restaurant_milestone
+
+    normalized = str(
+        new_status or ""
+    ).strip().lower().replace("_", " ")
+
     status_map = {
         "accept": "Accepted",
         "accepted": "Accepted",
@@ -570,7 +574,9 @@ def _update_order_status(restaurant, order, new_status):
         "cancel": "Cancelled",
         "cancelled": "Cancelled",
     }
+
     canonical = status_map.get(normalized)
+
     if not canonical or canonical not in RESTAURANT_ALLOWED_STATUSES:
         return _json_error(
             "Invalid status. Allowed values: Accepted, Confirmed, Preparing, Ready, Rejected, Cancelled.",
@@ -580,20 +586,46 @@ def _update_order_status(restaurant, order, new_status):
     old_status = str(order.status or "").strip()
     old_key = old_status.lower().replace("_", " ")
 
+    # ========================================================
+    # DELIVERY STATUS PROTECTION
+    # ========================================================
+
     if old_key in {s.lower() for s in DELIVERY_ONLY_STATUSES}:
         return _json_error(
             "Delivery has started or finished. Restaurant cannot change this status.",
             409,
         )
 
-    if old_key in {"delivered", "cancelled", "canceled", "rejected", "declined", "completed"}:
-        return _json_error("This order is already closed.", 409)
+    # ========================================================
+    # FINAL STATUS PROTECTION
+    # ========================================================
+
+    if old_key in {
+        "delivered",
+        "cancelled",
+        "canceled",
+        "rejected",
+        "declined",
+        "completed"
+    }:
+        return _json_error(
+            "This order is already closed.",
+            409
+        )
+
+    # ========================================================
+    # PAYMENT PROTECTION
+    # ========================================================
 
     if old_key == "pending payment":
         return _json_error(
             "This order is waiting for payment. Do not accept it until payment is confirmed.",
             409,
         )
+
+    # ========================================================
+    # DUPLICATE STATUS PROTECTION
+    # ========================================================
 
     if old_status.lower() == canonical.lower():
         return jsonify({
@@ -602,16 +634,24 @@ def _update_order_status(restaurant, order, new_status):
             "order": _order_json(order),
         })
 
-    # Rejection/cancellation is permitted only before preparation/dispatch.
+    # ========================================================
+    # REJECTION / CANCELLATION PROTECTION
+    # ========================================================
+
     if canonical in {"Rejected", "Cancelled"} and old_key in {
-        "preparing", "ready", "assignment pending"
+        "preparing",
+        "ready",
+        "assignment pending"
     }:
         return _json_error(
             "This order has progressed too far to reject/cancel from the restaurant app.",
             409,
         )
 
-    # Avoid allowing arbitrary backwards movement in the normal lifecycle.
+    # ========================================================
+    # ORDER STATUS PROGRESSION
+    # ========================================================
+
     progression = {
         "pending": 0,
         "placed": 0,
@@ -620,42 +660,164 @@ def _update_order_status(restaurant, order, new_status):
         "preparing": 2,
         "ready": 3,
     }
-    if canonical in {"Accepted", "Confirmed", "Preparing", "Ready"}:
+
+    if canonical in {
+        "Accepted",
+        "Confirmed",
+        "Preparing",
+        "Ready"
+    }:
+
         old_level = progression.get(old_key)
         new_level = progression[canonical.lower()]
+
         if old_level is not None and new_level < old_level:
-            return _json_error("Order status cannot move backwards.", 409)
+            return _json_error(
+                "Order status cannot move backwards.",
+                409
+            )
 
-    order.status = canonical
+    # ========================================================
+    # ML ETA - RECORD RESTAURANT TIMESTAMPS
+    # ========================================================
+
     try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Failed to update restaurant order status")
-        return _json_error("Could not update order status.", 500)
 
-    # Send the committed restaurant status, not a later dispatch status.
+        print(
+            "\n========== RESTAURANT PARTNER ETA ==========",
+            flush=True
+        )
+
+        print("Order:", order.order_id, flush=True)
+        print("Restaurant:", restaurant.id, flush=True)
+        print("Old status:", old_status, flush=True)
+        print("New status:", canonical, flush=True)
+
+        # IMPORTANT:
+        # Record timestamps BEFORE changing the order status.
+
+        record_restaurant_milestone(
+            order,
+            canonical
+        )
+
+        # ====================================================
+        # UPDATE ORDER STATUS
+        # ====================================================
+
+        order.status = canonical
+
+        # Save status and timestamps in the same transaction.
+
+        db.session.commit()
+
+    except Exception:
+
+        db.session.rollback()
+
+        current_app.logger.exception(
+            "Failed to update restaurant order status"
+        )
+
+        return _json_error(
+            "Could not update order status.",
+            500
+        )
+
+    # ========================================================
+    # ML ETA - COMMITTED TIMESTAMP DEBUG
+    # ========================================================
+
+    print(
+        "Restaurant accepted:",
+        order.restaurant_accepted_at,
+        flush=True
+    )
+
+    print(
+        "Preparation started:",
+        order.preparation_started_at,
+        flush=True
+    )
+
+    print(
+        "Food ready:",
+        order.food_ready_at,
+        flush=True
+    )
+
+    print(
+        "ETA STATUS SAVED SUCCESSFULLY",
+        flush=True
+    )
+
+    print(
+        "===========================================\n",
+        flush=True
+    )
+
+    # ========================================================
+    # CUSTOMER STATUS NOTIFICATIONS
+    # ========================================================
+
+    # Send the committed restaurant status,
+    # not a later dispatch status.
+
     _emit_customer_status(order)
-    _notify_customer_status(order, canonical)
+
+    _notify_customer_status(
+        order,
+        canonical
+    )
+
+    # ========================================================
+    # AUTOMATIC DELIVERY DISPATCH
+    # ========================================================
 
     dispatch_result = None
+
     if canonical == "Ready":
+
         dispatch_result = _dispatch_when_ready(order)
-        # Preserve the live update for any status changed by dispatch.
+
+        # Preserve the live update for any
+        # status changed by dispatch.
+
         if order.status != canonical:
             _emit_customer_status(order)
 
+    # ========================================================
+    # FINAL RESPONSE
+    # ========================================================
+
     return jsonify({
+
         "success": True,
+
         "message": "Order status updated.",
+
         "order": _order_json(order),
+
         "dispatch_triggered": canonical == "Ready",
+
         "dispatch_result": (
-            dispatch_result if isinstance(dispatch_result, (str, int, float, bool, dict, list, type(None)))
+            dispatch_result
+            if isinstance(
+                dispatch_result,
+                (
+                    str,
+                    int,
+                    float,
+                    bool,
+                    dict,
+                    list,
+                    type(None)
+                )
+            )
             else str(dispatch_result)
         ),
-    })
 
+    })
 
 @restaurant_partner_api.post("/orders/<int:order_id>/status")
 @restaurant_partner_required

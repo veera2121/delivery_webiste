@@ -8,7 +8,11 @@ import pytz
 from extensions import db
 
 
-def get_restaurant_order_control(restaurant):
+def get_restaurant_order_control(
+    restaurant,
+    *,
+    persist_auto_resume=True
+):
     """
     Central source of truth for whether a restaurant
     can accept new orders.
@@ -84,11 +88,12 @@ def get_restaurant_order_control(restaurant):
                 >= platform.restaurant_ordering_resume_at
             ):
 
-                platform.restaurant_ordering_enabled = True
-                platform.restaurant_ordering_resume_at = None
-                platform.restaurant_ordering_stop_reason = None
+                if persist_auto_resume:
+                    platform.restaurant_ordering_enabled = True
+                    platform.restaurant_ordering_resume_at = None
+                    platform.restaurant_ordering_stop_reason = None
 
-                db.session.commit()
+                    db.session.commit()
 
             else:
                 return {

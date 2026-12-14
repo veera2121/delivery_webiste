@@ -622,7 +622,20 @@ class Order(db.Model):
     # ========================================================
     # WHATSAPP ORDER PLACED NOTIFICATION
     # ========================================================
+    restaurant_accepted_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
 
+    food_ready_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    delivery_started_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
     whatsapp_order_placed_state = db.Column(
         db.String(20),
         nullable=True

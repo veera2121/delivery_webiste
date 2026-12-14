@@ -5569,10 +5569,46 @@ def api_app_home():
         r.id for r in restaurants
     )
 
+    # --------------------------------------------------------
+    # OPTIONAL HISTORICAL ETA (internal preview only)
+    # --------------------------------------------------------
+    # The Home serializer is reused for nested restaurant data as well.
+    # Compute at most once per store in this request. The model itself is
+    # cached in a separate module and never writes to the request session.
+    eta_by_store = {}
+    eta_service = None
+    try:
+        from ai_ml import home_eta_service
+        if home_eta_service.home_eta_enabled():
+            eta_service = home_eta_service
+    except Exception:
+        app.logger.exception("HOME ETA integration unavailable")
+
+    def home_eta_json(r):
+        if eta_service is None or not selected_location_id:
+            return None
+        # Do not use old session coordinates for an experimental ETA.
+        if lat_arg is None or lng_arg is None or not user_location_set:
+            return None
+        if r.id not in eta_by_store:
+            try:
+                eta_by_store[r.id] = eta_service.get_home_store_eta(
+                    r,
+                    app=app,
+                    location_id=selected_location_id,
+                    user_lat=user_lat,
+                    user_lng=user_lng,
+                )
+            except Exception:
+                app.logger.exception("HOME ETA prediction failed for store %s", r.id)
+                eta_by_store[r.id] = None
+        return eta_by_store[r.id]
+
     def restaurant_json(r):
 
         return {
             "id": r.id,
+            "eta": home_eta_json(r),
             "active_offer": restaurant_offers.get(r.id),
             "selected_item_offers": item_offers.get(r.id, []),
 
@@ -6511,123 +6547,154 @@ def api_app_home():
     )
 
     # --------------------------------------------------------
-    # TRENDING ITEMS
+    # TRENDING ITEMS - ML DELIVERED ORDER HISTORY
     # --------------------------------------------------------
 
     trending_started = perf_counter()
-
     trending_items = []
 
-    if selected_location:
+    if selected_location_id:
+        try:
+            import math
+            import pandas as pd
+            from ai_ml.model_cache import get_cached_training_data
+            from ai_ml.trending_engine import get_trending_items
 
-        rows = (
-            db.session.query(
-                FoodItem
+            # Home supports "all" for older clients as well as each service.
+            trending_services = (
+                ("restaurant", "bakery")
+                if selected_service == "all"
+                else (selected_service,)
             )
+            trending_stores = {
+                **restaurant_lookup,
+                **{g.id: g for g in grocery_shops},
+            }
 
-            .join(
-                Restaurant,
-                Restaurant.id
-                == FoodItem.restaurant_id,
-            )
-
-            .filter(
-                Restaurant.location
-                == selected_location,
-
-                FoodItem.order_count
-                > 0,
-            )
-
-            .order_by(
-                FoodItem.order_count.desc()
-            )
-
-            .limit(8)
-
-            .all()
-        )
-
-        trending_metadata = home_menu_metadata_lookup(
-            (item.restaurant_id, item.name) for item in rows
-        )
-
-        for item in rows:
-
-            restaurant = restaurant_lookup.get(
-                getattr(
-                    item,
-                    "restaurant_id",
-                    None,
+            # Keep failures in this optional section isolated from Home.
+            with db.session.begin_nested():
+                training_data = get_cached_training_data()
+                cutoff_now = pd.Timestamp.now(tz="UTC")
+                order_times = pd.to_datetime(
+                    training_data["created_at"], errors="coerce", utc=True
                 )
-            )
+                history = training_data.loc[
+                    (training_data["location_id"] == selected_location_id)
+                    & (order_times >= cutoff_now - pd.Timedelta(days=365))
+                    & (order_times <= cutoff_now)
+                ]
 
-            trending_items.append({
-                **trending_metadata.get((item.restaurant_id, item.name), home_item_metadata(None)),
+                for service in trending_services:
+                    result = get_trending_items(
+                        location_id=selected_location_id,
+                        service=service,
+                        limit=30,
+                        training_data=training_data,
+                    )
 
-                "id":
-                    item.id,
+                    # Discovery is deliberately not called trending.
+                    ranked = result["items"]
+                    menu_ids = [int(row["menu_item_id"]) for row in ranked]
+                    menus = (
+                        MenuItem.query.filter(MenuItem.id.in_(menu_ids)).all()
+                        if menu_ids else []
+                    )
+                    menu_by_id = {menu.id: menu for menu in menus}
 
-                "name":
-                    item.name,
+                    service_history = history.loc[
+                        history["service"].fillna("").str.strip().str.lower()
+                        == service
+                    ]
+                    order_counts = (
+                        service_history.groupby("resolved_menu_item_id")["order_id"]
+                        .nunique().to_dict()
+                    )
 
-                "price":
-                    float(
-                        getattr(
-                            item,
-                            "price",
-                            0,
+                    candidates = []
+                    for row in ranked:
+                        menu_id = int(row["menu_item_id"])
+                        store_id = int(row["restaurant_id"])
+                        menu = menu_by_id.get(menu_id)
+                        restaurant = trending_stores.get(store_id)
+
+                        if (
+                            menu is None
+                            or restaurant is None
+                            or menu.restaurant_id != store_id
+                            or restaurant.delivery_location_id != selected_location_id
+                            or restaurant.category_type != service
+                            or str(menu.availability or "").strip().lower() != "yes"
+                            or str(menu.item_type or "").strip().lower() == "addon"
+                        ):
+                            continue
+
+                        extra = menu.extra_data or {}
+                        if isinstance(extra, dict) and extra.get("recommend_for"):
+                            continue
+
+                        name = (menu.name or "").strip()
+                        if not name:
+                            continue
+
+                        count = int(order_counts.get(menu_id, 0))
+                        if count <= 0:
+                            continue
+
+                        price = float(menu.price or 0)
+                        if not math.isfinite(price) or price <= 0:
+                            price = 0.0
+
+                        store_data = restaurant_json(restaurant)
+                        can_order = bool(
+                            store_data.get("can_accept_orders")
+                            and store_data.get("is_open")
+                            and store_data.get("deliverable")
                         )
-                        or 0
-                    ),
 
-                "image_url":
-                    getattr(
-                        item,
-                        "image_url",
-                        None,
-                    ),
+                        candidates.append({
+                            **home_item_metadata(menu),
+                            "id": menu_id,
+                            "menu_item_id": menu_id,
+                            "name": name,
+                            "price": price,
+                            "price_requires_check": price <= 0,
+                            "image_url": menu.image_url,
+                            "order_count": count,
+                            "orders_count": count,
+                            "restaurant_id": store_id,
+                            "restaurant_name": restaurant.name or "",
+                            "restaurant": store_data,
+                            "category_type": service,
+                            "service_type": service,
+                            "source_type": service,
+                            "recommendation_source": "trending",
+                            "can_order": can_order,
+                        })
 
-                "order_count":
-                    int(
-                        item.order_count
-                        or 0
-                    ),
+                    # Prefer orderable copies of a product before deduplication;
+                    # stable sort preserves ML ranking within each group.
+                    candidates.sort(key=lambda row: not row["can_order"])
+                    seen_names = set()
+                    service_items = []
+                    for row in candidates:
+                        key = " ".join(row["name"].lower().split())
+                        if key in seen_names:
+                            continue
+                        seen_names.add(key)
+                        service_items.append(row)
+                        if len(service_items) == 8:
+                            break
 
-                "restaurant_id": (
-                    restaurant.id
-                    if restaurant
-                    else getattr(
-                        item,
-                        "restaurant_id",
-                        None,
+                    trending_items.extend(service_items)
+                    print(
+                        f"HOME ML TRENDING: Service={service} | "
+                        f"Location={selected_location_id} | "
+                        f"Items={len(service_items)}"
                     )
-                ),
 
-                "restaurant_name": (
-                    restaurant.name
-                    if restaurant
-                    else ""
-                ),
-
-                "restaurant": (
-                    restaurant_json(
-                        restaurant
-                    )
-                    if restaurant
-                    else None
-                ),
-
-                "can_order": bool(
-                    restaurant
-
-                    and restaurant.can_accept_orders
-
-                    and restaurant.is_open
-
-                    and restaurant.deliverable
-                ),
-            })
+        except Exception:
+            app.logger.exception("HOME ML TRENDING FAILED")
+            trending_items = []
 
     print(
         "HOME trending: "
@@ -43291,6 +43358,18 @@ match_food_image = register_food_image_library(
         session.get("admin_logged_in")
     ),
     type_field="item_type"
+)
+
+
+# ============================================================
+# RUCHIGO AI/ML API REGISTRATION
+# ============================================================
+
+from ai_ml_routes import register_ai_ml_routes
+
+register_ai_ml_routes(
+    app,
+    get_authenticated_customer
 )
 # RUCHIGO_RESTAURANT_SETTINGS_V1
 if __name__ == "__main__":
