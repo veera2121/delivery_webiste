@@ -30,6 +30,12 @@ def home_eta_customer_visible():
     }
 
 
+def home_eta_typical_enabled():
+    return os.getenv('RUCHIGO_HOME_ETA_TYPICAL_ENABLED', 'false').strip().lower() in {
+        '1', 'true', 'yes', 'on'
+    }
+
+
 def _number(value):
     try:
         value = float(value)
@@ -120,10 +126,23 @@ def get_home_store_eta(store, *, app, location_id, user_lat, user_lng):
     high = _number(result.get('eta_max'))
     if point is None or low is None or high is None or not (0 < low <= point <= high <= 1440):
         return None
+    wide_low, wide_high = low, high
+    range_kind = 'wide'
+    if home_eta_typical_enabled():
+        typical_low = _number(result.get('typical_eta_min'))
+        typical_high = _number(result.get('typical_eta_max'))
+        if (typical_low is not None and typical_high is not None
+                and wide_low <= typical_low <= point <= typical_high <= wide_high
+                and typical_low < typical_high):
+            low, high = typical_low, typical_high
+            range_kind = 'typical'
     return {
         'eta_minutes': round(point, 1),
         'eta_min': int(low),
         'eta_max': int(high),
+        'eta_range_kind': range_kind,
+        'eta_wide_min': int(wide_low),
+        'eta_wide_max': int(wide_high),
         'restaurant_train_orders': int(result.get('restaurant_train_orders', 0)),
         'source': str(result.get('source', 'shared_baseline')),
         'model': str(result.get('model', 'restaurant_distance')),

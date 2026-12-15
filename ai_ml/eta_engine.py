@@ -1,4 +1,5 @@
-"""Experimental historical ETA V1. Read-only; no customer-facing integration.
+"""Historical ETA V2 with clean-data live training. Read-only.
+Suspicious history is excluded from live fitting and calibration, never deleted.
 Uses existing Order columns only, so the new milestone migration is not needed
 for historical analysis. All naive datetimes are assumed to be UTC.
 """
@@ -46,7 +47,19 @@ def _period(value):
 
 
 def _screen(r):
+    # Original duration-only screen, retained for historical comparisons.
     return 5 <= r.minutes <= 180
+
+
+# Provisional training-data screen established by the production audit.
+# This is NOT the restaurant delivery radius or a promised delivery time.
+MAX_TRAINING_DISTANCE_KM = 20.0
+
+
+def _clean_training_record(r):
+    distance = _distance(r.distance)
+    return (_screen(r) and distance is not None
+            and distance <= MAX_TRAINING_DISTANCE_KM)
 
 
 def _quantile(values, p):
@@ -109,6 +122,10 @@ class ETAEngine:
         self.calibration_count = len(residuals)
         self.residual_low = _quantile(residuals, .10)
         self.residual_high = _quantile(residuals, .90)
+        # Central residual interval; a typical range, not a delivery promise.
+        # Keep the existing wider interval unchanged.
+        self.typical_residual_low = _quantile(residuals, .25) if len(residuals) >= 50 else None
+        self.typical_residual_high = _quantile(residuals, .75) if len(residuals) >= 50 else None
 
     @classmethod
     def _point_model(cls, train, use_time=False):
@@ -143,13 +160,27 @@ class ETAEngine:
         low = max(5, 5 * floor(min(point, point + self.residual_low) / 5))
         high = max(low + 5, 5 * ceil(max(point, point + self.residual_high) / 5))
         count = self.groups[0].get(restaurant_id, (0, 0))[0]
-        return {'restaurant_id': restaurant_id, 'eta_minutes': round(point, 1),
+        result = {'restaurant_id': restaurant_id, 'eta_minutes': round(point, 1),
                 'eta_min': low, 'eta_max': high, 'restaurant_train_orders': count,
                 'distance_used': _slab(distance_km) is not None,
                 'source': 'restaurant' if count >= 10 else 'shared_baseline',
                 'model': 'restaurant_distance_time' if self.use_time else 'restaurant_distance',
                 'experimental': True,
-                'calibration_method': getattr(self, 'calibration_method', 'held_out_split')}
+                'calibration_method': getattr(self, 'calibration_method', 'held_out_split'),
+                'training_quality_filter': getattr(self, 'training_quality_filter', 'duration_only_baseline')}
+        distance = _distance(distance_km)
+        if (getattr(self, 'training_quality_filter', None) == 'duration_5_180_min_distance_gt0_le20_km'
+                and distance is not None and distance <= MAX_TRAINING_DISTANCE_KM
+                and self.typical_residual_low is not None):
+            # Include the central prediction, round outward, and retain the
+            # wider interval as the outer bound. No fixed artificial cap.
+            typical_low = max(low, 5 * floor(min(point, point + self.typical_residual_low) / 5))
+            typical_high = min(high, 5 * ceil(max(point, point + self.typical_residual_high) / 5))
+            if typical_high > typical_low:
+                result.update(typical_eta_min=typical_low,
+                              typical_eta_max=typical_high,
+                              typical_range_method='central_50pct_residuals')
+        return result
 
 
 def _split(records, fractions):
@@ -161,7 +192,7 @@ def _split(records, fractions):
 
 
 def build_eta_engine(session=None, use_time=False, as_of=None):
-    """Final internal model: all screened history completed by as_of.
+    """Live V2 model: all quality-screened history completed by as_of.
 
     Use rolling, chronological weekly predictions over the latest 90 days to
     estimate residual quantiles. Each weekly point model only sees orders
@@ -173,7 +204,9 @@ def build_eta_engine(session=None, use_time=False, as_of=None):
     as_of = _utc(as_of or datetime.now(timezone.utc))
     records = [r for r in load_records(session)
                if r.created < as_of and r.delivered <= as_of]
-    screened = [r for r in records if _screen(r)]
+    # Both live training and all calibration folds use the same quality screen.
+    # Do not infer/correct suspicious distances or change historical orders.
+    screened = [r for r in records if _clean_training_record(r)]
     residuals = []
     start = as_of - timedelta(days=90)
     while start < as_of:
@@ -187,7 +220,7 @@ def build_eta_engine(session=None, use_time=False, as_of=None):
         start = end
     method = 'rolling_90_day_weekly'
     if len(residuals) < 30:
-        records, (cutoff,) = _split(records, (.8,))
+        _, (cutoff,) = _split(screened, (.8,))
         train = [r for r in screened if r.created < cutoff and r.delivered < cutoff]
         calibration = [r for r in screened if r.created >= cutoff]
         point_model = ETAEngine._point_model(train, use_time)
@@ -198,11 +231,15 @@ def build_eta_engine(session=None, use_time=False, as_of=None):
     engine._set_calibration(residuals)
     engine.calibration_method = method
     engine.as_of = as_of
+    engine.history_count = len(records)
+    engine.excluded_count = len(records) - len(screened)
+    engine.training_quality_filter = 'duration_5_180_min_distance_gt0_le20_km'
     return engine
 
 
 def evaluate_eta_engine(session=None):
-    """60/20/20 time split; completed-before-cutoff training/calibration.
+    """Original duration-only baseline for offline comparisons (not the live clean model).
+    60/20/20 time split; completed-before-cutoff training/calibration.
     Candidate filtering is conditional and not a guarantee of clean data.
     Previously examined latest test period is not a fresh external holdout.
     """
@@ -257,4 +294,50 @@ def preview_restaurant_etas(session=None, distance_km=3, use_time=False):
         print(f"{name}: {p['eta_min']}–{p['eta_max']} min | point {p['eta_minutes']} | n={p['restaurant_train_orders']} | {p['source']}")
     print('Calibration:', engine.calibration_method)
     print('Internal preview only; not a customer-facing ETA.')
+    return output
+
+
+def evaluate_typical_eta(session=None, restaurant_id=8, days=30, as_of=None):
+    """Compare both ranges on the same chronological test. No database writes.
+
+    Fit/calibrate only on orders completed before the test starts. Previously
+    examined periods are exploratory, not an independent deployment holdout.
+    The filtered dataset excludes unreliable durations and distances; coverage
+    is also reported on all positive durations with valid distances.
+    """
+    if days <= 0:
+        raise ValueError('days must be positive')
+    as_of = _utc(as_of or datetime.now(timezone.utc))
+    cutoff = as_of - timedelta(days=days)
+    engine = build_eta_engine(session=session, as_of=cutoff, use_time=False)
+    records = [r for r in load_records(session)
+               if cutoff <= r.created < as_of and r.delivered <= as_of]
+    valid_distance = [r for r in records if r.distance is not None
+                      and 0 < r.distance <= MAX_TRAINING_DISTANCE_KM]
+    clean = [r for r in valid_distance if _clean_training_record(r)]
+    groups = {'clean_all': clean, 'valid_distance_all_durations': valid_distance,
+              'clean_above_12_km': [r for r in clean if r.distance > 12],
+              'clean_restaurant': [r for r in clean if r.restaurant_id == restaurant_id]}
+    print('Training:', engine.train_count, '| Calibration:', engine.calibration_count)
+    print('Test cutoff:', cutoff, '| as_of:', as_of)
+    print('Positive test:', len(records), '| clean:', len(clean))
+    output = {}
+    for name, rows in groups.items():
+        predictions = [(r, engine.predict(r.restaurant_id, r.distance, r.created)) for r in rows]
+        available = [(r, p) for r, p in predictions if 'typical_eta_min' in p]
+        print('\n', name, '| records:', len(rows), '| typical available:', len(available))
+        output[name] = {'n': len(rows), 'typical_available': len(available)}
+        for label, lo, hi in [('wide', 'eta_min', 'eta_max'),
+                              ('typical', 'typical_eta_min', 'typical_eta_max')]:
+            # Compare on the identical set of orders.
+            n = len(available)
+            if not n:
+                continue
+            stats = {'n': n,
+                     'coverage_pct': round(100 * sum(p[lo] <= r.minutes <= p[hi] for r,p in available)/n, 2),
+                     'late_pct': round(100 * sum(r.minutes > p[hi] for r,p in available)/n, 2),
+                     'early_pct': round(100 * sum(r.minutes < p[lo] for r,p in available)/n, 2),
+                     'median_width': median([p[hi]-p[lo] for _,p in available])}
+            output[name][label] = stats
+            print(label, stats)
     return output
