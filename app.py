@@ -17194,6 +17194,49 @@ def calculate_delivery():
         }), 500
 
 
+@app.route('/admin/smart-dispatch', methods=['GET', 'POST'])
+def admin_smart_dispatch():
+    if not session.get('admin_logged_in'):
+        return redirect(url_for('admin_login'))
+    from math import isfinite
+    settings = DeliverySettings.query.order_by(DeliverySettings.id).first()
+    if settings is None:
+        return 'Initialize delivery settings first.', 409
+    numbers = [('rider_search_radius','Rider search radius (km)',1,10,float),
+               ('smart_restaurant_km','Restaurant distance (km)',1,4,float),
+               ('smart_route_km','Customer proximity (km)',0.1,4,float),
+               ('smart_detour_km','Extra road distance (km)',0.1,4,float),
+               ('smart_delay_min','Maximum existing customer delay (minutes)',1,15,float),
+               ('smart_extra_time_min','Maximum additional route duration (minutes)',1,60,float),
+               ('smart_stop_min','Estimated service time per stop (minutes)',0.5,10,float),
+               ('max_orders_per_rider','Maximum active orders',1,3,int),
+               ('rider_accept_timeout','Acceptance timeout (seconds)',15,60,int)]
+    switches = [('auto_assign_enabled','Automatic dispatch'),('smart_batch_enabled','Smart batching'),
+                ('smart_multi_restaurant','Different restaurants'),('smart_same_customer','Same customer priority'),
+                ('smart_after_pickup','Additional orders after pickup')]
+    if request.method == 'POST':
+        try:
+            values = {}
+            for key,label,low,high,cast in numbers:
+                value = cast(request.form[key])
+                if not isfinite(value) or not low <= value <= high:
+                    raise ValueError(label)
+                values[key] = value
+            for key,label in switches:
+                values[key] = key in request.form
+            values['allow_multiple_orders'] = values['smart_batch_enabled']
+            for key,value in values.items(): setattr(settings,key,value)
+            db.session.commit()
+            flash('Smart dispatch settings saved.', 'success')
+        except (ValueError, KeyError, TypeError):
+            db.session.rollback()
+            flash('Invalid settings. No changes saved.', 'danger')
+        return redirect(url_for('admin_smart_dispatch'))
+    import os
+    return render_template('admin_smart_dispatch.html', settings=settings, numbers=numbers,
+                           switches=switches, routing_configured=bool(os.environ.get('GOOGLE_MAPS_API_KEY')))
+
+
 @app.route(
     "/admin/delivery-settings",
     methods=["GET", "POST"]
@@ -32981,6 +33024,11 @@ def api_delivery_accept_order(order_id):
     try:
 
         from dispatch_service import record_assignment_outcome
+        from rider_route_sequence import accept_offer
+        from dispatch_service import _settings
+        if not accept_offer(order, rider, _settings()):
+            db.session.rollback()
+            return jsonify(success=False, message="Route changed. Refresh or reject this offer."), 409
         record_assignment_outcome(order.id, rider.id, "Accepted", now)
         db.session.commit()
 
@@ -34089,7 +34137,12 @@ def delivery_order_json_v5(order):
     from dispatch_service import current_assignment_attempt
     result = delivery_order_json(order)
     attempt = current_assignment_attempt(order)
-    result.update(assignment_attempt_id=attempt.id if attempt else None,
+    from dispatch_service import get_active_orders_for_rider
+    others = [o for o in get_active_orders_for_rider(order.delivery_person_id) if o.id != order.id and o.rider_response == 'Accepted'] if order.delivery_person_id else []
+    from smart_dispatch import same_customer
+    result.update(additional_order=bool(others), active_order_count=len(others),
+                  same_customer=any(same_customer(o, order) for o in others),
+                  assignment_attempt_id=attempt.id if attempt else None,
                   pickup_status=order.pickup_status,
                   payment_source=order.payment_source,
                   payment_verified=bool(order.payment_verified),
@@ -43323,6 +43376,8 @@ def android_asset_links():
 
 from rider_control_center import bp as rider_control_bp
 app.register_blueprint(rider_control_bp)
+from rider_route_sequence import bp as rider_route_sequence_bp
+app.register_blueprint(rider_route_sequence_bp)
 
 
 

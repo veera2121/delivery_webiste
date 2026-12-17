@@ -15,6 +15,8 @@ def run_cycle():
         try:
             released = cleanup_all_expired_assignments()
             db.session.rollback()
+            from rider_route_sequence import reconcile_routes
+            reconcile_routes()
             assigned = dispatch_waiting_orders(limit=BATCH_LIMIT)
             if released or assigned:
                 logger.info('Delivery cycle: released=%s assigned=%s', released, assigned)

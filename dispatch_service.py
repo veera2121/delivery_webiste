@@ -359,7 +359,7 @@ def get_active_orders_for_rider(
 
 
 def _settings():
-    return DeliverySettings.query.first()
+    return DeliverySettings.query.order_by(DeliverySettings.id).populate_existing().first()
 
 
 def _fresh(rider):
@@ -391,13 +391,9 @@ def _radius(settings):
     return max(0, float(settings.rider_search_radius or 5))
 
 
-def _batch_ok(order, active, settings):
-    if not settings.allow_multiple_orders or int(settings.max_orders_per_rider or 1) < 2 or len(active) != 1:
-        return False
-    old = active[0]
-    return (old.status in BATCHABLE_RIDER_ORDER_STATUSES and
-            _coords(old.latitude, old.longitude) and _coords(order.latitude, order.longitude) and
-            haversine(old.latitude, old.longitude, order.latitude, order.longitude) <= MAX_BATCH_DESTINATION_DISTANCE_KM)
+def _batch_ok(order, active, settings, rider=None):
+    from rider_route_sequence import guarded_plan as plan
+    return bool(rider and plan(order, active, rider, settings))
 
 
 def _candidates(order, excluded=(), batch=False, *, manual_retry=False):
@@ -416,12 +412,15 @@ def _candidates(order, excluded=(), batch=False, *, manual_retry=False):
             continue
         active = get_active_orders_for_rider(rider.id)
         if batch:
-            if not _batch_ok(order, active, settings):
+            from rider_route_sequence import guarded_plan as plan
+            proposal = plan(order, active, rider, settings)
+            if not proposal:
                 continue
+            priority = (not proposal['same_customer'], not proposal['on_route'], proposal['extra_minutes'], proposal['extra_km'])
         elif active or not rider.is_available:
             continue
         prior = _attempts_for_order(order.id).filter_by(rider_id=rider.id).count()
-        candidates.append((prior, distance, rider.last_assignment or datetime.min, rider.id, rider))
+        candidates.append((prior, priority if batch else (), distance, rider.last_assignment or datetime.min, rider.id, rider))
     return [row[-1] for row in sorted(candidates, key=lambda row: row[:-1])]
 
 
@@ -453,7 +452,7 @@ def _assign(order, rider, batch=False, *, manual_retry=False):
         settings = _settings()
         if not settings or not settings.auto_assign_enabled or not _eligible_order(order) or not rider or not _fresh(rider):
             db.session.rollback(); return False
-        if manual_retry and not _retry_payment_ok(order):
+        if not _retry_payment_ok(order):
             db.session.rollback(); return False
         _sync_legacy_terminal_outcome(order)
         if (not manual_retry and _terminal_attempt_for_rider(oid, rid)) or _distance(order, rider) > _radius(settings):
@@ -461,7 +460,9 @@ def _assign(order, rider, batch=False, *, manual_retry=False):
         if manual_retry and _attempts_for_order(oid).filter_by(status=RIDER_PENDING_RESPONSE).first():
             db.session.rollback(); return False
         active = get_active_orders_for_rider(rid)
-        if (batch and not _batch_ok(order, active, settings)) or (not batch and (active or not rider.is_available)):
+        from rider_route_sequence import guarded_plan as plan
+        proposal = plan(order, active, rider, settings) if batch else None
+        if (batch and not proposal) or (not batch and (active or not rider.is_available)):
             db.session.rollback(); return False
         now = datetime.utcnow()
         order.delivery_person_id = rid
@@ -477,6 +478,9 @@ def _assign(order, rider, batch=False, *, manual_retry=False):
         rider.last_assignment = now
         if not record_assignment_attempt(order, rider, now, manual_retry=manual_retry):
             db.session.rollback(); return False
+        from rider_route_sequence import save_offer
+        save_offer(rid, proposal['sequence'] if proposal else [
+            {'order_id': oid, 'action': 'pickup'}, {'order_id': oid, 'action': 'deliver'}], offer_id=oid, proposal=proposal)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -554,7 +558,7 @@ def retry_diagnostics(order):
             reasons['outside radius'] += 1
         else:
             active = get_active_orders_for_rider(rider.id)
-            if (active or not rider.is_available) and not _batch_ok(order, active, settings):
+            if (active or not rider.is_available) and not _batch_ok(order, active, settings, rider):
                 reasons['busy/unavailable'] += 1
             elif _attempts_for_order(order.id).filter_by(rider_id=rider.id, status=RIDER_PENDING_RESPONSE).first():
                 reasons['existing pending history'] += 1
@@ -571,7 +575,7 @@ def auto_assign_order(order, source='auto', *, manual_retry=False):
     if not _eligible_order(order):
         return False
     oid = order.id
-    if manual_retry and not _retry_payment_ok(order):
+    if not _retry_payment_ok(order):
         return False
     settings = _settings()
     if not settings or not settings.auto_assign_enabled:
@@ -581,7 +585,9 @@ def auto_assign_order(order, source='auto', *, manual_retry=False):
                   for rider in _candidates(order, batch=batch, manual_retry=manual_retry)]
     candidates.sort(key=lambda pair: (
         _attempts_for_order(oid).filter_by(rider_id=pair[1].id).count(),
-        pair[0]))
+        not (pair[0] and settings.smart_same_customer and any(
+            __import__("smart_dispatch").same_customer(o, order) for o in get_active_orders_for_rider(pair[1].id))),
+        not pair[0] if settings.smart_batch_enabled else pair[0]))
     for batch, rider in candidates:
         if _assign(order, rider, batch=batch, manual_retry=manual_retry):
             _log_search(oid, source, 'Offer created')
@@ -658,6 +664,39 @@ def assign_waiting_order_to_rider(rider):
 _dispatch_cursor = None
 
 
+def _waiting_priority(keys):
+    """Prefer compatible batches within a bounded oldest-order window."""
+    from rider_route_sequence import guarded_plan as plan
+    settings = _settings()
+    if not settings or not settings.smart_batch_enabled or not settings.allow_multiple_orders:
+        return keys
+    riders = []
+    for rider in DeliveryPerson.query.filter_by(is_active=True, is_online=True).order_by(DeliveryPerson.id).all():
+        if not _fresh(rider): continue
+        active = get_active_orders_for_rider(rider.id)
+        if 1 <= len(active) < min(3, int(settings.max_orders_per_rider or 1)) and all(o.rider_response == 'Accepted' for o in active):
+            riders.append((rider, active))
+    ranked = []
+    budget = 8
+    for index, key in enumerate(keys[:8]):
+        order = db.session.get(Order, key[1])
+        if not _eligible_order(order) or not _retry_payment_ok(order): continue
+        excluded = attempted_rider_ids_for_order(order.id)
+        best = None
+        for rider, active in sorted(riders, key=lambda pair: _distance(order, pair[0])):
+            if budget <= 0: break
+            if rider.id in excluded or _distance(order, rider) > _radius(settings): continue
+            budget -= 1
+            proposal = plan(order, active, rider, settings)
+            if proposal:
+                score = (not proposal['same_customer'], not proposal['on_route'], proposal['extra_minutes'], proposal['extra_km'], index)
+                if best is None or score < best: best = score
+        if best is not None: ranked.append((best, key))
+    # Always process the oldest order first; never starve it for batching.
+    preferred = [key for _, key in sorted(ranked) if key != keys[0]] if keys else []
+    return keys[:1] + preferred + [key for key in keys[1:] if key not in preferred]
+
+
 def dispatch_waiting_orders(limit=50):
     from sqlalchemy import func, and_, or_
     global _dispatch_cursor
@@ -693,7 +732,14 @@ def dispatch_waiting_orders(limit=50):
     keys = [(created_at, oid) for created_at, oid in rows]
     db.session.rollback()
     assigned = 0
-    for created_at, oid in keys:
+    try:
+        ordered_keys = _waiting_priority(keys)
+    except Exception:
+        current_app.logger.exception("Waiting priority failed; using FIFO")
+        ordered_keys = keys
+    finally:
+        db.session.rollback()
+    for created_at, oid in ordered_keys:
         try:
             order = db.session.get(Order, oid)
             if order is not None and auto_assign_order(order):
@@ -703,7 +749,8 @@ def dispatch_waiting_orders(limit=50):
             current_app.logger.exception('Dispatch scan failed order=%s', oid)
         finally:
             db.session.rollback()
-            _dispatch_cursor = (created_at, oid)
+    if keys:
+        _dispatch_cursor = keys[-1]
     if len(keys) < limit:
         _dispatch_cursor = None
     current_app.logger.info(

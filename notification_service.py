@@ -78,7 +78,13 @@ def send_new_order_notification(rider, order):
             logger.warning('RIDER PUSH SKIPPED: no pending attempt order=%s', order.id)
             return False
         stage = 'message_build'
+        from dispatch_service import get_active_orders_for_rider
+        from smart_dispatch import same_customer
+        others = [o for o in get_active_orders_for_rider(rider.id) if o.id != order.id and o.rider_response == 'Accepted']
         data = {
+            'additional_order': str(bool(others)).lower(),
+            'active_order_count': str(len(others)),
+            'same_customer': str(any(same_customer(o, order) for o in others)).lower(),
             'assignment_attempt_id': str(attempt.id),
             'type': 'new_order',
             'order_id': str(order.id),

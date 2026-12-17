@@ -1621,6 +1621,17 @@ class DeliverySettings(db.Model):
         default=1
     )
 
+    smart_batch_enabled = db.Column(db.Boolean, nullable=False, default=False, server_default=db.text("false"))
+    smart_multi_restaurant = db.Column(db.Boolean, nullable=False, default=True, server_default=db.text("true"))
+    smart_same_customer = db.Column(db.Boolean, nullable=False, default=True, server_default=db.text("true"))
+    smart_after_pickup = db.Column(db.Boolean, nullable=False, default=True, server_default=db.text("true"))
+    smart_restaurant_km = db.Column(db.Float, nullable=False, default=1.0, server_default=db.text("1.0"))
+    smart_route_km = db.Column(db.Float, nullable=False, default=1.0, server_default=db.text("1.0"))
+    smart_detour_km = db.Column(db.Float, nullable=False, default=1.5, server_default=db.text("1.5"))
+    smart_delay_min = db.Column(db.Float, nullable=False, default=5.0, server_default=db.text("5.0"))
+    smart_extra_time_min = db.Column(db.Float, nullable=False, default=15.0, server_default=db.text("15.0"))
+    smart_stop_min = db.Column(db.Float, nullable=False, default=2.0, server_default=db.text("2.0"))
+
     updated_at = db.Column(
         db.DateTime,
         default=datetime.utcnow,
