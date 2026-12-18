@@ -1,38 +1,15 @@
-"""Copy these imports/helpers and replace index() in admin_restaurant_orders.py.
-
-Keep your existing admin_orders_bp, IST, DAY, utc_midnight and india_time.
-This code is a read-only report; it does not change orders or settlements.
+"""Admin-only restaurant orders and daily performance report.
+Standalone replacement for admin_restaurant_orders.py.
+Keeps the existing admin_orders.index endpoint and registered blueprint.
+Read-only: never changes orders, price snapshots, commissions or payouts.
 """
-from collections import defaultdict
-from datetime import date, datetime, timezone
+from collections import Counter, defaultdict
+from datetime import date, datetime, time, timedelta, timezone
+from types import MethodType, SimpleNamespace
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import re
-from flask import Blueprint
-from datetime import datetime, timedelta, timezone
 
-admin_orders_bp = Blueprint("admin_orders", __name__)
-
-IST = timezone(timedelta(hours=5, minutes=30))
-DAY = timedelta(days=1)
-
-
-def utc_midnight(day):
-    return (
-        datetime.combine(day, datetime.min.time(), tzinfo=IST)
-        .astimezone(timezone.utc)
-        .replace(tzinfo=None)
-    )
-
-
-def india_time(value):
-    if value is None:
-        return "—"
-
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-
-    return value.astimezone(IST).strftime("%d %b %Y, %I:%M %p")
-from flask import abort, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, redirect, render_template, request, session, url_for
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import selectinload
 
@@ -40,6 +17,22 @@ from models import (
     Category, DeliveryPerson, MenuItem, Order, OrderItem, Restaurant,
     RestaurantSettlementTerms, SettlementLine,
 )
+
+admin_orders_bp = Blueprint("admin_orders", __name__)
+IST = timezone(timedelta(hours=5, minutes=30))
+DAY = timedelta(days=1)
+
+
+def utc_midnight(day):
+    return datetime.combine(day, time.min, tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def india_time(created_at):
+    if created_at is None:
+        return "Time unavailable"
+    value = created_at if created_at.tzinfo is not None else created_at.replace(tzinfo=timezone.utc)
+    return value.astimezone(IST).strftime("%d %b %Y, %I:%M %p")
+
 
 _REPORT_ZERO = Decimal("0.00")
 _REPORT_CENT = Decimal("0.01")
@@ -56,12 +49,13 @@ _REPORT_BEVERAGE_CATEGORIES = {
 _REPORT_GENERIC_CATEGORIES = {"", "other", "others", "uncategorized", "uncategorised", "unknown", "general"}
 _REPORT_AMOUNT_KEYS = (
     "original", "selling", "delivery", "selling_with_delivery",
-    "commission", "after_commission", "beverage_selling",
+    "commission", "after_commission", "beverage_selling", "customer_bill",
+    "cod_bill", "online_bill", "other_bill", "food_markup",
 )
 _REPORT_COUNT_KEYS = (
     "orders", "food_orders", "beverage_lines", "beverage_qty", "unknown_categories",
     "missing_original", "missing_selling", "missing_qty", "estimated_rate_lines",
-    "missing_delivery", "missing_beverage_selling",
+    "missing_delivery", "missing_beverage_selling", "missing_bill", "food_qty",
 )
 
 
@@ -131,12 +125,106 @@ def _report_beverage(saved_category, menu_category, category_map):
     return False, False
 
 
-def _report_in_delivered_scope(row):
+def _report_payment_hold(row):
+    payment = _report_normalize(row.payment_status)
+    refund = _report_normalize(row.refund_status)
+    method = _report_normalize(row.payment_type)
     return (
-        _report_normalize(row.status) in {"delivered", "completed"}
-        and _report_normalize(row.payment_status) != "refunded"
-        and _report_normalize(row.refund_status) != "refunded"
+        bool(row.payment_review_required)
+        or payment == "refunded"
+        or refund in {"refunded", "processing", "pending"}
+        or (_report_decimal(row.refund_amount) or _REPORT_ZERO) > 0
+        or (method in {"online", "upi", "card"} and payment not in {"paid", "captured", "success"})
     )
+
+
+def _report_in_delivered_scope(row):
+    return _report_normalize(row.status) in {"delivered", "completed"} and not _report_payment_hold(row)
+
+
+def _customer_key(phone, customer_id):
+    # Deduplicate common Indian number formats; never guess identities from names.
+    digits = re.sub(r"[^0-9]", "", str(phone or ""))
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) == 10 and digits[0] in "6789":
+        return ("phone", digits)
+    if customer_id is not None:
+        return ("customer", str(customer_id))
+    if 7 <= len(digits) <= 15 and len(set(digits)) > 1:
+        return ("phone", digits)
+    return None
+
+
+_BILL_FIELDS = (
+    "items_total", "delivery_charge", "extra_charge", "discount",
+    "restaurant_offer_discount", "coins_discount_amount", "manual_discount",
+    "wallet_discount_paise",
+)
+
+
+def _customer_bill(row):
+    # The source model's get_final_total() handles all bill adjustments.
+    # Reuse that method against this streamed projection (not a live ORM row).
+    # If a later model needs extra fields, fail visibly rather than inventing 0.
+    try:
+        order = SimpleNamespace(**{name: getattr(row, name) for name in _BILL_FIELDS})
+        order.get_pre_wallet_total = MethodType(Order.get_pre_wallet_total, order)
+        bill = _report_decimal(Order.get_final_total(order))
+        return _report_money(bill) if bill is not None else None
+    except (AttributeError, TypeError, ValueError, InvalidOperation, OverflowError):
+        return None
+
+
+def _activity_totals():
+    return {
+        "orders": 0, "delivered": 0, "closed": 0, "active": 0, "pending_payment": 0,
+        "other": 0, "held_delivered": 0, "customer_keys": Counter(),
+        "unknown_customer_orders": 0, "bill": _REPORT_ZERO, "missing_bill": 0,
+        "restaurants": set(),
+    }
+
+
+def _activity_add(target, report):
+    target["orders"] += 1
+    status = report["status"]
+    if status in {"delivered", "completed"}:
+        target["delivered"] += 1
+        target["held_delivered"] += int(not report["in_delivered_scope"])
+    elif status in {"cancelled", "canceled", "rejected", "restaurant rejected",
+                    "declined", "customer not available", "cna", "refunded",
+                    "cancelled by customer", "canceled by customer", "rejected by restaurant"}:
+        target["closed"] += 1
+    elif status == "pending payment":
+        target["pending_payment"] += 1
+    elif status in {"pending", "placed", "new", "accepted", "confirmed", "preparing",
+                    "ready", "assignment pending", "assigned", "out for delivery",
+                    "picked up", "started", "in transit"}:
+        target["active"] += 1
+    else:
+        target["other"] += 1
+    if report["customer_key"] is None:
+        target["unknown_customer_orders"] += 1
+    else:
+        target["customer_keys"][report["customer_key"]] += 1
+    if report["restaurant_id"] is not None:
+        target["restaurants"].add(report["restaurant_id"])
+    target["bill"] += report["customer_bill"]
+    target["missing_bill"] += report["missing_bill"]
+
+
+def _activity_finish(target):
+    # Never send the identifiers themselves to the template.
+    return {**{k: v for k, v in target.items() if k not in {"customer_keys", "restaurants"}},
+            "customers": len(target["customer_keys"]),
+            "repeat_customers": sum(n > 1 for n in target["customer_keys"].values()),
+            "restaurant_count": len(target["restaurants"])}
+
+
+def _summary_add(target, report):
+    _report_add(target, report)
 
 
 def _report_day(created_at):
@@ -147,10 +235,20 @@ def _report_day(created_at):
 
 
 def _report_order(row):
+    bill = _customer_bill(row)
+    method = _report_normalize(row.payment_type)
     return {
         **_report_totals(),
         "orders": 1,
         "id": row.order_pk,
+        "restaurant_id": row.restaurant_id,
+        "status": _report_normalize(row.status),
+        "customer_key": _customer_key(row.phone, row.customer_id),
+        "customer_bill": bill if bill is not None else _REPORT_ZERO,
+        "missing_bill": int(bill is None),
+        "cod_bill": bill if bill is not None and method in {"cod", "cash", "cash on delivery"} else _REPORT_ZERO,
+        "online_bill": bill if bill is not None and method in {"online", "upi", "card"} else _REPORT_ZERO,
+        "other_bill": bill if bill is not None and method not in {"online", "upi", "card", "cod", "cash", "cash on delivery"} else _REPORT_ZERO,
         "day": _report_day(row.created_at),
         "in_delivered_scope": _report_in_delivered_scope(row),
         "recorded_delivery": _report_decimal(row.delivery_charge),
@@ -187,6 +285,7 @@ def _report_item(report, row, category_map):
             report["beverage_selling"] += selling_line
     else:
         report["food_orders"] = 1
+        report["food_qty"] += qty or 0
         report["unknown_categories"] += int(not classified)
         report["missing_qty"] += int(qty is None)
         report["missing_original"] += int(original_line is None)
@@ -203,6 +302,8 @@ def _report_item(report, row, category_map):
             report["after_commission"] += net
         if selling_line is not None:
             report["selling"] += selling_line
+        if original_line is not None and selling_line is not None:
+            report["food_markup"] += selling_line - original_line
     report["items"].append({
         "id": row.item_pk,
         "name": row.item_name or "Unnamed item",
@@ -250,7 +351,10 @@ def _report_rows(query, category_map):
                                   MenuItem.restaurant_id == Order.restaurant_id))
         .with_entities(
             Order.id.label("order_pk"), Order.created_at, Order.status,
-            Order.payment_status, Order.refund_status, Order.delivery_charge,
+            Order.restaurant_id, Order.customer_id, Order.phone, Order.payment_type,
+            Order.payment_status, Order.payment_review_required, Order.refund_status,
+            Order.refund_amount,
+            *(getattr(Order, name) for name in _BILL_FIELDS),
             OrderItem.id.label("item_pk"), OrderItem.item_name, OrderItem.weight,
             OrderItem.quantity, OrderItem.category.label("saved_category"),
             OrderItem.original_unit_price, OrderItem.price.label("selling_price"),
@@ -316,6 +420,22 @@ def index():
         abort(400, "Enter a valid date range.")
 
     today = datetime.now(IST).date()
+    def filter_url(restaurant_id=selected, from_date=filters["from_date"], to_date=filters["to_date"]):
+        args = {"restaurant_id": restaurant_id, "q": filters["q"],
+                "status": filters["status"], "summary_scope": filters["summary_scope"],
+                "from_date": from_date, "to_date": to_date}
+        return url_for(".index", **{key: val for key, val in args.items() if val is not None and val != ""})
+
+    date_options = []
+    for label, first, last in (
+        ("Today", today, today), ("Yesterday", today - DAY, today - DAY),
+        ("Last 7 days", today - 6 * DAY, today), ("Last 30 days", today - 29 * DAY, today),
+        ("All dates", None, None),
+    ):
+        first_text = first.isoformat() if first else ""
+        last_text = last.isoformat() if last else ""
+        date_options.append((label, filter_url(from_date=first_text, to_date=last_text),
+                             filters["from_date"] == first_text and filters["to_date"] == last_text))
     midnight = utc_midnight(today)
     yesterday = midnight - DAY
     buckets = [
@@ -348,17 +468,48 @@ def index():
     visible_ids = {order.id for _, _, page in groups for order in page.items}
     order_financials = {}
     summary = _report_totals()
+    activity = _activity_totals()
+    scope_activity = _activity_totals()
     daily = defaultdict(_report_totals)
+    daily_activity = defaultdict(_activity_totals)
+    restaurant_summaries = defaultdict(_report_totals)
+    restaurant_activity = defaultdict(_activity_totals)
+    historical_rates = set()
     category_map = _report_category_map()
-    # Match the list's date buckets; unknown and future-dated orders are omitted.
+    # All counts and totals are computed before pagination using the same
+    # restaurant/search/status/date predicates as the order list.
     report_query = query.filter(Order.created_at < midnight + DAY)
     for report in _report_rows(report_query, category_map):
-        if report["id"] in visible_ids:
-            order_financials[report["id"]] = report
+        day, rid = report["day"], report["restaurant_id"]
+        _activity_add(activity, report)
+        _activity_add(daily_activity[day], report)
+        _activity_add(restaurant_activity[rid], report)
         if filters["summary_scope"] == "all" or report["in_delivered_scope"]:
-            _report_add(summary, report)
-            _report_add(daily[report["day"]], report)
-    daily_totals = [(day, daily[day]) for day in sorted(daily, reverse=True)]
+            _summary_add(summary, report)
+            _activity_add(scope_activity, report)
+            _summary_add(daily[day], report)
+            _summary_add(restaurant_summaries[rid], report)
+            historical_rates.update(report["rates"])
+        if report["id"] in visible_ids:
+            # The identity key is internal and not needed in item detail cards.
+            order_financials[report["id"]] = {k: v for k, v in report.items() if k != "customer_key"}
+
+    daily_totals = [(day, daily[day], _activity_finish(daily_activity[day]),
+                     filter_url(from_date=day.isoformat(), to_date=day.isoformat()))
+                    for day in sorted(daily_activity, reverse=True)]
+    restaurant_totals = [
+        (rid, names.get(rid, "Unknown restaurant"), restaurant_summaries[rid],
+         _activity_finish(restaurant_activity[rid]),
+         filter_url(restaurant_id=rid) if rid in names else None)
+        for rid in sorted(restaurant_activity, key=lambda rid: (-restaurant_activity[rid]["orders"],
+                        names.get(rid, "").casefold(), rid or 0))
+    ]
+    current_commission = None
+    if selected is not None:
+        terms = RestaurantSettlementTerms.query.filter_by(restaurant_id=selected).first()
+        if terms:
+            value = _report_decimal(terms.commission_percent)
+            current_commission = value if value is not None and value <= 100 else None
 
     def page_link(key, number):
         args = {k: v for k, v in filters.items() if v}
@@ -371,6 +522,19 @@ def index():
         selected=selected, names=names, riders=riders, statuses=statuses,
         filters=filters, page_link=page_link, india_time=india_time,
         order_financials=order_financials, financial_summary=summary,
-        daily_totals=daily_totals,
+        daily_totals=daily_totals, restaurant_totals=restaurant_totals,
+        activity=_activity_finish(activity), scope_activity=_activity_finish(scope_activity),
+        historical_rates=sorted(historical_rates), current_commission=current_commission,
+        date_options=date_options,
+
     )
     return response, 200, {"Cache-Control": "private, no-store"}
+
+
+@admin_orders_bp.get("/admin/restaurant-orders/rider-earnings")
+def rider_earnings():
+    if not session.get("admin_logged_in"):
+        return redirect(url_for("admin_login"))
+    # Lazy import keeps the original restaurant orders route independent.
+    from admin_rider_earnings_report import render_rider_report
+    return render_rider_report()

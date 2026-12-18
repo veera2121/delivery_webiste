@@ -1,0 +1,111 @@
+{# The assigned rider's response is independent of the restaurant's Accepted status. #}
+{% set order_state = order.status|default('', true)|trim|lower %}
+{% set rider_state = order.rider_response|default('', true)|trim|lower %}
+{% set pickup_state = order.pickup_status|default('', true)|trim|lower %}
+{% set rider_id = order.delivery_person_id|default(none, true) %}
+{% set rider = order.delivery_person|default(none, true) if rider_id else none %}
+{% set rider_name = rider.name|default('', true) if rider else '' %}
+{% set rider_accepted_at = order.accepted_at|default(none, true) %}
+{% set pickup_scan_at = order.pickup_qr_scanned_at|default(none, true) %}
+{% set pickup_at = (
+    order.pickup_restaurant_confirmed_at|default(none, true)
+    or order.pickup_verified_at|default(none, true)
+    or pickup_scan_at
+) %}
+{% set terminal = order_state in ['delivered', 'completed', 'cancelled', 'canceled', 'rejected', 'refunded', 'not available'] %}
+{% set pickup_confirmed = (
+    order_state in ['ready', 'assigned', 'assignment pending', 'out for delivery', 'picked up', 'started', 'delivered', 'completed']
+    and pickup_state in ['qr_verified', 'restaurant_confirmed', 'picked_up']
+) %}
+{% set awaiting_pickup = (
+    not pickup_confirmed
+    and order_state in ['ready', 'assigned', 'assignment pending', 'out for delivery']
+) %}
+{% set recorded_without_pickup = (
+    not pickup_confirmed
+    and order_state in ['picked up', 'started', 'delivered', 'completed']
+) %}
+{% set show_assignment = rider_id or order_state in ['assigned', 'assignment pending', 'ready', 'out for delivery', 'picked up', 'started', 'delivered', 'completed'] or (not terminal and rider_state in ['rejected', 'expired', 'transferred']) %}
+
+{% macro progress_time(ts) %}
+    {% if ts %}
+        <time class="rg-progress-time"
+              data-rg-progress-time
+              datetime="{{ ts.isoformat() }}{% if ts.tzinfo is none %}Z{% endif %}">
+            {{ ts.strftime('%d %b %Y, %I:%M %p') }}{% if ts.tzinfo is none %} UTC{% endif %}
+        </time>
+    {% endif %}
+{% endmacro %}
+
+{% if show_assignment or pickup_confirmed or awaiting_pickup or recorded_without_pickup %}
+<div class="rg-delivery-progress"
+     data-rg-rider-response="{{ rider_state }}"
+     data-rg-pickup-confirmed="{{ 'yes' if pickup_confirmed else 'no' }}">
+
+    {% if show_assignment %}
+        <div class="rg-progress-item">
+            {% if rider_id and rider_state == 'accepted' %}
+                <span class="rg-progress-badge rg-progress-accepted">✓ Assignment Accepted</span>
+                {% if rider_name %}
+                    <span class="rg-progress-detail">Rider: {{ rider_name }}</span>
+                {% endif %}
+                {{ progress_time(rider_accepted_at) }}
+            {% elif not terminal and rider_state in ['rejected', 'expired', 'transferred'] %}
+                <span class="rg-progress-badge rg-progress-waiting">
+                    Assignment {{ rider_state|capitalize }}
+                </span>
+                {% if rider_name %}
+                    <span class="rg-progress-detail">Rider: {{ rider_name }}</span>
+                {% endif %}
+            {% elif not terminal and rider_id %}
+                <span class="rg-progress-badge rg-progress-waiting">Awaiting Rider Acceptance</span>
+                {% if rider_name %}
+                    <span class="rg-progress-detail">Rider: {{ rider_name }}</span>
+                {% endif %}
+            {% elif not terminal and order_state in ['ready', 'assigned', 'assignment pending', 'out for delivery'] %}
+                <span class="rg-progress-badge rg-progress-neutral">Waiting for Rider</span>
+            {% else %}
+                <span class="rg-progress-badge rg-progress-neutral">Acceptance Not Recorded</span>
+                {% if rider_name %}
+                    <span class="rg-progress-detail">Rider: {{ rider_name }}</span>
+                {% endif %}
+            {% endif %}
+        </div>
+    {% endif %}
+
+    {% if pickup_confirmed %}
+        <div class="rg-progress-item">
+            <span class="rg-progress-badge rg-progress-confirmed">✓ Pickup Confirmed</span>
+            <span class="rg-progress-detail">
+                {% if pickup_state == 'qr_verified' or pickup_scan_at %}
+                    QR verified · Handover complete
+                {% else %}
+                    Rider handover confirmed
+                {% endif %}
+            </span>
+            {{ progress_time(pickup_at) }}
+        </div>
+    {% elif awaiting_pickup %}
+        <div class="rg-progress-item">
+            <span class="rg-progress-badge rg-progress-waiting">Awaiting Pickup</span>
+            <span class="rg-progress-detail">
+                {% if pickup_state == 'verification_started' %}
+                    QR verification in progress
+                {% elif rider_id and rider_state == 'accepted' %}
+                    Awaiting QR confirmation
+                {% elif rider_id %}
+                    Rider assignment pending
+                {% else %}
+                    Waiting for rider
+                {% endif %}
+            </span>
+        </div>
+    {% elif recorded_without_pickup %}
+        <div class="rg-progress-item">
+            <span class="rg-progress-badge rg-progress-neutral">Pickup Not Verified</span>
+            <span class="rg-progress-detail">No confirmed pickup record</span>
+        </div>
+    {% endif %}
+
+</div>
+{% endif %}

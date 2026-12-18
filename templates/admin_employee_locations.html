@@ -1,277 +1,123 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-
 <title>Edit Employee Locations | RucHiGO</title>
-
 <style>
-* {
-    box-sizing: border-box;
-}
-
-body {
-    margin: 0;
-    padding: 20px;
-    font-family: Arial, sans-serif;
-    background: #f4f6fb;
-    color: #172033;
-}
-
-.container {
-    max-width: 800px;
-    margin: 25px auto;
-}
-
-.card {
-    background: white;
-    padding: 25px;
-    border-radius: 20px;
-    box-shadow: 0 5px 25px rgba(0,0,0,.05);
-}
-
-h2 {
-    margin-top: 0;
-    font-size: 23px;
-}
-
-.subtitle {
-    color: #7b8495;
-    font-size: 13px;
-    line-height: 1.6;
-}
-
-.employee-info {
-    background: #f8fafc;
-    padding: 16px;
-    border-radius: 12px;
-    margin: 20px 0;
-    line-height: 1.8;
-}
-
-.search {
-    width: 100%;
-    padding: 13px;
-    border: 1px solid #dce1eb;
-    border-radius: 10px;
-    margin: 15px 0;
-    outline: none;
-}
-
-.location-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 11px;
-}
-
-.location-option {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 14px;
-    border: 1px solid #e2e8f0;
-    border-radius: 11px;
-    cursor: pointer;
-    font-size: 13px;
-}
-
-.location-option:has(input:checked) {
-    background: #eff6ff;
-    border-color: #2563eb;
-    color: #1d4ed8;
-}
-
-.location-option input {
-    width: 18px;
-    height: 18px;
-    accent-color: #2563eb;
-}
-
-.actions {
-    display: flex;
-    gap: 10px;
-    margin-top: 25px;
-}
-
-button, .back {
-    padding: 13px 18px;
-    border: none;
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    text-decoration: none;
-    text-align: center;
-}
-
-.save {
-    flex: 1;
-    background: #2563eb;
-    color: white;
-}
-
-.back {
-    background: #e2e8f0;
-    color: #334155;
-}
-
-.count {
-    color: #2563eb;
-    font-size: 13px;
-    font-weight: 700;
-    margin: 15px 0;
-}
-
-.flash {
-    padding: 12px;
-    margin-bottom: 15px;
-    border-radius: 9px;
-    background: #dcfce7;
-    color: #166534;
-}
-
-@media(max-width: 500px) {
-    .location-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .card {
-        padding: 17px;
-    }
-}
+* { box-sizing: border-box; }
+body { margin:0; padding:20px; font-family:Arial,sans-serif; background:#f4f6fb; color:#172033; }
+.container { max-width:800px; margin:25px auto; }
+.card { background:white; padding:25px; border-radius:20px; box-shadow:0 5px 25px rgba(0,0,0,.05); }
+h2 { margin-top:0; font-size:23px; }
+.subtitle { color:#64748b; font-size:13px; line-height:1.6; }
+.employee-info { background:#f8fafc; padding:16px; border-radius:12px; margin:20px 0; line-height:1.8; overflow-wrap:anywhere; }
+.search, .access-select { width:100%; padding:13px; border:1px solid #dce1eb; border-radius:10px; background:white; color:#172033; font:inherit; }
+.search { margin:15px 0; }
+.search:focus, .access-select:focus { outline:2px solid #93c5fd; outline-offset:1px; }
+.location-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; }
+.location-option { display:flex; flex-direction:column; gap:12px; padding:14px; border:1px solid #e2e8f0; border-radius:11px; font-size:13px; }
+.location-option:has(input:checked) { background:#eff6ff; border-color:#2563eb; }
+.location-name { display:flex; align-items:center; gap:10px; font-weight:700; cursor:pointer; overflow-wrap:anywhere; }
+.location-name input { width:18px; height:18px; accent-color:#2563eb; flex-shrink:0; }
+.access-label { display:block; font-size:12px; font-weight:700; color:#64748b; margin-bottom:6px; }
+.access-select { padding:10px; font-size:13px; font-weight:700; }
+.access-select:disabled { opacity:.55; }
+.access-even { color:#1d4ed8; } .access-odd { color:#7e22ce; } .access-both { color:#15803d; }
+.location-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+.small-actions { display:flex; gap:6px; }
+.actions { display:flex; gap:10px; margin-top:25px; }
+button,.back { padding:13px 18px; border:none; border-radius:10px; font-size:13px; font-weight:700; cursor:pointer; text-decoration:none; text-align:center; }
+.small-actions button { padding:8px 12px; background:#eff6ff; color:#2563eb; }
+.save { flex:1; background:#2563eb; color:white; }
+.back { background:#e2e8f0; color:#334155; }
+.count { color:#2563eb; font-size:13px; font-weight:700; margin:15px 0; }
+.flash { padding:12px; margin-bottom:15px; border-radius:9px; background:#dbeafe; color:#1e40af; }
+.flash.success { background:#dcfce7; color:#166534; }
+.flash.error,.flash.danger { background:#fee2e2; color:#991b1b; }
+.flash.warning { background:#fef3c7; color:#92400e; }
+@media(max-width:500px) { .location-grid { grid-template-columns:1fr; } .card { padding:17px; } body { padding:12px; } }
 </style>
 </head>
-
 <body>
-
-<div class="container">
-
-<div class="card">
-
-    <h2>📍 Manage Employee Locations</h2>
-
-    <p class="subtitle">
-        Add new working locations or remove previously assigned locations.
-        Changes will apply to the existing employee account.
-    </p>
-
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for category, message in messages %}
-            <div class="flash">{{ message }}</div>
-        {% endfor %}
-    {% endwith %}
-
-    <div class="employee-info">
-        <strong>Employee:</strong> {{ employee.name }}<br>
-        <strong>Phone:</strong> {{ employee.phone }}<br>
-        <strong>Employee ID:</strong> #{{ employee.id }}<br>
-        <strong>Role:</strong> {{ employee.role|title }}
+<div class="container"><div class="card">
+<h2>📍 Manage Employee Locations</h2>
+<p class="subtitle">Manage working locations and choose which order numbers this employee can access at each location.</p>
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+        <div class="flash {{ category }}" role="status">{{ message }}</div>
+    {% endfor %}
+{% endwith %}
+<div class="employee-info">
+    <strong>Employee:</strong> {{ employee.name }}<br>
+    <strong>Phone:</strong> {{ employee.phone }}<br>
+    <strong>Employee ID:</strong> #{{ employee.id }}<br>
+    <strong>Role:</strong> {{ employee.role|title }}
+</div>
+<form method="POST" id="locationForm">
+    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+    <div class="location-header">
+        <strong>Working Locations &amp; Order Access</strong>
+        <div class="small-actions"><button type="button" id="selectAll">Select All</button><button type="button" id="clearAll">Clear</button></div>
     </div>
-
-    <form method="POST">
-
-        {% if csrf_token is defined %}
-        <input type="hidden"
-               name="csrf_token"
-               value="{{ csrf_token() }}">
-        {% endif %}
-
-        <strong>Select Working Locations</strong>
-
-        <input
-            type="text"
-            class="search"
-            id="locationSearch"
-            placeholder="🔍 Search locations..."
-            oninput="filterLocations()"
-        >
-
-        <div class="location-grid">
-
-            {% for location in locations %}
-
-            <label class="location-option"
-                   data-location="{{ location|lower }}">
-
-                <input
-                    type="checkbox"
-                    name="locations"
-                    value="{{ location }}"
-                    {% if location in current_locations %}checked{% endif %}
-                >
-
-                {{ location }}
-
+    <input type="search" class="search" id="locationSearch" placeholder="🔍 Search locations..." aria-label="Search locations">
+    <div class="location-grid">
+    {% for location in locations %}
+        {% set access = current_order_access.get(location, 'both') %}
+        <div class="location-option" data-location="{{ location|lower }}">
+            <label class="location-name">
+                <input type="checkbox" name="locations" value="{{ location }}" {% if location in current_locations %}checked{% endif %}>
+                <span>{{ location }}</span>
             </label>
-
-            {% else %}
-
-            <p>No restaurant locations available.</p>
-
-            {% endfor %}
-
+            <div>
+                <label class="access-label" for="access-{{ loop.index }}">Order Access</label>
+                <select class="access-select access-{{ access }}" id="access-{{ loop.index }}" name="order_access[{{ location }}]">
+                    <option value="both" {% if access == 'both' %}selected{% endif %}>All Orders (Even + Odd)</option>
+                    <option value="even" {% if access == 'even' %}selected{% endif %}>Even Orders Only</option>
+                    <option value="odd" {% if access == 'odd' %}selected{% endif %}>Odd Orders Only</option>
+                </select>
+            </div>
         </div>
-
-        <div class="count" id="selectedCount"></div>
-
-        <div class="actions">
-
-            <a href="{{ url_for('admin_employees') }}"
-               class="back">
-                ← Back
-            </a>
-
-            <button type="submit" class="save">
-                Save Location Changes
-            </button>
-
-        </div>
-
-    </form>
-
-</div>
-
-</div>
-
+    {% else %}<p>No restaurant locations available.</p>{% endfor %}
+    </div>
+    <div class="count" id="selectedCount" aria-live="polite"></div>
+    <div class="actions">
+        <a href="{{ url_for('admin_employees') }}" class="back">← Back</a>
+        <button type="submit" class="save">Save Location &amp; Order Access</button>
+    </div>
+</form>
+</div></div>
 <script>
-
+const options = [...document.querySelectorAll('.location-option')];
 function updateCount() {
-    const count = document.querySelectorAll(
-        'input[name="locations"]:checked'
-    ).length;
-
-    document.getElementById('selectedCount').textContent =
-        count + (count === 1
-            ? ' location selected'
-            : ' locations selected');
-}
-
-function filterLocations() {
-    const search = document.getElementById(
-        'locationSearch'
-    ).value.toLowerCase();
-
-    document.querySelectorAll(
-        '.location-option'
-    ).forEach(option => {
-        option.style.display =
-            option.dataset.location.includes(search)
-                ? 'flex'
-                : 'none';
+    let count = 0;
+    options.forEach(option => {
+        const checkbox = option.querySelector('input[name="locations"]');
+        const select = option.querySelector('select');
+        select.disabled = !checkbox.checked;
+        select.classList.remove('access-even','access-odd','access-both');
+        select.classList.add('access-' + select.value);
+        if (checkbox.checked) count++;
     });
+    document.getElementById('selectedCount').textContent = count + (count === 1 ? ' location selected' : ' locations selected');
 }
-
-document.querySelectorAll(
-    'input[name="locations"]'
-).forEach(input => {
-    input.addEventListener('change', updateCount);
+options.forEach(option => option.addEventListener('change', updateCount));
+document.getElementById('locationSearch').addEventListener('input', event => {
+    const search = event.target.value.toLowerCase().trim();
+    options.forEach(option => { option.style.display = option.dataset.location.includes(search) ? 'flex' : 'none'; });
 });
-
+document.getElementById('selectAll').addEventListener('click', () => {
+    options.forEach(option => { if (option.style.display !== 'none') option.querySelector('input').checked = true; });
+    updateCount();
+});
+document.getElementById('clearAll').addEventListener('click', () => {
+    options.forEach(option => { option.querySelector('input').checked = false; });
+    updateCount();
+});
+document.getElementById('locationForm').addEventListener('submit', event => {
+    if (!options.some(option => option.querySelector('input').checked) && !confirm('Remove all working locations from this employee?')) event.preventDefault();
+});
 updateCount();
-
 </script>
-
 </body>
 </html>

@@ -2963,8 +2963,6 @@ class RestaurantPartnerDeviceToken(db.Model):
             f"restaurant_id={self.restaurant_id}>"
         )
 
-
-
 class EmployeeLocationAssignment(db.Model):
     __tablename__ = "employee_location_assignment"
 
@@ -2981,6 +2979,14 @@ class EmployeeLocationAssignment(db.Model):
         db.String(100),
         nullable=False,
         index=True
+    )
+
+    # ORDER ACCESS: even / odd / both
+    order_access = db.Column(
+        db.String(10),
+        nullable=False,
+        default="both",
+        server_default="both"
     )
 
     is_active = db.Column(
@@ -3001,6 +3007,11 @@ class EmployeeLocationAssignment(db.Model):
             "employee_id",
             "location",
             name="uq_employee_location"
+        ),
+
+        db.CheckConstraint(
+            "order_access IN ('even', 'odd', 'both')",
+            name="ck_employee_location_order_access"
         ),
     )
 # Add this class to models.py (after db is initialized and after Order/DeliveryPerson).

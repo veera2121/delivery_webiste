@@ -1,3 +1,5 @@
+{# One grouped history query per AJAX page, shared by both layouts. #}
+{% set rg_customer_counts = admin_customer_order_counts(orders|default([], true)|list) if admin_customer_order_counts is defined else {} %}
 
 <div
     class="ajax-orders-content"
@@ -30,7 +32,7 @@
                         <th>Coupon</th>
                         <th>Discount</th>
                         <th>Final Total</th>
-                        <th>Status</th>
+                        <th>Status / Rider</th>
                         <th>Payment</th>
                         <th>Placed</th>
                         <th>Assign Delivery</th>

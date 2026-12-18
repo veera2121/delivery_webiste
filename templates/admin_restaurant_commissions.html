@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Restaurant commissions · RucHiGO Admin</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#182737;background:#f4f6fa}
+*{box-sizing:border-box}body{margin:0}a{color:#1b51a8;text-decoration:none}button,input,select{font:inherit}
+header{background:#fff;border-bottom:1px solid #dee6f0}header .bar{max-width:1280px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 24px}
+.brand{font-weight:850;font-size:21px;color:#194781}.brand small{font-size:12px;font-weight:600;color:#687886;margin-left:8px}
+nav{display:flex;gap:10px;flex-wrap:wrap}nav a{padding:9px 11px;border:1px solid #d8e2ee;border-radius:8px;font-size:13px;font-weight:600}
+main{max-width:1280px;margin:0 auto;padding:28px 24px 48px}h1{margin:0 0 9px;font-size:clamp(25px,3vw,34px);letter-spacing:-.7px}p{line-height:1.55;margin:0}
+.subtle{color:#576a7e;font-size:14px}.heading{margin-bottom:20px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:20px 0}
+.metric{display:block;background:white;border:1px solid #dce5ef;border-radius:13px;padding:17px 19px;color:#182737;min-width:0}
+.metric:hover{border-color:#8faecc}.metric span{display:block;font-size:13px;color:#576a7e;font-weight:600}.metric strong{display:block;margin-top:7px;font-size:28px;font-variant-numeric:tabular-nums}
+.metric.good strong{color:#13724c}.metric.warn strong{color:#a36513}.metric.zero strong{color:#16569c}
+.metric[aria-current=true]{border:1.5px solid #245eb2;box-shadow:0 0 0 2px #dce9f8}
+.panel{background:#fff;border:1px solid #dce5ef;border-radius:14px;overflow:hidden}
+.filters{padding:18px;display:flex;flex-wrap:wrap;gap:12px;align-items:end;border-bottom:1px solid #e3e9f0}
+.field{display:grid;gap:6px;min-width:155px}.field.search{flex:1;min-width:200px}
+label,.label{font-size:12px;font-weight:700;color:#495a6d}
+input,select{width:100%;border:1px solid #c8d5e4;border-radius:8px;background:#fff;color:#182737;padding:10px 11px;min-height:42px}
+select{max-width:280px}
+button,.button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:#1e51a3;color:white;font-weight:650;font-size:13px;padding:11px 15px;min-height:42px;cursor:pointer;white-space:nowrap}
+button:hover,.button:hover{background:#17417f}.button.secondary{background:#fff;color:#2c527d;border:1px solid #cad8e6}
+:focus-visible{outline:3px solid #8ab9fc;outline-offset:2px}
+.table-caption{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 18px;border-bottom:1px solid #e3e9f0}
+.table-caption h2{font-size:16px;margin:0}.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px;min-width:825px}
+th{padding:13px 18px;background:#f6f8fb;color:#50637a;font-size:12px;font-weight:700;white-space:nowrap}
+td{padding:16px 18px;border-bottom:1px solid #edf0f4;vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fafcff}
+.restaurant{font-weight:700;display:block}.meta{display:block;font-size:12px;color:#687a8c;margin-top:5px}
+.badge{display:inline-flex;align-items:center;white-space:nowrap;font-weight:700;font-size:13px;background:#e8f4ed;color:#136644;padding:6px 10px;border-radius:7px}
+.badge.unset{background:#fff3d9;color:#8b5913}.badge.zero{background:#eaf1fd;color:#285a9b}
+.rateform{display:flex;align-items:center;gap:8px;min-width:172px}
+.ratefield{position:relative;width:100px}.ratefield input{padding-right:25px;font-weight:600;font-variant-numeric:tabular-nums}
+.ratefield span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:#64758a;font-size:12px;pointer-events:none}
+.alert{border:1px solid #d2e4f7;background:#edf5ff;color:#265584;border-radius:10px;padding:13px 15px;margin:12px 0}
+.alert.success{background:#ecf7f0;border-color:#c4e8d2;color:#16663e}.alert.error,.alert.danger{background:#fff0ed;border-color:#f4d4ce;color:#932a20}
+.empty{text-align:center;padding:48px 20px;color:#607489}.footnote{padding:15px 18px;background:#f8fafc;font-size:12px;color:#53687d;border-top:1px solid #e3e9f0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:760px){
+ main{padding:20px 14px 36px}header .bar{padding:14px}
+ .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.metric{padding:13px}.metric strong{font-size:24px}
+ .filters{padding:14px;gap:10px}.field,.field.search{min-width:100%;width:100%}.field select{max-width:none}
+ .filters .button,.filters button{flex:1}
+ table{min-width:0;display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+ tbody{display:block}tr{display:block;border-bottom:1px solid #dce5ef;padding:12px 14px}
+ td{display:flex;align-items:center;justify-content:space-between;border:0;padding:7px 0;gap:12px}
+ td:not(:first-child)::before{content:attr(data-label);font-size:12px;color:#607489;flex-shrink:0}
+ td:first-child{display:block;padding-bottom:10px}td:last-child{display:block}td:last-child::before{display:block;margin-bottom:5px}
+ .rateform{width:100%}.ratefield{flex:1}.rateform button{min-width:104px}.updated{text-align:right}
+ .restaurant{font-size:15px}
+}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <a class="brand" href="{{ url_for('admin_dashboard') }}">RucHiGO <small>Admin</small></a>
+  <nav aria-label="Admin navigation">
+    <a href="{{ url_for('admin_dashboard') }}">Admin dashboard</a>
+    <a href="{{ url_for('admin_settlements') }}">Restaurant settlements</a>
+  </nav>
+</div></header>
+<main>
+  <div class="heading">
+    <h1>Restaurant commissions</h1>
+    <p class="subtle">Set or edit the agreed commission rate for each restaurant, by delivery location.</p>
+  </div>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+  <div class="alert {{ category }}" role="status">{{ message }}</div>
+  {% endfor %}
+  <section class="metrics" aria-label="Commission setup summary">
+    {% for label, key, scope, cls in [('Matching restaurants','total','all',''),('Configured','configured','configured','good'),('Needs setup','unset','unset','warn'),('0% commission','zero','zero','zero')] %}
+    <a class="metric {{ cls }}" aria-current="{{ 'true' if filters.rate_status == scope else 'false' }}"
+       href="{{ url_for('admin_restaurant_commissions.index', location_id=filters.location_id, q=filters.q, rate_status=scope) }}">
+      <span>{{ label }}</span><strong>{{ stats[key] }}</strong>
+    </a>
+    {% endfor %}
+  </section>
+  <section class="panel">
+    <form class="filters" method="get" action="{{ url_for('admin_restaurant_commissions.index') }}">
+      <div class="field">
+        <label for="location_id">Delivery location</label>
+        <select name="location_id" id="location_id">
+          <option value="" {% if not filters.location_id %}selected{% endif %}>All locations</option>
+          {% for location in locations %}
+          <option value="{{ location.id }}" {% if filters.location_id == location.id|string %}selected{% endif %}>{{ location.location }}{% if not location.is_active %} (inactive){% endif %}</option>
+          {% endfor %}
+          <option value="unassigned" {% if filters.location_id == 'unassigned' %}selected{% endif %}>Unassigned restaurants</option>
+        </select>
+      </div>
+      <div class="field search">
+        <label for="q">Search restaurants</label>
+        <input type="search" id="q" name="q" value="{{ filters.q }}" maxlength="150" placeholder="Restaurant name or ID">
+      </div>
+      <div class="field">
+        <label for="rate_status">Commission status</label>
+        <select name="rate_status" id="rate_status">
+          {% for key, label in [('all','All rates'),('configured','Configured'),('unset','Not set / invalid'),('zero','0% only')] %}
+          <option value="{{ key }}" {% if filters.rate_status == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit">Apply filters</button>
+      <a class="button secondary" href="{{ url_for('admin_restaurant_commissions.index') }}">Reset</a>
+    </form>
+    <div class="table-caption">
+      <h2>Restaurant rates</h2>
+      <span class="subtle">{{ rows|length }} restaurant{% if rows|length != 1 %}s{% endif %} shown</span>
+    </div>
+    {% if rows %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Restaurant</th><th>Delivery location</th><th>Current rate</th><th>Last updated (IST)</th><th>Set / edit commission</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td><span class="restaurant">{{ row.name }}</span><span class="meta">ID {{ row.id }} · {{ row.status|replace('_',' ')|title }}</span></td>
+          <td data-label="Location"><div>{{ row.location }}{% if row.legacy_location %}<span class="meta">{{ row.legacy_location }} (stored address location)</span>{% endif %}</div></td>
+          <td data-label="Current rate">
+            {% if row.rate is none %}
+              <span class="badge unset">{{ 'Invalid rate' if row.invalid else 'Not set' }}</span>
+            {% else %}
+              <span class="badge {{ 'zero' if row.rate == 0 else '' }}">{{ row.rate_text }}%</span>
+            {% endif %}
+          </td>
+          <td data-label="Last update"><div class="updated">{{ row.updated_at }}{% if row.updated_by != '—' %}<span class="meta">By {{ row.updated_by }}</span>{% endif %}</div></td>
+          <td data-label="New commission">
+            <form class="rateform" method="post" action="{{ url_for('admin_restaurant_commissions.save', restaurant_id=row.id) }}" data-name="{{ row.name }}" data-current="{{ row.rate_text }}">
+              <input type="hidden" name="csrf_token" value="{{ form_csrf_token }}">
+              <input type="hidden" name="expected_version" value="{{ row.version }}">
+              <input type="hidden" name="location_id" value="{{ filters.location_id }}">
+              <input type="hidden" name="q" value="{{ filters.q }}">
+              <input type="hidden" name="rate_status" value="{{ filters.rate_status }}">
+              <label class="sr-only" for="rate-{{ row.id }}">Commission percentage for {{ row.name }}</label>
+              <div class="ratefield">
+                <input id="rate-{{ row.id }}" type="number" name="commission_percent" min="0" max="100" step="0.01" inputmode="decimal" required value="{{ row.rate_text }}" placeholder="0–100">
+                <span aria-hidden="true">%</span>
+              </div>
+              <button type="submit">{{ 'Set rate' if row.rate is none else 'Save' }}</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+      <div class="empty">No restaurants match these filters. Choose another location or clear the search.</div>
+    {% endif %}
+    <p class="footnote">0% is a configured rate, not an unset rate. Changes update the restaurant's current agreement only. Historical order and settlement snapshots are not rewritten.</p>
+  </section>
+</main>
+<script>
+'use strict';
+document.querySelectorAll('.rateform').forEach(form=>{
+  form.addEventListener('submit',event=>{
+    const value=form.elements.commission_percent.value;
+    const previous=form.dataset.current;
+    if(previous!==''&&Number(previous)===Number(value))return;
+    if(!window.confirm('Save commission for '+form.dataset.name+' as '+value+'%? This changes the current rate for future order snapshots.'))event.preventDefault();
+  });
+});
+</script>
+</body>
+</html>

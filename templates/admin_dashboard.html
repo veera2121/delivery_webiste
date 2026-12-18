@@ -2399,6 +2399,142 @@ color:#b91c1c;
 
 
 </style>
+<style>
+/* Verified rider assignment and pickup status components */
+.status-picked-up {
+    background: #dcfce7;
+    color: #166534;
+    border-color: #86efac;
+}
+.status-assignment-pending {
+    background: #fff7ed;
+    color: #92400e;
+    border-color: #fed7aa;
+}
+.rg-delivery-progress {
+    display: grid;
+    gap: 7px;
+    margin-top: 8px;
+    text-align: left;
+    line-height: 1.4;
+}
+.rg-progress-item {
+    min-width: 0;
+}
+.rg-progress-badge {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 4px 7px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font-size: 10px;
+    font-weight: 750;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.rg-progress-accepted {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+}
+.rg-progress-confirmed {
+    background: #dcfce7;
+    border-color: #bbf7d0;
+    color: #166534;
+}
+.rg-progress-waiting {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+}
+.rg-progress-neutral {
+    background: #f1f5f9;
+    border-color: #e2e8f0;
+    color: #475569;
+}
+.rg-progress-detail, .rg-progress-time {
+    display: block;
+    margin-top: 3px;
+    font-size: 10px;
+    font-weight: 500;
+    color: #64748b;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.mobile-order-card > .rg-delivery-progress {
+    margin: 0;
+    padding: 12px 15px;
+    border-bottom: 1px solid #e2e8f0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+.mobile-order-card .rg-progress-badge {
+    font-size: 12px;
+}
+.mobile-order-card .rg-progress-detail,
+.mobile-order-card .rg-progress-time {
+    font-size: 11px;
+}
+
+/* Customer order history — below the order number in desktop and mobile */
+.rg-customer-history {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin-top: 6px;
+    padding: 5px 7px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    font-size: 11px;
+    line-height: 1.35;
+    font-weight: 750;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.rg-history-new {
+    color: #9a3412;
+    background: #fff7ed;
+    border-color: #fed7aa;
+}
+.rg-history-existing {
+    color: #047857;
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+}
+.rg-history-unknown {
+    color: #475569;
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+}
+.rg-history-count {
+    display: block;
+    margin-top: 2px;
+    font-size: 10px;
+}
+.mobile-order-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.mobile-order-header .mobile-order-id {
+    overflow-wrap: anywhere;
+}
+.mobile-order-header .rg-customer-history {
+    max-width: 100%;
+}
+
+/* Explicit date and clock lines in IST, including mobile/AJAX orders. */
+.rg-order-timestamp {
+    display: block;
+    max-width: 100%;
+    line-height: 1.45;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.rg-order-timestamp > span {
+    display: block;
+}
+</style>
 </head>
 
 <body>
@@ -2434,6 +2570,10 @@ color:#b91c1c;
     <!-- =========================================
          RESTAURANT & STORE MANAGEMENT
     ========================================== -->
+
+    <!-- =========================================
+         RESTAURANT & STORE MANAGEMENT
+    ========================================== -->
 <div class="rg-admin-dashboard">
 <section class="rg-admin-section rg-admin-blue">
 
@@ -2452,8 +2592,15 @@ color:#b91c1c;
 
         <!-- ADD RESTAURANT -->
 
-        <a href="{{ url_for('admin_manage_restaurants') }}" class="rg-admin-card"><span class="rg-admin-icon">⚙️</span><div class="rg-admin-card-content"><strong>Manage Restaurants</strong><small>Edit store settings and categories</small></div></a>
-            <a href="{{ url_for('add_restaurant') }}"
+        <a href="{{ url_for('admin_manage_restaurants') }}" class="rg-admin-card">
+            <span class="rg-admin-icon">⚙️</span>
+            <div class="rg-admin-card-content">
+                <strong>Manage Restaurants</strong>
+                <small>Edit store settings and categories</small>
+            </div>
+        </a>
+
+        <a href="{{ url_for('add_restaurant') }}"
            class="rg-admin-card">
 
             <span class="rg-admin-icon">🍽️</span>
@@ -2569,24 +2716,15 @@ color:#b91c1c;
             </div>
 
         </a>
-<a href="/admin/food-image-library/" class="rg-admin-card">
-    <span class="rg-admin-icon">🖼️</span>
-    <div class="rg-admin-card-content">
-        <strong>Food Image Library</strong>
-        <small>Manage food images and automatically match menu items</small>
-    </div>
-</a>
-<a href="/admin/smart-dispatch"
-   class="btn btn-primary">
-    <i class="fas fa-route"></i>
-    Smart Dispatch Control Center
-</a>
-<a href="/admin/restaurant-finance"
-   class="btn btn-success">
-    💰 Restaurant Finance
-</a>
+        <a href="/admin/food-image-library/" class="rg-admin-card">
+            <span class="rg-admin-icon">🖼️</span>
+            <div class="rg-admin-card-content">
+                <strong>Food Image Library</strong>
+                <small>Manage food images and automatically match menu items</small>
+            </div>
+        </a>
 
-        <!-- GROCERY SYNC -->
+<!-- GROCERY SYNC -->
 
         <a href="{{ url_for('grocery_sync_page') }}"
            class="rg-admin-card">
@@ -2715,7 +2853,17 @@ color:#b91c1c;
                 </div>
 
             </a>
+<a href="{{ url_for('admin_restaurant_commissions.index') }}"
+   class="rg-admin-card">
 
+    <span class="rg-admin-icon">%</span>
+
+    <div class="rg-admin-card-content">
+        <strong>Restaurant Commissions</strong>
+        <small>Manage restaurant-wise and location-wise commission rates</small>
+    </div>
+
+</a>
             <a href="{{ url_for('admin_reports') }}"
                class="rg-admin-card">
 
@@ -2726,6 +2874,15 @@ color:#b91c1c;
                     <small>Revenue and business analytics</small>
                 </div>
 
+            </a>
+
+            <a href="/admin/restaurant-finance"
+               class="rg-admin-card">
+                <span class="rg-admin-icon">💰</span>
+                <div class="rg-admin-card-content">
+                    <strong>Restaurant Finance</strong>
+                    <small>View restaurant sales, commissions and payouts</small>
+                </div>
             </a>
 
             <a href="{{ url_for('admin_settlements') }}"
@@ -2930,7 +3087,7 @@ color:#b91c1c;
                 <p>Manage employees and rider accounts</p>
             </div>
         </div>
-<div class="rg-admin-grid">
+        <div class="rg-admin-grid">
 
             <a href="{{ url_for('admin_employees') }}"
                class="rg-admin-card">
@@ -2968,7 +3125,14 @@ color:#b91c1c;
 
             </a>
 
-            <a href="/admin/smart-dispatch" class="rg-admin-card"><span class="rg-admin-icon">🚚</span><div class="rg-admin-card-content"><strong>Smart Dispatch Control Center</strong><small>Configure distances, capacity and batching</small></div></a>
+            <a href="/admin/smart-dispatch" class="rg-admin-card">
+                <span class="rg-admin-icon">🚚</span>
+                <div class="rg-admin-card-content">
+                    <strong>Smart Dispatch Control Center</strong>
+                    <small>Configure distances, capacity and batching</small>
+                </div>
+            </a>
+
             <a href="/admin/delivery-assignments" class="rg-admin-card">
                 <span class="rg-admin-icon">🚚</span>
                 <div class="rg-admin-card-content">
@@ -3090,7 +3254,14 @@ color:#b91c1c;
         <option value="">All Status</option>
         <option value="Pending" {% if status_filter=='Pending' %}selected{% endif %}>Pending</option>
         <option value="Accepted" {% if status_filter=='Accepted' %}selected{% endif %}>Accepted</option>
+        <option value="Preparing" {% if status_filter=='Preparing' %}selected{% endif %}>Preparing</option>
+        <option value="Ready" {% if status_filter=='Ready' %}selected{% endif %}>Ready</option>
+        <option value="Assignment Pending" {% if status_filter=='Assignment Pending' %}selected{% endif %}>Assignment Pending</option>
+        <option value="Out for Delivery" {% if status_filter=='Out for Delivery' %}selected{% endif %}>Out for Delivery</option>
+        <option value="Picked Up" {% if status_filter=='Picked Up' %}selected{% endif %}>Picked Up</option>
+        <option value="Started" {% if status_filter=='Started' %}selected{% endif %}>Started</option>
         <option value="Delivered" {% if status_filter=='Delivered' %}selected{% endif %}>Delivered</option>
+        <option value="Cancelled" {% if status_filter=='Cancelled' %}selected{% endif %}>Cancelled</option>
     </select>
     <button type="submit">Apply</button>
     <a href="{{ url_for('admin_dashboard') }}" class="global-filter-reset">Reset</a>
@@ -3159,6 +3330,10 @@ color:#b91c1c;
     ></div>
 
 </section>
+{# Query once for all three currently displayed pages; desktop and mobile reuse the result. #}
+{% set rg_visible_orders = (today_orders|default([], true)|list) + (yesterday_orders|default([], true)|list) + (older_orders|default([], true)|list) %}
+{% set rg_customer_counts = admin_customer_order_counts(rg_visible_orders) if admin_customer_order_counts is defined else {} %}
+
 <!-- ===== ALL ORDERS GROUPED BY DAY ===== -->
 
 <!-- =====================================================
@@ -3216,7 +3391,7 @@ color:#b91c1c;
                             <th>Coupon</th>
                             <th>Discount</th>
                             <th>Final Total</th>
-                            <th>Status</th>
+                            <th>Status / Rider</th>
                             <th>Payment</th>
                             <th>Placed</th>
                             <th>Assign Delivery</th>
@@ -3343,7 +3518,7 @@ color:#b91c1c;
                             <th>Coupon</th>
                             <th>Discount</th>
                             <th>Final Total</th>
-                            <th>Status</th>
+                            <th>Status / Rider</th>
                             <th>Payment</th>
                             <th>Placed</th>
                             <th>Assign Delivery</th>
@@ -3470,7 +3645,7 @@ color:#b91c1c;
                             <th>Coupon</th>
                             <th>Discount</th>
                             <th>Final Total</th>
-                            <th>Status</th>
+                            <th>Status / Rider</th>
                             <th>Payment</th>
                             <th>Placed</th>
                             <th>Assign Delivery</th>
@@ -3555,6 +3730,48 @@ color:#b91c1c;
 ========================================================= */
 
 const orderRequestControllers = {};
+
+function formatDeliveryProgressTimes(root = document) {
+    const formatter = new Intl.DateTimeFormat("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true
+    });
+    root.querySelectorAll("time[data-rg-progress-time]").forEach(element => {
+        const timestamp = new Date(element.getAttribute("datetime"));
+        if (!Number.isNaN(timestamp.getTime())) {
+            element.textContent = formatter.format(timestamp) + " IST";
+        }
+    });
+
+    // Convert both the date and time in IST so midnight rollover is correct.
+    // The source datetime is always unchanged; repeat refreshes cannot add
+    // another offset to an already formatted timestamp.
+    const dateFormatter = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric"
+    });
+    const clockFormatter = new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true
+    });
+    root.querySelectorAll("time[data-rg-order-time]").forEach(element => {
+        const timestamp = new Date(element.getAttribute("datetime"));
+        if (Number.isNaN(timestamp.getTime())) return;
+        const date = element.querySelector("[data-rg-date]");
+        const clock = element.querySelector("[data-rg-clock]");
+        if (date) date.textContent = "📅 " + dateFormatter.format(timestamp);
+        if (clock) clock.textContent = "🕒 " + clockFormatter.format(timestamp) + " IST";
+    });
+}
 
 const currentOrderPages = {
     today: Number(
@@ -3774,6 +3991,7 @@ async function loadOrderPage(
          * - pagination
          */
         content.innerHTML = html;
+        formatDeliveryProgressTimes(content);
 
 
         /*
@@ -4023,10 +4241,11 @@ async function automaticOrderRefresh() {
         /*
          * Play notification only when total orders increase.
          */
-        if (
-            newOrdersCount > 0 &&
-            lastTodayOrderCount !== 0
-        ) {
+        const notifyUnfilteredNewOrders =
+            !params.has("status") && !params.has("query") && !params.has("date") &&
+            newOrdersCount > 0 && lastTodayOrderCount !== 0;
+
+        if (notifyUnfilteredNewOrders) {
 
             notifySound
                 .play()
@@ -4052,12 +4271,13 @@ async function automaticOrderRefresh() {
 
             todayContent.innerHTML =
                 returnedContainer.outerHTML;
+            formatDeliveryProgressTimes(todayContent);
 
 
             /*
              * Highlight new desktop rows.
              */
-            if (newOrdersCount > 0) {
+            if (notifyUnfilteredNewOrders) {
 
                 const rows =
                     todayContent.querySelectorAll(
@@ -4237,6 +4457,8 @@ function showAutomaticOrderNotification(
 /* =========================================================
    AUTOMATIC REFRESH TIMER
 ========================================================= */
+
+formatDeliveryProgressTimes();
 
 setInterval(
     automaticOrderRefresh,

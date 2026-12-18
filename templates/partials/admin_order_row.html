@@ -1,3 +1,4 @@
+{% from "partials/admin_order_timestamp.html" import admin_order_timestamp %}
 <tr class="admin-order-row" data-live-order="{{ order.id }}" data-order-ref="{{ order.order_id }}" data-rendered-status="{{ order.status or 'Pending' }}">
 
     <!-- ORDER ID -->
@@ -6,6 +7,7 @@
         <span class="order-id">
             {{ order.order_id }}
         </span>
+        {% include "partials/admin_customer_order_history.html" %}
     </td>
 
     <!-- RESTAURANT -->
@@ -204,8 +206,14 @@
             {% elif status_value == "Assigned" %}
                 👤
 
+            {% elif status_value == "Assignment Pending" %}
+                ⏳
+
             {% elif status_value == "Out for Delivery" %}
                 🛵
+
+            {% elif status_value == "Picked Up" %}
+                📦
 
             {% elif status_value == "Delivered" %}
                 ✅
@@ -226,6 +234,8 @@
             {{ status_value }}
 
         </span>
+
+        {% include "partials/admin_delivery_progress.html" %}
 
     </td>
 
@@ -288,15 +298,7 @@
         {% if order.payment_time %}
 
         <div class="payment-time">
-
-            <span>
-                🕒 {{ order.payment_time.strftime('%d %b %Y') }}
-            </span>
-
-            <span>
-                {{ order.payment_time.strftime('%I:%M %p') }}
-            </span>
-
+            {{ admin_order_timestamp(order.payment_time) }}
         </div>
 
         {% endif %}
@@ -329,15 +331,7 @@
     <td data-label="Placed Time">
 
         <div class="placed-time">
-
-            <span>
-                📅 {{ order.created_at.strftime('%d-%m-%Y') }}
-            </span>
-
-            <span>
-                🕒 {{ order.created_at.strftime('%I:%M %p') }}
-            </span>
-
+            {{ admin_order_timestamp(order.created_at) }}
         </div>
 
     </td>

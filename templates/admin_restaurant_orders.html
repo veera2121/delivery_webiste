@@ -60,18 +60,42 @@ button,.page-link{border-radius:8px;padding:9px 13px;font-weight:650}button{back
 .order-note{grid-column:1/-1;font-size:12px;color:var(--muted)}
 .detail-grid{grid-template-columns:1fr 1fr}.detail-grid>div:first-child{grid-column:1/-1;min-width:0}
 @media(max-width:520px){.report{padding:13px}.money-grid{grid-template-columns:1fr 1fr;gap:7px}.money-card{padding:10px}.money-card strong{font-size:19px}.order-metrics{grid-template-columns:1fr 1fr}.detail-grid{grid-template-columns:1fr}}
+
+.date-shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 10px}
+.date-shortcuts a{padding:9px 14px;border:1px solid var(--line);background:white;border-radius:9px;text-decoration:none;font-weight:650;font-size:13px}
+.date-shortcuts a[aria-current=true]{background:var(--teal);border-color:var(--teal);color:white}
+.date-shortcuts a:hover{border-color:#479782}.date-note{font-size:12px;color:var(--muted);margin-bottom:10px}
+.activity-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px}
+.activity-card{padding:13px 14px;border:1px solid var(--line);border-radius:10px;background:#f8fbfa}
+.activity-card strong{display:block;font-size:clamp(21px,2.5vw,30px);line-height:1.25;margin-top:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.activity-card .small{font-size:12px;font-weight:650;color:var(--muted)}
+.activity-card.good{background:#e9f7ee;border-color:#c9e6d4}.activity-card.warn{background:#fff4df;border-color:#efdbb5}
+.activity-card.blue{background:#edf3ff;border-color:#ceddf5}.activity-card em{display:block;font-size:11px;color:var(--muted);font-style:normal;margin-top:5px}
+.report-title{font-size:17px;margin:0 0 5px}.report-subtitle{font-size:12px;color:var(--muted);margin:0 0 12px}
+.scope-header{border-top:1px solid var(--line);padding-top:17px;margin-top:18px}
+.rate-strip{display:flex;gap:8px 20px;flex-wrap:wrap;padding:11px 13px;background:#f1f6fa;border:1px solid #d7e3ed;border-radius:10px;margin:10px 0 14px;font-size:13px}
+.rate-strip b{color:#124b50}
+.daily-summary{margin-top:18px}.daily-summary h3{font-size:17px}
+.daily-summary summary{font-size:15px;font-weight:750;margin-top:10px}
+.daily-table{max-height:480px;overflow:auto}.daily-table thead th{position:sticky;top:0;z-index:1;background:#f4f8f7}
+.report-table .daylink{font-weight:700;white-space:nowrap}.report-table td{font-variant-numeric:tabular-nums}
+.report-table .accent{background:#f0f7f2;font-weight:700}
+.section-label{border-top:1px solid var(--line);padding-top:14px;margin:16px 0 8px;font-size:14px}
+@media(max-width:520px){.activity-grid{grid-template-columns:1fr 1fr;gap:7px}.activity-card{padding:10px}.activity-card strong{font-size:22px}.date-shortcuts a{padding:8px 10px}.rate-strip{font-size:12px}}
+.report-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px;padding:5px;background:#e2ece9;border-radius:12px;width:fit-content}.report-tabs a{padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;color:#35534f}.report-tabs a[aria-current="page"]{background:#096658;color:#fff}.report-tabs a:hover:not([aria-current]){background:#f8fbfa}
 </style>
 </head><body>
 {% macro rupees(value) %}₹{{ '%.2f'|format(value|default(0,true)|float) }}{% endmacro %}
 {% macro report_money(value, partial=false) %}{% if value is none %}—{% else %}{{ rupees(value) }}{% if partial %}*{% endif %}{% endif %}{% endmacro %}
 {% macro report_warnings(s) %}
-{% if s.missing_original or s.missing_selling or s.missing_qty or s.missing_delivery or s.unknown_categories or s.estimated_rate_lines or s.missing_beverage_selling %}
+{% if s.missing_original or s.missing_selling or s.missing_qty or s.missing_delivery or s.unknown_categories or s.estimated_rate_lines or s.missing_beverage_selling or s.missing_bill %}
 <div class="warning">
 {% if s.missing_original %}{{ s.missing_original }} line(s) lack a saved original price or valid quantity; original, commission and net are known amounts only. {% endif %}
 {% if s.missing_selling %}{{ s.missing_selling }} food line(s) lack selling price or quantity; selling totals are partial. {% endif %}
 {% if s.missing_delivery %}{{ s.missing_delivery }} order(s) lack a recorded delivery fee; delivery totals are partial. {% endif %}
 {% if s.missing_beverage_selling %}{{ s.missing_beverage_selling }} beverage line(s) lack selling price or quantity. {% endif %}
 {% if s.estimated_rate_lines %}{{ s.estimated_rate_lines }} food line(s) use current restaurant terms or 10% default, not a saved order rate. {% endif %}
+{% if s.missing_bill %}{{ s.missing_bill }} order(s) have unavailable customer bill totals. {% endif %}
 {% if s.unknown_categories %}{{ s.unknown_categories }} line(s) have unclassified categories and are included; verify their categories. {% endif %}
 </div>{% endif %}
 {% endmacro %}
@@ -79,6 +103,10 @@ button,.page-link{border-radius:8px;padding:9px 13px;font-weight:650}button{back
 <header><div class="bar"><strong class="brand">RucHi<span>Go</span></strong><a href="{{ url_for('admin_dashboard') }}">← Admin dashboard</a></div></header>
 <main>
 <div class="intro"><h1>Restaurant orders</h1><p>{{ names[selected] if selected is not none else 'All restaurants' }}</p></div>
+<nav class="report-tabs" aria-label="Order reports">
+<a href="{{ url_for('.index', restaurant_id=selected, from_date=filters.from_date, to_date=filters.to_date, q=filters.q, status=filters.status, summary_scope=filters.summary_scope) }}" aria-current="page">Restaurant orders</a>
+<a href="{{ url_for('.rider_earnings', restaurant_id=selected, from_date=filters.from_date, to_date=filters.to_date, q=filters.q, status=filters.status) }}">Rider earnings</a>
+</nav>
 <form class="filters" method="get" action="{{ url_for('.index') }}">
 <label>Restaurant<select name="restaurant_id" onchange="this.form.requestSubmit()"><option value="">All restaurants</option>{% for r in stores %}<option value="{{ r.id }}" {% if r.id == selected %}selected{% endif %}>{{ r.name }} · #{{ r.id }}</option>{% endfor %}</select></label>
 <label class="search">Find an order<input name="q" type="search" placeholder="Order ID, customer or phone" value="{{ filters.q }}"></label>
@@ -88,35 +116,84 @@ button,.page-link{border-radius:8px;padding:9px 13px;font-weight:650}button{back
 <label>Summary scope<select name="summary_scope"><option value="delivered" {% if filters.summary_scope == 'delivered' %}selected{% endif %}>Delivered / completed</option><option value="all" {% if filters.summary_scope == 'all' %}selected{% endif %}>All matching orders</option></select></label>
 <button type="submit">Apply filters</button><a class="clear" href="{{ url_for('.index', restaurant_id=selected) }}">Clear filters</a>
 </form>
-
+<nav class="date-shortcuts" aria-label="Quick date filters">
+{% for label,href,active in date_options %}<a href="{{ href }}" aria-current="{{ 'true' if active else 'false' }}">{{ label }}</a>{% endfor %}
+</nav>
+<p class="date-note">Custom dates: select From and To above. Orders, customers and financial totals all follow the selected restaurant, search, status and IST order date.</p>
 {% set s = financial_summary %}
-<section class="report" aria-label="Financial summary">
+<section class="report" aria-label="Restaurant performance summary">
 <div class="report-head">
-<div><h2>Restaurant financial summary</h2>
-<p>{{ names.get(selected,'All restaurants') if selected is not none else 'All restaurants' }} · {{ filters.from_date or 'Any start date' }} to {{ filters.to_date or 'Today' }} (IST) · {{ s.orders }} matching order(s), {{ s.food_orders }} with non-beverage items</p></div>
-<span class="report-scope">{{ 'Delivered / completed (excludes refunded)' if filters.summary_scope == 'delivered' else 'All matching statuses (not realized sales)' }}</span>
+<div><h2>{{ names.get(selected,'Restaurant') if selected is not none else 'All restaurants' }} · Performance</h2>
+<p>{{ filters.from_date or 'All historical dates' }} to {{ filters.to_date or 'Today' }} (IST order date)</p></div>
+<span class="report-scope">{{ activity.restaurant_count }} restaurant(s) with orders</span>
 </div>
+<h3 class="report-title">Orders &amp; customers</h3>
+<p class="report-subtitle">All orders matching your restaurant, search, status and date filters, regardless of financial summary scope.</p>
+<div class="activity-grid">
+<div class="activity-card"><span class="small">Total orders</span><strong>{{ activity.orders }}</strong></div>
+<div class="activity-card good"><span class="small">Delivered / completed</span><strong>{{ activity.delivered }}</strong></div>
+<div class="activity-card warn"><span class="small">Cancelled / rejected / closed</span><strong>{{ activity.closed }}</strong></div>
+<div class="activity-card"><span class="small">Active orders</span><strong>{{ activity.active }}</strong></div>
+<div class="activity-card"><span class="small">Pending payment</span><strong>{{ activity.pending_payment }}</strong></div>
+{% if activity.other %}<div class="activity-card"><span class="small">Other statuses</span><strong>{{ activity.other }}</strong></div>{% endif %}
+<div class="activity-card blue"><span class="small">Unique customers</span><strong>{{ activity.customers }}</strong><em>Across the selected dates</em></div>
+<div class="activity-card"><span class="small">Repeat-order customers</span><strong>{{ activity.repeat_customers }}</strong><em>2+ matching orders</em></div>
+<div class="activity-card"><span class="small">Total customer bill value</span><strong>{{ report_money(activity.bill,activity.missing_bill) }}</strong><em>All matching statuses · not collections</em></div>
+</div>
+{% if activity.unknown_customer_orders or activity.held_delivered or activity.missing_bill %}
+<div class="warning">{% if activity.unknown_customer_orders %}{{ activity.unknown_customer_orders }} order(s) have no usable phone/account ID and are not counted as unique customers. {% endif %}{% if activity.held_delivered %}{{ activity.held_delivered }} delivered record(s) require payment/refund review and are excluded from delivered financial totals. {% endif %}{% if activity.missing_bill %}{{ activity.missing_bill }} order(s) lack a computable bill; bill value is partial.{% endif %}</div>
+{% endif %}
+<p class="report-note">Customer counts deduplicate normalized primary phone numbers; account ID is used only if a usable phone is missing. No name-based guessing. Daily distinct customer counts must not be added to get period-wide distinct customers.</p>
+
+<div class="scope-header">
+<div class="report-head">
+<div><h2>Financial summary</h2><p>{{ s.orders }} included order(s), {{ s.food_orders }} with non-beverage items · {{ scope_activity.customers }} identified customers</p></div>
+<span class="report-scope">{{ 'Delivered / completed · payment eligible' if filters.summary_scope == 'delivered' else 'All matching statuses · not realized sales' }}</span></div>
+{% if selected is not none or historical_rates %}
+<div class="rate-strip">
+{% if selected is not none %}<span>Current configured commission: <b>{% if current_commission is not none %}{{ '%g'|format(current_commission|float) }}%{% else %}Not set{% endif %}</b></span>{% endif %}
+<span>Rates used in this report: <b>{% for rate in historical_rates %}{{ '%g'|format(rate|float) }}%{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</b>{% if s.estimated_rate_lines %} (includes estimates){% endif %}</span>
+</div>{% endif %}
 <div class="money-grid">
-<div class="money-card"><small>Original item total</small><strong>{{ report_money(s.original, s.missing_original) }}</strong><small>Before commission</small></div>
-<div class="money-card"><small>Selling total · no delivery</small><strong>{{ report_money(s.selling, s.missing_selling) }}</strong><small>Non-beverage items</small></div>
+<div class="money-card"><small>Included orders</small><strong>{{ s.orders }}</strong><small>{{ s.food_qty }} known food units</small></div>
+<div class="money-card"><small>Original food · before commission</small><strong>{{ report_money(s.original, s.missing_original) }}</strong><small>Restaurant original prices × quantity</small></div>
+<div class="money-card commission"><small>Commission deducted</small><strong>{{ report_money(s.commission, s.missing_original or s.estimated_rate_lines) }}</strong><small>Calculated on original price</small></div>
+<div class="money-card net"><small>Restaurant food · after commission</small><strong>{{ report_money(s.after_commission, s.missing_original or s.estimated_rate_lines) }}</strong><small>Original food minus commission</small></div>
+<div class="money-card"><small>Selling food · without delivery</small><strong>{{ report_money(s.selling, s.missing_selling) }}</strong><small>Customer item selling prices</small></div>
+<div class="money-card"><small>Food markup (selling − original)</small><strong>{{ report_money(s.food_markup, s.missing_selling or s.missing_original) }}</strong><small>Before discounts/expenses, not profit</small></div>
 <div class="money-card"><small>Included delivery charges</small><strong>{{ report_money(s.delivery, s.missing_delivery) }}</strong></div>
-<div class="money-card"><small>Selling total · with delivery</small><strong>{{ report_money(s.selling_with_delivery, s.missing_selling or s.missing_delivery) }}</strong></div>
-<div class="money-card commission"><small>Commission on original</small><strong>{{ report_money(s.commission, s.missing_original or s.estimated_rate_lines) }}</strong><small>Saved order rate when available</small></div>
-<div class="money-card net"><small>Original after commission</small><strong>{{ report_money(s.after_commission, s.missing_original or s.estimated_rate_lines) }}</strong><small>Report restaurant amount</small></div>
+<div class="money-card"><small>Selling food · with delivery</small><strong>{{ report_money(s.selling_with_delivery, s.missing_selling or s.missing_delivery) }}</strong></div>
+<div class="money-card"><small>Actual customer bills · included scope</small><strong>{{ report_money(s.customer_bill,s.missing_bill) }}</strong><small>Includes beverages and bill adjustments</small></div>
+<div class="money-card"><small>COD bill value</small><strong>{{ report_money(s.cod_bill,s.missing_bill) }}</strong><small>Not cash collected</small></div>
+<div class="money-card"><small>Online bill value</small><strong>{{ report_money(s.online_bill,s.missing_bill) }}</strong><small>Not payment reconciliation</small></div>
+{% if s.other_bill %}<div class="money-card"><small>Other payment methods</small><strong>{{ report_money(s.other_bill,s.missing_bill) }}</strong></div>{% endif %}
 <div class="money-card"><small>Beverages excluded (selling)</small><strong>{{ report_money(s.beverage_selling, s.missing_beverage_selling) }}</strong><small>{{ s.beverage_lines }} line(s) · {{ s.beverage_qty }} recorded units</small></div>
 </div>
 {{ report_warnings(s) }}
-<p class="report-note">All cards and daily amounts cover the filtered date range across all result pages. Selling amounts are item prices × quantity, before order-level coupons, wallet, extra charges and other bill adjustments. Delivery is counted once for orders with non-beverage items. Beverage-only orders do not contribute delivery or commission. * indicates partial or estimated figures. Report commission is calculated on original item value, not actual settlement payouts.</p>
-{% if not s.orders %}<p class="report-note">No orders in the selected summary scope. Select All matching orders to include other statuses.</p>{% endif %}
-<details class="daily" {% if filters.from_date or filters.to_date %}open{% endif %}><summary>Daily breakdown (IST order date)</summary>
+<p class="report-note">Delivered scope excludes refunded, refund-in-progress, payment-review and unpaid online orders. Financial totals cover the entire selected scope, not just visible order pages. Food prices and commission exclude recognized beverages; delivery is counted once per food order. Customer bills include all bill items and adjustments, and are not proof of funds received. * indicates known/estimated amounts; report net is not an actual payout.</p>
+{% if not s.orders %}<p class="report-note">No orders in the selected financial scope. Select All matching orders for estimates covering other statuses.</p>{% endif %}
+</div>
+
+<details class="daily daily-summary" open><summary>Day-wise breakdown (IST)</summary>
+<p class="report-note">Choose a date to display its orders, customers and financial values on the same cards above.</p>
 {% if daily_totals %}
-<div class="report-table-wrap"><table class="report-table">
-<thead><tr><th scope="col">Date</th><th scope="col">Orders</th><th scope="col">Original</th><th scope="col">Selling</th><th scope="col">Delivery</th><th scope="col">Selling + delivery</th><th scope="col">Commission</th><th scope="col">After commission</th><th scope="col">Beverages excluded</th></tr></thead>
-<tbody>{% for day,d in daily_totals %}
-<tr><td>{{ day.strftime('%d %b %Y') }}</td><td>{{ d.orders }}</td><td>{{ report_money(d.original,d.missing_original) }}</td><td>{{ report_money(d.selling,d.missing_selling) }}</td><td>{{ report_money(d.delivery,d.missing_delivery) }}</td><td>{{ report_money(d.selling_with_delivery,d.missing_selling or d.missing_delivery) }}</td><td>{{ report_money(d.commission,d.missing_original or d.estimated_rate_lines) }}</td><td>{{ report_money(d.after_commission,d.missing_original or d.estimated_rate_lines) }}</td><td>{{ report_money(d.beverage_selling,d.missing_beverage_selling) }}</td></tr>
+<div class="report-table-wrap daily-table"><table class="report-table">
+<thead><tr><th scope="col">Date</th><th scope="col">All orders</th><th scope="col">Customers</th><th scope="col">Delivered</th><th scope="col">Closed</th><th scope="col">Included orders</th><th scope="col">Original / before commission</th><th scope="col">Commission</th><th scope="col">After commission</th><th scope="col">Selling food</th><th scope="col">Delivery</th><th scope="col">Selling + delivery</th><th scope="col">Customer bills (included)</th><th scope="col">Beverages excluded</th></tr></thead>
+<tbody>{% for day,d,a,href in daily_totals %}
+<tr><td><a class="daylink" href="{{ href }}">{{ day.strftime('%d %b %Y') }}</a></td><td>{{ a.orders }}</td><td>{{ a.customers }}</td><td>{{ a.delivered }}</td><td>{{ a.closed }}</td><td>{{ d.orders }}</td><td>{{ report_money(d.original,d.missing_original) }}</td><td>{{ report_money(d.commission,d.missing_original or d.estimated_rate_lines) }}</td><td class="accent">{{ report_money(d.after_commission,d.missing_original or d.estimated_rate_lines) }}</td><td>{{ report_money(d.selling,d.missing_selling) }}</td><td>{{ report_money(d.delivery,d.missing_delivery) }}</td><td>{{ report_money(d.selling_with_delivery,d.missing_selling or d.missing_delivery) }}</td><td>{{ report_money(d.customer_bill,d.missing_bill) }}</td><td>{{ report_money(d.beverage_selling,d.missing_beverage_selling) }}</td></tr>
 {% endfor %}</tbody></table></div>
 {% else %}<p class="report-note">No matching daily totals.</p>{% endif %}
 </details>
+{% if selected is none and restaurant_totals %}
+<details class="daily daily-summary" open><summary>Restaurant-wise comparison</summary>
+<p class="report-note">Select a restaurant name to open its individual summary, keeping the current date filters.</p>
+<div class="report-table-wrap daily-table"><table class="report-table">
+<thead><tr><th scope="col">Restaurant</th><th scope="col">All orders</th><th scope="col">Customers</th><th scope="col">Delivered</th><th scope="col">Included orders</th><th scope="col">Original / before commission</th><th scope="col">Commission</th><th scope="col">After commission</th><th scope="col">Selling food</th><th scope="col">Selling + delivery</th><th scope="col">Customer bills (included)</th></tr></thead>
+<tbody>{% for rid,name,d,a,href in restaurant_totals %}
+<tr><td>{% if href %}<a class="daylink" href="{{ href }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</td><td>{{ a.orders }}</td><td>{{ a.customers }}</td><td>{{ a.delivered }}</td><td>{{ d.orders }}</td><td>{{ report_money(d.original,d.missing_original) }}</td><td>{{ report_money(d.commission,d.missing_original or d.estimated_rate_lines) }}</td><td class="accent">{{ report_money(d.after_commission,d.missing_original or d.estimated_rate_lines) }}</td><td>{{ report_money(d.selling,d.missing_selling) }}</td><td>{{ report_money(d.selling_with_delivery,d.missing_selling or d.missing_delivery) }}</td><td>{{ report_money(d.customer_bill,d.missing_bill) }}</td></tr>
+{% endfor %}</tbody></table></div>
+</details>
+{% endif %}
 </section>
 
 <nav class="counts" aria-label="Jump to order group">{% for key,title,page in groups %}<a href="#{{ key }}">{{ title }}<strong>{{ page.total }}</strong></a>{% endfor %}</nav>

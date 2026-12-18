@@ -36,8 +36,11 @@ from pathlib import Path
 from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from sqlalchemy import func
+from sqlalchemy.orm import joinedload
 
 from extensions import db
+from partner_finance_report import date_range as _finance_date_range, delivered_report, iso_utc as _iso_utc
+from partner_order_reminders import register_partner_reminder_cli, configuration as _reminder_config, eligible_since as _reminder_eligible_since
 from models import Restaurant, RestaurantUser, Order, OrderItem, MenuItem, RestaurantOffer, RestaurantPartnerDeviceToken
 
 
@@ -151,6 +154,57 @@ def restaurant_partner_required(fn):
     return wrapper
 
 
+def _pickup_details(order):
+    """Only a committed pickup state confirms handover.
+
+    'Out for Delivery' is also used when a rider accepts the assignment, so it
+    alone cannot establish that the rider collected the food.
+    """
+    def key(value):
+        return str(value or "").strip().lower().replace(" ", "_")
+
+    status = key(getattr(order, "status", None))
+    pickup_status = key(getattr(order, "pickup_status", None))
+    rider_id = getattr(order, "delivery_person_id", None)
+    rider = getattr(order, "delivery_person", None) if rider_id is not None else None
+    scanned_at = getattr(order, "pickup_qr_scanned_at", None)
+    verified_at = getattr(order, "pickup_verified_at", None)
+    restaurant_confirmed_at = getattr(order, "pickup_restaurant_confirmed_at", None)
+
+    pickup_workflow = {
+        "ready", "assignment_pending", "out_for_delivery", "picked_up",
+        "started", "delivered", "completed"
+    }
+    confirmed = (
+        status in pickup_workflow and
+        pickup_status in {"qr_verified", "restaurant_confirmed", "picked_up"}
+    )
+    if confirmed:
+        stage = "confirmed"
+    elif status in {"picked_up", "started", "delivered", "completed"}:
+        # Historical/manual delivery status is useful, but is not QR proof.
+        stage = "recorded"
+    elif status in {"ready", "assignment_pending", "out_for_delivery"}:
+        stage = "awaiting_pickup"
+    else:
+        stage = "not_applicable"
+
+    return {
+        "pickup_status": pickup_status,
+        "rider_response": getattr(order, "rider_response", None) or "",
+        "delivery_person_name": getattr(rider, "name", None) or "",
+        "pickup_qr_scanned_at": _iso_utc(scanned_at),
+        "pickup_verified_at": _iso_utc(verified_at),
+        "pickup_restaurant_confirmed_at": _iso_utc(restaurant_confirmed_at),
+        "handover_stage": stage,
+        "handover_confirmed": confirmed,
+        "handover_qr_verified": confirmed and (pickup_status == "qr_verified" or scanned_at is not None),
+        "handover_confirmed_at": _iso_utc(
+            restaurant_confirmed_at or verified_at or scanned_at
+        ) if confirmed else None,
+    }
+
+
 def _order_json(order, include_items=True):
     items = []
     if include_items:
@@ -169,6 +223,7 @@ def _order_json(order, include_items=True):
 
 
     # Deliberately do not return the delivery OTP in restaurant APIs.
+    reminder_time = _reminder_eligible_since(order)
     return {
         "id": order.id,
         "order_id": getattr(order, "order_id", None) or str(order.id),
@@ -193,6 +248,11 @@ def _order_json(order, include_items=True):
         "payment_method_used": getattr(order, "payment_method_used", None) or "",
         "order_type": getattr(order, "order_type", None) or "",
         "delivery_person_id": getattr(order, "delivery_person_id", None),
+        **_pickup_details(order),
+        "reminder_eligible_at": (
+            reminder_time.isoformat() + ("Z" if reminder_time.tzinfo is None else "")
+            if reminder_time else None
+        ),
         "created_at": _iso(getattr(order, "created_at", None)),
         "updated_at": _iso(getattr(order, "updated_at", None)),
         "delivered_time": _iso(getattr(order, "delivered_time", None)),
@@ -333,10 +393,16 @@ def restaurant_partner_logout():
 @restaurant_partner_required
 def restaurant_partner_dashboard():
     restaurant = request.restaurant_partner_restaurant
-    now = datetime.utcnow()
-    today_start = datetime(now.year, now.month, now.day)
-    tomorrow_start = today_start + timedelta(days=1)
-    week_start = today_start - timedelta(days=6)
+    from partner_finance_report import IST, utc_boundary
+    try:
+        report_start, report_end = _finance_date_range(request.args, default_days=1)
+    except (ValueError, OverflowError, TypeError) as exc:
+        return _json_error(str(exc), 400)
+    summary, _ = delivered_report(restaurant.id, report_start, report_end)
+    local_today = datetime.now(IST).date()
+    today_start = utc_boundary(local_today)
+    tomorrow_start = utc_boundary(local_today + timedelta(days=1))
+    week_start = utc_boundary(local_today - timedelta(days=6))
 
     base = Order.query.filter_by(restaurant_id=restaurant.id)
     today_orders = base.filter(
@@ -372,7 +438,7 @@ def restaurant_partner_dashboard():
         }
     )
 
-    return jsonify({
+    return _partner_settlement_response({
         "success": True,
         "restaurant": {
             "id": restaurant.id,
@@ -381,7 +447,17 @@ def restaurant_partner_dashboard():
                 getattr(restaurant, "is_accepting_orders", True)
             ),
         },
+        "settlement_summary": summary,
         "stats": {
+            "today_order_value": round(today_earnings, 2),
+            "delivered_revenue": summary["original_amount"],
+            "delivered_revenue_before_commission": summary["original_amount"],
+            "delivered_revenue_after_commission": summary["after_commission"],
+            "delivered_commission": summary["commission_amount"],
+            "active_order_value": round(sum(
+                _float(o.get_final_total() if callable(getattr(o, "get_final_total", None)) else getattr(o, "final_total", 0))
+                for o in base.all() if (o.status or "") in active_statuses
+            ), 2),
             "today_orders": len(today_orders),
             "delivered_today": sum(
                 1 for o in today_orders if o.status == "Delivered"
@@ -429,14 +505,25 @@ def restaurant_partner_orders():
     if status:
         query = query.filter(func.lower(Order.status) == status.lower())
 
-    pagination = query.order_by(Order.created_at.desc()).paginate(
+    pagination = query.options(
+        joinedload(Order.delivery_person)
+    ).order_by(Order.created_at.desc(), Order.id.desc()).paginate(
         page=page,
         per_page=per_page,
         error_out=False,
     )
 
+    try:
+        reminder_seconds, reminder_max_age = _reminder_config()
+    except (ValueError, TypeError):
+        current_app.logger.exception("Invalid partner reminder configuration")
+        reminder_seconds, reminder_max_age = 30, 60
+
     return jsonify({
         "success": True,
+        "reminder_seconds": reminder_seconds,
+        "reminder_minutes": reminder_seconds / 60,
+        "reminder_max_age_minutes": reminder_max_age,
         "orders": [_order_json(o) for o in pagination.items],
         "pagination": {
             "page": pagination.page,
@@ -892,7 +979,7 @@ def restaurant_partner_menu():
             "item_type": getattr(item, "item_type", None) or "",
             "availability": getattr(item, "availability", None) or "yes",
             "is_special": bool(getattr(item, "is_special", False)),
-        } for item in items],
+        } for item in items if not (item.extra_data or {}).get("removed_from_sheet")],
     })
 
 
@@ -904,8 +991,8 @@ def restaurant_partner_update_menu_availability(item_id):
         id=item_id,
         restaurant_id=restaurant.id,
     ).first()
-    if not item:
-        return _json_error("Menu item not found.", 404)
+    if not item or (item.extra_data or {}).get("removed_from_sheet"):
+        return _json_error("Menu item not found or removed from the sheet.", 404)
 
     data = request.get_json(silent=True) or {}
     if "availability" not in data:
@@ -1048,7 +1135,7 @@ def restaurant_partner_settings():
                     "menu_items": [{"id": item.id, "name": item.name or "",
                                     "category": getattr(item, "category", "") or "",
                                     "is_special": bool(getattr(item, "is_special", False))}
-                                   for item in items]})
+                                   for item in items if not (item.extra_data or {}).get("removed_from_sheet")]})
 
 
 @restaurant_partner_api.patch("/settings")
@@ -1064,7 +1151,10 @@ def restaurant_partner_update_settings():
         special_ids = {int(x) for x in (data.get("special_menu_item_ids") or [])}
         for item in MenuItem.query.filter_by(restaurant_id=restaurant.id).all():
             if hasattr(item, "is_special"):
-                item.is_special = item.id in special_ids
+                item.is_special = (
+                    not (item.extra_data or {}).get("removed_from_sheet")
+                    and item.id in special_ids
+                )
         offer_data = data.get("offer")
         if isinstance(offer_data, dict):
             title = str(offer_data.get("title") or "").strip()
@@ -1238,12 +1328,20 @@ def _firebase_messaging():
     return messaging
 
 
-def send_restaurant_partner_new_order_notification(restaurant_id, order):
+def send_restaurant_partner_new_order_notification(restaurant_id, order, *, reminder=False, reminder_seconds=None, reminder_minutes=None):
     """Send high-priority FCM after a customer order has committed.
 
     Call only after the order's db.session.commit() succeeds. Push failure must
     never fail or roll back the customer's order.
     """
+    if reminder_seconds is None:
+        if reminder_minutes is not None:
+            reminder_seconds = int(float(reminder_minutes) * 60)
+        else:
+            try:
+                reminder_seconds, _ = _reminder_config()
+            except (ValueError, TypeError):
+                reminder_seconds = 30
     records = RestaurantPartnerDeviceToken.query.filter_by(
         restaurant_id=restaurant_id, is_active=True
     ).all()
@@ -1273,23 +1371,32 @@ def send_restaurant_partner_new_order_notification(restaurant_id, order):
     if total_text:
         body_parts.append(total_text)
     body = " • ".join(body_parts) + ". Tap to accept."
+    title = f"ORDER REMINDER #{order_id}" if reminder else f"NEW ORDER #{order_id}"
+    if reminder:
+        body = "Order still awaiting acceptance. " + body
 
     try:
         messaging = _firebase_messaging()
         message = messaging.MulticastMessage(
             tokens=tokens,
-            notification=messaging.Notification(title=f"NEW ORDER #{order_id}", body=body),
+            notification=messaging.Notification(title=title, body=body),
             data={
                 "type": "new_order",
                 "order_id": order_id,
+                "database_order_id": str(order.id),
                 "restaurant_id": str(restaurant_id),
                 "customer_name": customer_name,
+                "is_reminder": "1" if reminder else "0",
+                "reminder_seconds": str(reminder_seconds),
+                "reminder_minutes": str(reminder_seconds / 60),
             },
             android=messaging.AndroidConfig(
                 priority="high",
+                ttl=timedelta(seconds=min(60, reminder_seconds)) if reminder else timedelta(minutes=3),
                 notification=messaging.AndroidNotification(
-                    channel_id="ruchigo_new_orders",
-                    sound="new_order",
+                    channel_id="ruchigo_partner_order_alerts_v3",
+                    sound="partner_order_alert",
+                    tag=f"partner-order-{order.id}",
                     priority="max",
                     default_vibrate_timings=False,
                     vibrate_timings_millis=[0, 700, 250, 700, 250, 1000],
@@ -1332,90 +1439,61 @@ def _partner_settlement_response(data):
 @restaurant_partner_api.route('/settlements', methods=['GET'])
 @restaurant_partner_required
 def partner_settlement_overview():
-    # Never use a restaurant ID provided by the browser.
     rid = request.restaurant_partner_restaurant.id
-    days = request.args.get('days', 30, type=int)
-    page = request.args.get('page', 1, type=int)
-    history_page = request.args.get('history_page', 1, type=int)
-    if days not in (7, 30, 90) or not (1 <= page <= 10000 and 1 <= history_page <= 10000):
-        return _partner_settlement_response({'success': False, 'message': 'Invalid range or page.'}), 400
+    page = request.args.get("page", 1, type=int)
+    history_page = request.args.get("history_page", 1, type=int)
+    if not (1 <= page <= 10000 and 1 <= history_page <= 10000):
+        return _json_error("Invalid page.", 400)
+    try:
+        start, end = _finance_date_range(request.args, default_days=30)
+    except (TypeError, ValueError, OverflowError) as exc:
+        return _json_error(str(exc), 400)
+
+    summary, rows = delivered_report(rid, start, end)
+    page_size = 30
+    order_rows = rows[(page - 1) * page_size: page * page_size]
+
+    # Recorded settlement periods overlap the selected date range. Their stored
+    # totals are immutable and may cover days outside the selected range.
+    history_query = RestaurantSettlement.query.filter(
+        RestaurantSettlement.restaurant_id == rid,
+        RestaurantSettlement.period_start <= end,
+        RestaurantSettlement.period_end >= start,
+    )
+    hp = history_query.order_by(
+        RestaurantSettlement.period_end.desc(), RestaurantSettlement.id.desc()
+    ).paginate(page=history_page, per_page=20, error_out=False)
+    payout_by = {}
+    if hp.items:
+        for payout in SettlementPayout.query.filter(
+                SettlementPayout.settlement_id.in_([r.id for r in hp.items])
+        ).order_by(SettlementPayout.id.asc()).all():
+            payout_by.setdefault(payout.settlement_id, []).append(payout)
     m = _partner_settlement_money
-    # The existing application stores UTC-naive order timestamps.
-    start = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
-    query = Order.query.filter(Order.restaurant_id == rid, Order.created_at >= start)
-    order_page = query.order_by(Order.id.desc()).paginate(page=page, per_page=30, error_out=False)
-    ids = [o.id for o in order_page.items]
-    items_by = {}
-    lines_by = {}
-    redemptions_by = {}
-    if ids:
-        for item in OrderItem.query.filter(OrderItem.order_id.in_(ids), OrderItem.is_removed.is_(False)).all():
-            items_by.setdefault(item.order_id, []).append(item)
-        for line in SettlementLine.query.filter(SettlementLine.restaurant_id == rid, SettlementLine.order_id.in_(ids)).all():
-            lines_by.setdefault(line.order_id, []).append(line)
-        for redemption in RuchigoCouponRedemption.query.filter(RuchigoCouponRedemption.order_id.in_(ids)).all():
-            redemptions_by.setdefault(redemption.order_id, []).append(redemption)
-    rows = []
-    for order in order_page.items:
-        items = items_by.get(order.id, [])
-        by_item = {line.order_item_id: line for line in lines_by.get(order.id, [])}
-        lines = [by_item[i.id] for i in items if i.id in by_item]
-        complete = bool(items) and len(lines) == len(items) and all(
-            line.quantity == item.quantity and m(line.customer_unit_price) == m(item.price)
-            and m(line.restaurant_payable) == m(line.restaurant_gross) - m(line.commission_amount)
-            for item, line in ((i, by_item[i.id]) for i in items if i.id in by_item)
-        )
-        gross = sum((m(l.restaurant_gross) for l in lines), Decimal('0.00'))
-        commission = sum((m(l.commission_amount) for l in lines), Decimal('0.00'))
-        payable = sum((m(l.restaurant_payable) for l in lines), Decimal('0.00'))
-        food = sum((m(i.price) * i.quantity for i in items), Decimal('0.00'))
-        complete = complete and gross == food and payable == gross - commission
-        reds = redemptions_by.get(order.id, [])
-        # Only identify a platform coupon from the coupon ledger, not all legacy discounts.
-        coupon = m(reds[0].discount_amount) if len(reds) == 1 else None
-        coupon_verified = coupon is not None and coupon > 0 and coupon == m(order.discount)
-        status = str(order.status or '').strip().lower()
-        review = bool(getattr(order, 'payment_review_required', False))
-        attached = {l.settlement_id for l in lines if l.settlement_id is not None}
-        if status in ('cancelled', 'canceled', 'rejected', 'cna', 'customer not available', 'refunded', 'failed'):
-            stage = 'Closed — not an earnings estimate'
-        elif review or str(order.payment_status or '').lower() == 'refunded':
-            stage = 'Payment review / refund'
-        elif not complete:
-            stage = 'Missing or inconsistent snapshot'
-        elif attached:
-            stage = 'Linked to settlement — see history'
-        elif status == 'delivered':
-            stage = 'Delivered — awaiting settlement checks'
-        else:
-            stage = 'Estimated — delivery / collection pending'
-        rows.append({'order_id': order.order_id, 'created_at': order.created_at.isoformat() + ('Z' if order.created_at.tzinfo is None else '') if order.created_at else None,
-                     'status': order.status, 'payment_status': order.payment_status,
-                     'food_value': str(food) if items else None,
-                     'coupon_code': order.coupon_used, 'sponsored_coupon': str(coupon) if coupon_verified else None,
-                     'coupon_unconfirmed': bool(order.coupon_used) and not coupon_verified,
-                     'snapshot_complete': complete, 'gross': str(gross) if complete else None,
-                     'commission': str(commission) if complete else None,
-                     'payable': str(payable) if complete and not review and status not in ('cancelled','canceled','rejected','cna','customer not available','refunded','failed') and str(order.payment_status or '').lower() != 'refunded' else None,
-                     'stage': stage, 'settlement_ids': sorted(attached)})
-    # History is independent of the order-date filter and uses stored settlement totals.
-    history_query = RestaurantSettlement.query.filter_by(restaurant_id=rid)
-    hp = history_query.order_by(RestaurantSettlement.period_end.desc(), RestaurantSettlement.id.desc()).paginate(page=history_page, per_page=20, error_out=False)
-    payout_by = {p.settlement_id: p for p in SettlementPayout.query.filter(SettlementPayout.settlement_id.in_([s.id for s in hp.items])).all()} if hp.items else {}
     history = []
     for s in hp.items:
-        p = payout_by.get(s.id)
-        history.append({'id': s.id, 'period_start': s.period_start.isoformat(), 'period_end': s.period_end.isoformat(),
-                        'status': s.status, 'order_count': s.order_count, 'food_gross': str(m(s.food_gross)),
-                        'commission': str(m(s.commission_total)), 'adjustment': str(m(s.adjustment_total)),
-                        'payout': str(m(s.payout_total)), 'missing_count': s.missing_snapshot_count,
-                        'paid_amount': str(m(p.amount)) if p and s.status == 'paid' else None,
-                        'paid_on': p.paid_on.isoformat() if p and s.status == 'paid' else None,
-                        'payment_reference': p.payment_reference if p and s.status == 'paid' else None,
-                        'payment_method': p.payment_method if p and s.status == 'paid' else None})
-    return _partner_settlement_response({'success': True, 'days': days, 'orders': rows, 'page': page,
-        'has_next': order_page.has_next, 'total_orders': order_page.total, 'history': history,
-        'history_page': history_page, 'history_has_next': hp.has_next})
+        payouts = payout_by.get(s.id, [])
+        p = payouts[-1] if payouts else None
+        paid = s.status == "paid" and bool(payouts)
+        history.append({
+            "id": s.id, "period_start": s.period_start.isoformat(),
+            "period_end": s.period_end.isoformat(), "status": s.status,
+            "order_count": s.order_count, "food_gross": str(m(s.food_gross)),
+            "commission": str(m(s.commission_total)),
+            "adjustment": str(m(s.adjustment_total)), "payout": str(m(s.payout_total)),
+            "missing_count": s.missing_snapshot_count,
+            "paid_amount": str(sum((m(x.amount) for x in payouts), Decimal("0.00"))) if paid else None,
+            "paid_on": p.paid_on.isoformat() if paid and p.paid_on else None,
+            "payment_reference": p.payment_reference if paid else None,
+            "payment_method": p.payment_method if paid else None,
+        })
+    return _partner_settlement_response({
+        "success": True, "days": (end - start).days + 1,
+        "summary": summary, "from_date": start.isoformat(), "to_date": end.isoformat(),
+        "orders": order_rows, "page": page, "has_next": page * page_size < len(rows),
+        "total_orders": len(rows), "history": history, "history_page": history_page,
+        "history_has_next": hp.has_next,
+    })
 
 
 def register_restaurant_partner_api(
@@ -1437,6 +1515,8 @@ def register_restaurant_partner_api(
         if not callable(customer_push_sender):
             raise TypeError("customer_push_sender must be callable")
         app.extensions["ruchigo_partner_customer_push_sender"] = customer_push_sender
+
+    register_partner_reminder_cli(app)
 
     if "restaurant_partner_api" not in app.blueprints:
         app.extensions["ruchigo_restaurant_socketio"] = socketio

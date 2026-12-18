@@ -1050,8 +1050,67 @@ a {
     color: #0891b2 !important;
 }
 
+.status-Picked-Up {
+    color: #15803d !important;
+}
+
 .status-Started {
     color: #2563eb !important;
+}
+
+.pickup-info {
+    display: block;
+    margin: 6px 0 3px;
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.35;
+}
+
+.pickup-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 7px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    font-size: 10px;
+    font-weight: 750;
+    white-space: normal;
+}
+
+.pickup-badge.confirmed {
+    background: #dcfce7;
+    color: #166534;
+    border-color: #bbf7d0;
+}
+
+.pickup-badge.waiting {
+    background: #fffbeb;
+    color: #92400e;
+    border-color: #fde68a;
+}
+
+.pickup-badge.unverified {
+    background: #f1f5f9;
+    color: #475569;
+    border-color: #e2e8f0;
+}
+
+.pickup-detail {
+    display: block;
+    margin-top: 3px;
+    font-size: 9px;
+    font-weight: 500;
+    color: #667085;
+    line-height: 1.35;
+}
+
+.order-lock-note {
+    display: block;
+    color: #98a2b3;
+    font-size: 9px;
+    font-weight: 650;
+    margin-top: 3px;
 }
 
 .status-Delivered {
@@ -1581,6 +1640,40 @@ a {
 
 }
 
+
+/* Live refresh and customer history */
+.dashboard-live-bar {
+    display:flex; align-items:center; justify-content:space-between;
+    gap:10px; flex-wrap:wrap; margin:0 0 12px; padding:10px 13px;
+    background:#fff; border:1px solid var(--border); border-radius:10px;
+    color:var(--muted); font-size:12px;
+}
+.dashboard-live-bar strong { color:var(--primary); }
+.dashboard-live-bar .refresh-now {
+    background:var(--primary-soft); color:var(--primary); border:1px solid #bce7da;
+    padding:7px 10px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;
+}
+.dashboard-feedback { margin:0 0 12px; padding:10px 13px; border-radius:9px;
+    font-size:12px; line-height:1.5; background:#eff6ff; color:#1e40af; }
+.dashboard-feedback.success { background:#ecfdf3; color:#15803d; }
+.dashboard-feedback.warning { background:#fff7ed; color:#9a3412; }
+.dashboard-feedback.error { background:#fef2f2; color:#b91c1c; }
+.customer-history-badge { display:inline-flex; margin-top:6px; padding:4px 7px;
+    border-radius:7px; font-size:10px; font-weight:800; line-height:1.35;
+    white-space:normal; overflow-wrap:anywhere; }
+.customer-history-badge.new { color:#9a3412; background:#fff7ed; border:1px solid #fed7aa; }
+.customer-history-badge.existing { color:#047857; background:#ecfdf5; border:1px solid #a7f3d0; }
+.customer-history-badge.unknown { color:#64748b; background:#f1f5f9; }
+.location-access { margin-left:5px; font-size:10px; font-weight:800; }
+.location-tag.access-even { background:#eff6ff; color:#1d4ed8; }
+.location-tag.access-odd { background:#f5f3ff; color:#6d28d9; }
+.location-tag.access-unknown { background:#f1f5f9; color:#475569; }
+.status-select.unsaved, .assign-select.unsaved { outline:2px solid #f59e0b; }
+.order-draft-note { display:block; margin:5px 0; color:#9a3412; font-size:10px;
+    line-height:1.4; font-weight:700; white-space:normal; }
+.discard-draft-btn { margin:2px 0 6px; padding:4px 7px; border:1px solid #fed7aa; background:#fff7ed;
+    color:#9a3412; border-radius:6px; font-size:10px; cursor:pointer; }
+.discard-draft-btn[hidden], .order-draft-note[hidden], .dashboard-feedback[hidden] { display:none !important; }
 </style>
 </head>
 
@@ -1604,10 +1697,13 @@ a {
 
 
 <div class="employee-location-info">
-    <strong>Assigned working locations:</strong>
+    <strong>Assigned working locations &amp; order access:</strong>
 
     {% for location in assigned_locations %}
-        <span class="location-tag">{{ location }}</span>
+        {% set access = (assigned_order_access|default({})).get(location) %}
+        <span class="location-tag access-{{ access or 'unknown' }}">{{ location }}
+            <span class="location-access">{{ {'even':'EVEN ORDERS', 'odd':'ODD ORDERS', 'both':'ALL ORDERS'}.get(access, 'ACCESS NOT AVAILABLE') }}</span>
+        </span>
     {% else %}
         <span>No locations assigned. Contact your administrator.</span>
     {% endfor %}
@@ -1631,6 +1727,15 @@ a {
     font-size: 13px;
 }
 </style>
+
+<div id="dashboardLiveState" class="dashboard-live-bar"
+     data-latest-order-id="{{ latest_permitted_order_id|default('') }}"
+     data-access-scope='{{ [employee.id, assigned_order_access|default({})]|tojson }}'
+     data-total-orders="{{ today_pagination.total + yesterday_pagination.total + older_pagination.total }}">
+    <span><strong>Live dashboard</strong> · <span id="liveRefreshStatus">Automatic refresh every 10 seconds</span></span>
+    <button type="button" class="refresh-now" id="refreshNow">Refresh now</button>
+</div>
+<div id="dashboardFeedback" class="dashboard-feedback" role="status" aria-live="polite" hidden></div>
 
 <div class="emp-top-actions">
 
@@ -1757,8 +1862,32 @@ a {
             Preparing
         </option>
 
+        <option value="Ready">
+            Ready
+        </option>
+
+        <option value="Assignment Pending">
+            Assignment Pending
+        </option>
+
         <option value="Out for Delivery">
             Out for Delivery
+        </option>
+
+        <option value="Picked Up">
+            Picked Up
+        </option>
+
+        <option value="Started">
+            Started
+        </option>
+
+        <option value="__pickup_confirmed">
+            Pickup Confirmed
+        </option>
+
+        <option value="__awaiting_pickup">
+            Awaiting Pickup
         </option>
 
         <option value="Delivered">
@@ -1798,12 +1927,36 @@ a {
 
 {% macro render_order_row(order) %}
 
+{# Pickup is confirmed by saved server state, never by rider assignment alone. #}
+{% set order_state = order.status|default('', true)|trim|lower %}
+{% set pickup_state = order.pickup_status|default('', true)|trim|lower %}
+{% set pickup_confirmed = (
+    order_state in ['ready', 'assignment pending', 'out for delivery', 'picked up', 'started', 'delivered', 'completed']
+    and pickup_state in ['qr_verified', 'restaurant_confirmed', 'picked_up']
+) %}
+{% set pickup_scan_at = order.pickup_qr_scanned_at|default(none, true) %}
+{% set pickup_time = (
+    order.pickup_restaurant_confirmed_at|default(none, true)
+    or order.pickup_verified_at|default(none, true)
+    or pickup_scan_at
+) %}
+{% set pickup_stage = (
+    'confirmed' if pickup_confirmed else
+    'waiting' if order_state in ['ready', 'assignment pending', 'out for delivery'] else
+    'unverified' if order_state in ['picked up', 'started', 'delivered', 'completed'] else
+    ''
+) %}
+{# These operational states belong to the rider/verified pickup workflow. #}
+{% set order_locked = order_state in ['delivered', 'completed', 'cancelled', 'canceled', 'picked up', 'started'] or pickup_confirmed %}
+
 <tr
     data-order-id="{{ order.id }}"
+    data-rider-id="{{ order.delivery_person_id or '' }}"
     data-order-number="{{ order.order_id or '' }}"
     data-location-name="{{ order.restaurant.delivery_location_settings.location if order.restaurant and order.restaurant.delivery_location_settings else '' }}"
     data-restaurant-name="{{ order.restaurant.name if order.restaurant else '' }}"
     data-status="{{ order.status }}"
+    data-pickup-stage="{{ pickup_stage }}"
     class="{% if order.status == 'Pending' %}new-order{% endif %}"
 >
 
@@ -1816,6 +1969,14 @@ a {
         #{{ order.order_id }}
     </strong>
     <span style="display:block;margin-top:5px;color:#087567;font-size:12px;font-weight:700;line-height:1.35;white-space:normal;overflow-wrap:anywhere">{{ order.customer_name or "—" }}</span>
+    {% set customer_count = (customer_order_counts|default({})).get(order.id) %}
+    {% if customer_count is none %}
+        <span class="customer-history-badge unknown">History unavailable</span>
+    {% elif customer_count == 0 or (customer_count == 1 and order_state not in ['pending payment', 'payment failed']) %}
+        <span class="customer-history-badge new" title="Placed orders across RucHiGo; includes current placed order">NEW CUSTOMER · {{ customer_count }} {{ 'order' if customer_count == 1 else 'orders' }}</span>
+    {% else %}
+        <span class="customer-history-badge existing" title="Total placed orders across RucHiGo, including current placed order">{{ customer_count }} {{ 'order' if customer_count == 1 else 'orders' }} placed</span>
+    {% endif %}
 
 </td>
 
@@ -2073,25 +2234,52 @@ a {
     class="status-cell status-{{ order.status|replace(' ', '-') }}"
 >
 
-    <strong>
+    <strong class="order-status-text">
         {{ order.status }}
     </strong>
 
+    {% if pickup_stage %}
+    <div class="pickup-info">
+        {% if pickup_confirmed %}
+            <span class="pickup-badge confirmed">✓ Pickup Confirmed</span>
+            {% if pickup_state == 'qr_verified' or pickup_scan_at %}
+                <span class="pickup-detail">QR verified · Handover complete</span>
+            {% else %}
+                <span class="pickup-detail">Rider handover confirmed</span>
+            {% endif %}
+            {% if pickup_time %}
+                <span class="pickup-detail">
+                    {{ (pickup_time + timedelta(hours=5, minutes=30)).strftime('%d-%m-%Y %I:%M %p') }} IST
+                </span>
+            {% endif %}
+        {% elif pickup_stage == 'waiting' %}
+            <span class="pickup-badge waiting">Awaiting Pickup</span>
+            <span class="pickup-detail">
+                {% if pickup_state == 'verification_started' %}
+                    QR verification in progress
+                {% elif order.rider_response|default('', true)|trim|lower == 'accepted' %}
+                    Rider accepted · Awaiting QR confirmation
+                {% elif order.delivery_person_id %}
+                    Rider assigned · Awaiting pickup
+                {% else %}
+                    Waiting for rider
+                {% endif %}
+            </span>
+        {% else %}
+            <span class="pickup-badge unverified">Pickup Not Verified</span>
+            <span class="pickup-detail">No confirmed pickup record</span>
+        {% endif %}
+    </div>
+    {% endif %}
 
-    {% if order.status in ['Delivered', 'Cancelled'] %}
-
-    <br>
-
-    <span
-        style="
-            color:#98a2b3;
-            font-size:9px;
-            font-weight:650;
-        "
-    >
-        🔒 Locked
-    </span>
-
+    {% if order_locked %}
+        <span class="order-lock-note">
+            {% if order_state in ['delivered', 'completed', 'cancelled', 'canceled'] %}
+                🔒 Locked
+            {% else %}
+                🔒 Rider-controlled pickup
+            {% endif %}
+        </span>
     {% endif %}
 
 
@@ -2258,10 +2446,13 @@ a {
         class="status-select"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled'] %}
+        {% if order_locked %}
         disabled
         {% endif %}
-    >{% if order.status == 'Assignment Pending' %}<option selected disabled value="Assignment Pending">Assignment Pending</option>{% endif %}
+    >
+        {% if order_state not in ['pending', 'accepted', 'preparing', 'ready', 'out for delivery', 'cancelled', 'delivered'] %}
+            <option selected disabled value="{{ order.status }}">{{ order.status }}</option>
+        {% endif %}
 
         <option
             value="Pending"
@@ -2343,7 +2534,7 @@ a {
         class="update-btn"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled'] %}
+        {% if order_locked %}
         disabled
         {% endif %}
     >
@@ -2351,13 +2542,16 @@ a {
     </button>
 
 
+    <span class="order-draft-note" hidden></span>
+    <button type="button" class="discard-draft-btn" hidden>Discard selection</button>
+
     <!-- ASSIGN DELIVERY -->
 
     <select
         class="assign-select"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled'] %}
+        {% if order_locked %}
         disabled
         {% endif %}
     >
@@ -2393,7 +2587,7 @@ a {
         class="assign-btn"
         data-order-id="{{ order.id }}"
 
-        {% if order.status in ['Delivered','Cancelled'] %}
+        {% if order_locked %}
         disabled
         {% endif %}
     >
@@ -3114,7 +3308,14 @@ function applyFilters() {
         // The row text includes order number, customer, phone, restaurant,
         // and the restaurant location displayed in the table.
         if (search && !text.includes(search)) show = false;
-        if (status && rowStatus !== status) show = false;
+        const pickupStage = row.dataset.pickupStage || "";
+        if (status === "__pickup_confirmed") {
+            if (pickupStage !== "confirmed") show = false;
+        } else if (status === "__awaiting_pickup") {
+            if (pickupStage !== "waiting") show = false;
+        } else if (status && rowStatus !== status) {
+            show = false;
+        }
 
         row.style.display = show ? "" : "none";
         if (show) {
@@ -3128,9 +3329,7 @@ function applyFilters() {
         if (search || status) {
             countEl.innerText = count;
         } else {
-            countEl.innerText = "{{ today_pagination.total
-                 + yesterday_pagination.total
-                 + older_pagination.total }}";
+            countEl.innerText = document.getElementById("dashboardLiveState").dataset.totalOrders || "0";
         }
     }
 
@@ -3303,896 +3502,420 @@ document
 
 
 /* =========================================================
-   NEW ORDER SYSTEM
+   LIVE DASHBOARD — stable IDs, draft-safe refresh, action feedback
    ========================================================= */
+const liveState = document.getElementById("dashboardLiveState");
+const liveStatus = document.getElementById("liveRefreshStatus");
+const notifySound = new Audio("/static/sounds/neworder.mp3");
+const sectionSelectors = ["#todaySection", "#yesterdaySection", "#olderSection"];
+let dashboardRefreshVersion = 0;
+let refreshBusy = false;
+let paginationBusy = false;
+let actionBusy = false;
+let sessionExpired = false;
+let popupTimer;
+let latestSeenOrderId = readLatestId(liveState);
+let accessScope = liveState.dataset.accessScope;
 
-let lastOrderId =
-    "{{ today_orders[0].order_id if today_orders else '' }}";
-
-
-const notifySound =
-    new Audio(
-        "/static/sounds/neworder.mp3"
-    );
-
+function readLatestId(node) {
+    const raw = node?.dataset.latestOrderId;
+    if (!raw || !/^\d+$/.test(raw)) return null;
+    const value = Number(raw);
+    return Number.isSafeInteger(value) ? value : null;
+}
 
 function showPopup(message) {
-
-    const badge =
-        document.getElementById(
-            "newOrderBadge"
-        );
-
-
-    if (!badge) {
-        return;
-    }
-
-
-    badge.innerHTML =
-        message;
-
-
-    badge.style.display =
-        "block";
-
-
-    setTimeout(() => {
-
-        badge.style.display =
-            "none";
-
-    }, 4000);
-
+    const badge = document.getElementById("newOrderBadge");
+    if (!badge) return;
+    badge.textContent = message;
+    badge.style.display = "block";
+    clearTimeout(popupTimer);
+    popupTimer = setTimeout(() => badge.style.display = "none", 4000);
 }
 
-
-/* =========================================================
-   SECTION LOADING
-   ========================================================= */
-
-function setSectionLoading(
-    section,
-    loading
-) {
-
-    if (!section) {
+function detectNewOrder(incomingState) {
+    const latest = readLatestId(incomingState);
+    const scope = incomingState.dataset.accessScope;
+    // Permissions changed: reset baseline; do not notify for newly exposed old orders.
+    if (scope !== accessScope || latestSeenOrderId === null || latest === null) {
+        accessScope = scope;
+        latestSeenOrderId = latest;
         return;
     }
-
-
-    if (loading) {
-
-        section.classList.add(
-            "section-loading"
-        );
-
-    } else {
-
-        section.classList.remove(
-            "section-loading"
-        );
-
-    }
-
-}
-
-
-/* =========================================================
-   SECTION-ONLY PAGINATION
-   ========================================================= */
-
-document.addEventListener(
-    "click",
-    async function(e) {
-
-        const link =
-            e.target.closest(
-                ".section-page-link"
-            );
-
-
-        if (!link) {
-            return;
-        }
-
-
-        e.preventDefault();
-
-
-        const url =
-            link.href;
-
-
-        const sectionName =
-            link.dataset.section;
-
-
-        const sectionMap = {
-
-            today:
-                "#todaySection",
-
-            yesterday:
-                "#yesterdaySection",
-
-            older:
-                "#olderSection"
-
-        };
-
-
-        const selector =
-            sectionMap[sectionName];
-
-
-        if (!selector) {
-            return;
-        }
-
-
-        const currentSection =
-            document.querySelector(
-                selector
-            );
-
-
-        if (!currentSection) {
-            return;
-        }
-
-
-        setSectionLoading(
-            currentSection,
-            true
-        );
-
-
+    // Monotonic watermark: status, pagination, customer name and sorting do not affect it.
+    if (latest > latestSeenOrderId) {
+        latestSeenOrderId = latest;
         try {
-
-            const response =
-                await fetch(
-                    url,
-                    {
-                        method: "GET",
-
-                        headers: {
-                            "X-Requested-With":
-                                "XMLHttpRequest"
-                        },
-
-                        cache: "no-store"
-                    }
-                );
-
-
-            if (!response.ok) {
-
-                throw new Error(
-                    `HTTP ${response.status}`
-                );
-
-            }
-
-
-            const html =
-                await response.text();
-
-
-            const parser =
-                new DOMParser();
-
-
-            const doc =
-                parser.parseFromString(
-                    html,
-                    "text/html"
-                );
-
-
-            const newSection =
-                doc.querySelector(
-                    selector
-                );
-
-
-            if (!newSection) {
-
-                throw new Error(
-                    "Section not found"
-                );
-
-            }
-
-
-            /*
-             * IMPORTANT:
-             *
-             * Only the clicked section
-             * is replaced.
-             */
-
-            currentSection.replaceWith(
-                newSection
-            );
-
-
-            /*
-             * Change URL without
-             * reloading the page.
-             */
-
-            window.history.pushState(
-                {},
-                "",
-                url
-            );
-
-
-            /*
-             * Apply existing filters
-             * to new rows.
-             */
-
-            applyFilters();
-
-        }
-
-        catch (error) {
-
-            console.error(
-                "Pagination error:",
-                error
-            );
-
-
-            /*
-             * Fallback only if AJAX fails.
-             */
-
-            window.location.href =
-                url;
-
-        }
-
-        finally {
-
-            const updatedSection =
-                document.querySelector(
-                    selector
-                );
-
-
-            setSectionLoading(
-                updatedSection,
-                false
-            );
-
-        }
-
+            notifySound.currentTime = 0;
+            notifySound.play().catch(() => {});
+        } catch (_) {}
+        showPopup("🔔 New Order Received!");
     }
-);
-
-
-/* =========================================================
-   AUTO REFRESH
-   ========================================================= */
-
-/*
- * This refreshes the visible rows without
- * performing a browser page reload.
- *
- * All three sections are updated.
- */
-
-setInterval(
-    async function() {
-
-        try {
-
-            const response =
-                await fetch(
-                    window.location.href,
-                    {
-                        method: "GET",
-                        cache: "no-store"
-                    }
-                );
-
-
-            if (!response.ok) {
-                return;
-            }
-
-
-            const html =
-                await response.text();
-
-
-            const parser =
-                new DOMParser();
-
-
-            const doc =
-                parser.parseFromString(
-                    html,
-                    "text/html"
-                );
-
-
-            /* =========================================
-               TODAY
-               ========================================= */
-
-            updateTableBody(
-                "#todaySection",
-                doc,
-                0
-            );
-
-
-            /* =========================================
-               YESTERDAY
-               ========================================= */
-
-            updateTableBody(
-                "#yesterdaySection",
-                doc,
-                1
-            );
-
-
-            /* =========================================
-               OLDER
-               ========================================= */
-
-            updateTableBody(
-                "#olderSection",
-                doc,
-                2
-            );
-
-
-            /*
-             * Reapply filters.
-             */
-
-            applyFilters();
-
-        }
-
-        catch (error) {
-
-            console.log(
-                "Dashboard refresh error:",
-                error
-            );
-
-        }
-
-    },
-    10000
-);
-
-
-/* =========================================================
-   UPDATE ONLY TABLE BODY
-   ========================================================= */
-
-function updateTableBody(
-    selector,
-    documentObject,
-    fallbackIndex
-) {
-
-    const currentSection =
-        document.querySelector(
-            selector
-        );
-
-
-    const newSection =
-        documentObject.querySelector(
-            selector
-        );
-
-
-    if (
-        !currentSection ||
-        !newSection
-    ) {
-        return;
-    }
-
-
-    const currentBody =
-        currentSection.querySelector(
-            "tbody"
-        );
-
-
-    const newBody =
-        newSection.querySelector(
-            "tbody"
-        );
-
-
-    if (
-        currentBody &&
-        newBody
-    ) {
-
-        /*
-         * Detect newest row before
-         * replacing the body.
-         */
-
-        if (
-            fallbackIndex === 0
-        ) {
-
-            detectNewOrder(
-                newBody
-            );
-
-        }
-
-
-        currentBody.innerHTML =
-            newBody.innerHTML;
-
-    }
-
 }
 
-
-/* =========================================================
-   DETECT NEW ORDER
-   ========================================================= */
-
-function detectNewOrder(
-    newBody
-) {
-
-    const firstRow =
-        newBody.querySelector(
-            "tr"
-        );
-
-
-    if (!firstRow) {
-        return;
-    }
-
-
-    const firstCell =
-        firstRow.querySelector(
-            "td"
-        );
-
-
-    if (!firstCell) {
-        return;
-    }
-
-
-    const newId =
-        firstCell.innerText
-            .replace("#", "")
-            .trim();
-
-
-    if (
-        newId &&
-        lastOrderId &&
-        newId !== lastOrderId
-    ) {
-
-        notifySound
-            .play()
-            .catch(() => {});
-
-
-        showPopup(
-            "🔔 New Order Received!"
-        );
-
-    }
-
-
-    if (newId) {
-
-        lastOrderId =
-            newId;
-
-    }
-
+function feedback(message, kind = "info") {
+    const box = document.getElementById("dashboardFeedback");
+    box.className = "dashboard-feedback " + kind;
+    box.textContent = message;
+    box.hidden = !message;
 }
 
+function rowLabel(row) {
+    return "#" + (row.dataset.orderNumber || row.dataset.orderId);
+}
 
-/* =========================================================
-   STATUS UPDATE
-   ========================================================= */
+function orderRows(root = document) {
+    return Array.from(root.querySelectorAll(".emp-table tbody tr[data-order-id]"));
+}
 
-document.addEventListener(
-    "click",
-    function(e) {
+function collectDrafts(root = document) {
+    const drafts = new Map();
+    orderRows(root).forEach(row => {
+        const statusSelect = row.querySelector(".status-select");
+        const riderSelect = row.querySelector(".assign-select");
+        const status = row.dataset.status || "";
+        const rider = row.dataset.riderId || "";
+        const draft = {};
+        if (statusSelect && !statusSelect.disabled && statusSelect.value !== status) {
+            draft.status = statusSelect.value;
+        }
+        if (riderSelect && !riderSelect.disabled && riderSelect.value !== rider) {
+            draft.rider = riderSelect.value;
+        }
+        if (Object.keys(draft).length) {
+            drafts.set(row.dataset.orderId, {
+                ...draft, baseStatus: status, baseRider: rider, label: rowLabel(row)
+            });
+        }
+    });
+    return drafts;
+}
 
-        const updateButton =
-            e.target.closest(
-                ".update-btn"
-            );
-
-
-        if (!updateButton) {
+function restoreDrafts(drafts) {
+    const rows = new Map(orderRows().map(row => [row.dataset.orderId, row]));
+    const conflicts = [];
+    drafts.forEach((draft, id) => {
+        const row = rows.get(id);
+        const status = row?.querySelector(".status-select");
+        const rider = row?.querySelector(".assign-select");
+        const available = (select, value) => select && !select.disabled &&
+            Array.from(select.options).some(option => option.value === value && !option.disabled);
+        const unchanged = row && row.dataset.status === draft.baseStatus &&
+            (row.dataset.riderId || "") === draft.baseRider;
+        if (!unchanged ||
+            (draft.status !== undefined && !available(status, draft.status)) ||
+            (draft.rider !== undefined && !available(rider, draft.rider))) {
+            conflicts.push(draft.label);
             return;
         }
+        if (draft.status !== undefined) status.value = draft.status;
+        if (draft.rider !== undefined) rider.value = draft.rider;
+    });
+    if (conflicts.length) {
+        feedback("Order changed, was locked, or moved off this page. Review the latest status before editing again: " + conflicts.join(", "), "warning");
+    }
+}
 
+function updateDraftIndicators() {
+    const drafts = collectDrafts();
+    orderRows().forEach(row => {
+        const draft = drafts.get(row.dataset.orderId);
+        const status = row.querySelector(".status-select");
+        const rider = row.querySelector(".assign-select");
+        status?.classList.toggle("unsaved", draft?.status !== undefined);
+        rider?.classList.toggle("unsaved", draft?.rider !== undefined);
+        const note = row.querySelector(".order-draft-note");
+        if (!note) return;
+        const messages = [];
+        if (draft?.status !== undefined) messages.push("Selected: " + draft.status + " · click Update");
+        if (draft?.rider !== undefined) messages.push("Delivery changed · click Assign");
+        note.textContent = messages.join(" | ");
+        note.hidden = !messages.length;
+        const discard = row.querySelector(".discard-draft-btn");
+        if (discard) discard.hidden = !messages.length;
+    });
+    const suffix = drafts.size ? " · " + drafts.size + " order(s) with unsaved changes" : "";
+    if (!actionBusy && !refreshBusy && !paginationBusy && !sessionExpired) {
+        liveStatus.textContent = "Automatic refresh every 10 seconds" + suffix;
+    }
+}
 
-        const row =
-            updateButton.closest(
-                "tr"
-            );
+document.addEventListener("click", event => {
+    const button = event.target.closest(".discard-draft-btn");
+    if (!button || actionBusy || paginationBusy) return;
+    const row = button.closest("tr");
+    const status = row.querySelector(".status-select");
+    const rider = row.querySelector(".assign-select");
+    if (status) status.value = row.dataset.status || "";
+    if (rider) rider.value = row.dataset.riderId || "";
+    feedback(rowLabel(row) + " · Unsaved selections discarded.", "info");
+    updateDraftIndicators();
+});
 
+document.addEventListener("change", event => {
+    if (event.target.matches(".status-select, .assign-select")) updateDraftIndicators();
+});
+document.addEventListener("focusout", event => {
+    if (event.target.matches(".status-select, .assign-select")) {
+        // Allow the native selection and change event to complete first.
+        setTimeout(updateDraftIndicators, 0);
+    }
+});
 
-        if (!row) {
+function isChoosing() {
+    return document.activeElement?.matches(".status-select, .assign-select");
+}
+
+function syncSection(selector, doc) {
+    const current = document.querySelector(selector);
+    const incoming = doc.querySelector(selector);
+    if (!current || !incoming) return;
+    const scrollLeft = current.querySelector(".table-wrap")?.scrollLeft || 0;
+    current.replaceWith(document.importNode(incoming, true));
+    const wrap = document.querySelector(selector)?.querySelector(".table-wrap");
+    if (wrap) wrap.scrollLeft = scrollLeft;
+}
+
+function applyDashboardDocument(doc, selectors = sectionSelectors) {
+    const incoming = doc.getElementById("dashboardLiveState");
+    if (!incoming || !doc.querySelector("#todaySection")) throw new Error("Invalid dashboard response");
+    const changedScope = incoming.dataset.accessScope !== accessScope;
+    const drafts = collectDrafts();
+    detectNewOrder(incoming);
+    if (changedScope) {
+        drafts.clear();
+        selectors = sectionSelectors;
+        feedback("Your location or order permissions have changed. Selections cleared.", "warning");
+    }
+    selectors.forEach(selector => syncSection(selector, doc));
+    const oldStats = document.querySelector(".stats-wrapper");
+    const newStats = doc.querySelector(".stats-wrapper");
+    if (oldStats && newStats) {
+        const scrollLeft = oldStats.scrollLeft;
+        oldStats.replaceWith(document.importNode(newStats, true));
+        document.querySelector(".stats-wrapper").scrollLeft = scrollLeft;
+    }
+    const oldLocations = document.querySelector(".employee-location-info");
+    const newLocations = doc.querySelector(".employee-location-info");
+    if (oldLocations && newLocations) oldLocations.replaceWith(document.importNode(newLocations, true));
+    liveState.dataset.totalOrders = incoming.dataset.totalOrders || "0";
+    liveState.dataset.latestOrderId = incoming.dataset.latestOrderId || "";
+    liveState.dataset.accessScope = incoming.dataset.accessScope;
+    restoreDrafts(drafts);
+    applyFilters();
+    updateDraftIndicators();
+}
+
+async function fetchDashboard(url) {
+    const response = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+    if (response.redirected && !new URL(response.url).pathname.startsWith("/employee/dashboard")) {
+        showSessionPopup();
+        throw new Error("Session expired");
+    }
+    if (response.status === 401) {
+        showSessionPopup();
+        throw new Error("Session expired");
+    }
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return new DOMParser().parseFromString(await response.text(), "text/html");
+}
+
+async function refreshDashboardRows() {
+    if (sessionExpired || actionBusy || paginationBusy || refreshBusy) return;
+    if (isChoosing()) {
+        liveStatus.textContent = "Refresh waiting while you choose an option";
+        return;
+    }
+    refreshBusy = true;
+    const version = ++dashboardRefreshVersion;
+    const url = window.location.href;
+    liveStatus.textContent = "Refreshing…";
+    try {
+        const doc = await fetchDashboard(url);
+        // A selection or action may have started while the request was in flight.
+        if (version !== dashboardRefreshVersion || url !== window.location.href ||
+            actionBusy || paginationBusy || sessionExpired || isChoosing()) return;
+        applyDashboardDocument(doc);
+    } catch (error) {
+        if (!sessionExpired) {
+            console.warn("Dashboard refresh error", error);
+            feedback("Live refresh could not connect. Existing order data is retained; retrying automatically.", "warning");
+        }
+    } finally {
+        refreshBusy = false;
+        if (!sessionExpired && !actionBusy && !paginationBusy) {
+            updateDraftIndicators();
+            if (isChoosing()) liveStatus.textContent = "Refresh waiting while you choose an option";
+            else if (latestSeenOrderId === null) liveStatus.textContent += " · New-order alert data unavailable";
+        }
+    }
+}
+setInterval(refreshDashboardRows, 10000);
+document.getElementById("refreshNow").addEventListener("click", refreshDashboardRows);
+
+/* Section-only pagination. Do not silently discard edits when leaving a page. */
+document.addEventListener("click", async event => {
+    const link = event.target.closest(".section-page-link");
+    if (!link) return;
+    event.preventDefault();
+    if (actionBusy || paginationBusy || sessionExpired) return;
+    const selector = "#" + link.dataset.section + "Section";
+    const section = document.querySelector(selector);
+    if (!section || !sectionSelectors.includes(selector)) return;
+    const drafts = collectDrafts(section);
+    if (drafts.size && !confirm("This page has unsaved changes. Discard them and change page?")) return;
+    paginationBusy = true;
+    ++dashboardRefreshVersion;
+    const url = link.href;
+    section.classList.add("section-loading");
+    liveStatus.textContent = "Loading selected page…";
+    try {
+        const doc = await fetchDashboard(url);
+        if (sessionExpired) return;
+        // Explicitly discard only the drafts of the section the user chose to leave.
+        if (drafts.size) {
+            orderRows(section).forEach(row => {
+                const status = row.querySelector(".status-select");
+                const rider = row.querySelector(".assign-select");
+                if (status) status.value = row.dataset.status || "";
+                if (rider) rider.value = row.dataset.riderId || "";
+            });
+        }
+        applyDashboardDocument(doc, [selector]);
+        window.history.pushState({}, "", url);
+    } catch (error) {
+        if (!sessionExpired) feedback("Could not load this page. Please try again.", "error");
+    } finally {
+        paginationBusy = false;
+        document.querySelector(selector)?.classList.remove("section-loading");
+        updateDraftIndicators();
+    }
+});
+
+/* Updating a status or assigning a delivery partner blocks DOM refresh until complete. */
+function setRowServerStatus(row, newStatus) {
+    if (!newStatus) return;
+    row.dataset.status = newStatus;
+    const statusCell = row.querySelector(".status-cell");
+    const label = statusCell?.querySelector(".order-status-text");
+    if (label) label.textContent = newStatus;
+    if (statusCell) {
+        [...statusCell.classList].filter(name => name.startsWith("status-") && name !== "status-cell")
+            .forEach(name => statusCell.classList.remove(name));
+        statusCell.classList.add("status-" + newStatus.replace(/\s+/g, "-"));
+    }
+    const select = row.querySelector(".status-select");
+    if (select) {
+        if (!Array.from(select.options).some(option => option.value === newStatus)) {
+            const option = new Option(newStatus, newStatus);
+            option.disabled = true;
+            select.add(option, 0);
+        }
+        select.value = newStatus;
+    }
+    row.classList.toggle("new-order", newStatus === "Pending");
+}
+
+document.addEventListener("click", async event => {
+    const button = event.target.closest(".update-btn, .assign-btn");
+    if (!button || button.disabled || actionBusy || paginationBusy || sessionExpired) return;
+    const row = button.closest("tr");
+    if (!row) return;
+    const assigning = button.classList.contains("assign-btn");
+    const select = row.querySelector(assigning ? ".assign-select" : ".status-select");
+    if (!select || select.disabled) return;
+    const orderId = row.dataset.orderId;
+    const selected = select.value;
+    const currentStatus = row.dataset.status || "";
+    const label = rowLabel(row);
+    const rowDraft = collectDrafts().get(orderId);
+    if (assigning && rowDraft?.status !== undefined) {
+        feedback(label + ": Save the selected status first, or discard the status selection before assigning a rider.", "warning");
+        return;
+    }
+    if (!assigning && rowDraft?.rider !== undefined) {
+        if (!confirm("This order has an unsaved delivery selection. Updating the status may automatically assign a rider. Discard the delivery selection?")) return;
+        const rider = row.querySelector(".assign-select");
+        if (rider) rider.value = row.dataset.riderId || "";
+        updateDraftIndicators();
+    }
+    if (!selected || (!assigning && selected === currentStatus)) {
+        feedback(assigning ? "Select a delivery partner first." : "Choose a different status before clicking Update.", "warning");
+        return;
+    }
+    actionBusy = true;
+    ++dashboardRefreshVersion; // discard any pre-update refresh response
+    const controls = Array.from(row.querySelectorAll(".update-btn, .assign-btn, .status-select, .assign-select"));
+    const disabledBefore = controls.map(control => control.disabled);
+    controls.forEach(control => control.disabled = true);
+    const oldText = button.textContent;
+    button.textContent = assigning ? "Assigning…" : "Updating…";
+    liveStatus.textContent = assigning ? "Assigning delivery partner…" : "Updating order…";
+    let succeeded = false;
+    let serverStatus = currentStatus;
+    try {
+        const form = new URLSearchParams();
+        form.set(assigning ? "delivery_person_id" : "status", selected);
+        form.set("expected_status", currentStatus);
+        const response = await fetch("/employee/" + (assigning ? "assign-delivery/" : "update-status/") + encodeURIComponent(orderId), {
+            method: "POST",
+            headers: {"Content-Type":"application/x-www-form-urlencoded"},
+            credentials:"same-origin",
+            body: form.toString()
+        });
+        if (response.status === 401) {
+            showSessionPopup();
+            throw new Error("Session expired");
+        }
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            feedback(label + ": " + (data.error || data.message || "Unable to save. Review the order and try again."), "error");
             return;
         }
-
-
-        const orderId =
-            updateButton.dataset.orderId;
-
-
-        const select =
-            row.querySelector(
-                ".status-select"
-            );
-
-
-        if (
-            !orderId ||
-            !select
-        ) {
-            return;
+        succeeded = true;
+        serverStatus = data.new_status || currentStatus;
+        setRowServerStatus(row, serverStatus);
+        if (assigning) {
+            row.dataset.riderId = selected;
+            select.value = selected;
+            const cell = row.querySelector(".dp-cell");
+            if (cell) {
+                const name = document.createElement("strong");
+                name.textContent = data.delivery_person_name || "Assigned";
+                const assigned = document.createElement("span");
+                assigned.className = "online";
+                assigned.textContent = "● Assigned";
+                cell.replaceChildren(name, document.createElement("br"), assigned);
+            }
         }
-
-
-        const status =
-            select.value;
-
-
-        updateButton.disabled =
-            true;
-
-
-        fetch(
-            `/employee/update-status/${orderId}`,
-            {
-                method: "POST",
-
-                headers: {
-                    "Content-Type":
-                        "application/x-www-form-urlencoded"
-                },
-
-                body:
-                    `status=${encodeURIComponent(
-                        status
-                    )}`
-            }
-        )
-
-        .then(res => res.json())
-
-        .then(data => {
-
-            if (!data.success) {
-
-                alert(
-                    data.error ||
-                    "Error updating"
-                );
-
-                return;
-            }
-
-
-            /*
-             * Update visible status.
-             */
-
-            const statusCell =
-                row.querySelector(
-                    ".status-cell"
-                );
-
-
-            if (statusCell) {
-
-                statusCell.textContent =
-                    data.new_status;
-
-            }
-
-
-            /*
-             * Lock final states.
-             */
-
-            if (
-                data.new_status ===
-                    "Delivered" ||
-
-                data.new_status ===
-                    "Cancelled"
-            ) {
-
-                select.disabled =
-                    true;
-
-
-                updateButton.disabled =
-                    true;
-
-
-                if (statusCell) {
-
-                    statusCell.innerHTML +=
-                        `
-                        <br>
-                        <span
-                            style="
-                                color:#98a2b3;
-                                font-size:9px;
-                                font-weight:650;
-                            "
-                        >
-                            🔒 Locked
-                        </span>
-                        `;
-
-                }
-
+        feedback(label + (assigning ? " · Delivery partner assigned" : " · Updated to " + serverStatus), "success");
+    } catch (error) {
+        if (!sessionExpired) feedback(label + ": Could not confirm the update. Check the latest order status before retrying.", "error");
+        console.warn("Order action error", error);
+    } finally {
+        button.textContent = oldText;
+        const locked = succeeded && ["delivered","completed","cancelled","canceled","picked up","started"].includes(serverStatus.toLowerCase());
+        controls.forEach((control, i) => control.disabled = sessionExpired || locked || disabledBefore[i]);
+        actionBusy = false;
+        updateDraftIndicators();
+        // Fetch authoritative state after success or failure; still preserve valid unsaved edits.
+        if (!sessionExpired) {
+            if (refreshBusy) {
+                // In-flight response was invalidated above. Wait for it to settle before retry.
+                setTimeout(refreshDashboardRows, 300);
             } else {
-
-                updateButton.disabled =
-                    false;
-
+                refreshDashboardRows();
             }
-
-        })
-
-        .catch(error => {
-
-            console.error(
-                "Status update error:",
-                error
-            );
-
-
-            alert(
-                "Unable to update status"
-            );
-
-
-            updateButton.disabled =
-                false;
-
-        });
-
+        }
     }
-);
-
-
-/* =========================================================
-   ASSIGN DELIVERY
-   ========================================================= */
-
-document.addEventListener(
-    "click",
-    function(e) {
-
-        const assignButton =
-            e.target.closest(
-                ".assign-btn"
-            );
-
-
-        if (!assignButton) {
-            return;
-        }
-
-
-        const row =
-            assignButton.closest(
-                "tr"
-            );
-
-
-        if (!row) {
-            return;
-        }
-
-
-        const orderId =
-            assignButton.dataset.orderId;
-
-
-        const select =
-            row.querySelector(
-                ".assign-select"
-            );
-
-
-        if (
-            !orderId ||
-            !select
-        ) {
-            return;
-        }
-
-
-        const deliveryPersonId =
-            select.value;
-
-
-        if (!deliveryPersonId) {
-
-            alert(
-                "Select delivery person"
-            );
-
-            return;
-        }
-
-
-        assignButton.disabled =
-            true;
-
-
-        fetch(
-            `/employee/assign-delivery/${orderId}`,
-            {
-                method: "POST",
-
-                headers: {
-                    "Content-Type":
-                        "application/x-www-form-urlencoded"
-                },
-
-                body:
-                    `delivery_person_id=${encodeURIComponent(
-                        deliveryPersonId
-                    )}`
-            }
-        )
-
-        .then(res => res.json())
-
-        .then(data => {
-
-            if (!data.success) {
-
-                alert(
-                    data.error ||
-                    "Error assigning"
-                );
-
-                return;
-            }
-
-
-            /*
-             * Update delivery person.
-             */
-
-            const dpCell =
-                row.querySelector(
-                    ".dp-cell"
-                );
-
-
-            if (dpCell) {
-
-                dpCell.innerHTML =
-                    `
-                    <strong>
-                        ${escapeHtml(
-                            data.delivery_person_name
-                        )}
-                    </strong>
-
-                    <br>
-
-                    <span class="online">
-                        ● Assigned
-                    </span>
-                    `;
-
-            }
-
-
-            /*
-             * Update status.
-             */
-
-            const statusCell =
-                row.querySelector(
-                    ".status-cell"
-                );
-
-
-            if (statusCell) {
-
-                statusCell.textContent =
-                    escapeHtml(
-                        data.new_status
-                    );
-
-            }
-
-
-            const statusSelect =
-                row.querySelector(
-                    ".status-select"
-                );
-
-
-            if (statusSelect) {
-
-                statusSelect.value =
-                    data.new_status;
-
-            }
-
-
-            assignButton.disabled =
-                false;
-
-        })
-
-        .catch(error => {
-
-            console.error(
-                "Assignment error:",
-                error
-            );
-
-
-            alert(
-                "Unable to assign delivery person"
-            );
-
-
-            assignButton.disabled =
-                false;
-
-        });
-
+});
+
+window.addEventListener("beforeunload", event => {
+    if (actionBusy || collectDrafts().size) {
+        event.preventDefault();
+        event.returnValue = "";
     }
-);
-
-
-/* =========================================================
-   SIMPLE HTML ESCAPE
-   ========================================================= */
-
-function escapeHtml(value) {
-
-    const div =
-        document.createElement(
-            "div"
-        );
-
-
-    div.textContent =
-        value ?? "";
-
-
-    return div.innerHTML;
-
-}
+});
 
 
 /* =========================================================
@@ -4200,6 +3923,8 @@ function escapeHtml(value) {
    ========================================================= */
 
 function showSessionPopup() {
+    sessionExpired = true;
+    dashboardRefreshVersion++;
 
     const popup =
         document.getElementById(
@@ -4232,6 +3957,7 @@ function goLogin() {
 setInterval(
     function() {
 
+        if (sessionExpired) return;
         fetch(
             "/employee/check-session",
             {
@@ -4277,6 +4003,7 @@ document.addEventListener(
     function() {
 
         applyFilters();
+        updateDraftIndicators();
 
     }
 );

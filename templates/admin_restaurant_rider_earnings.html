@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rider earnings · RucHiGo Admin</title>
+<style>
+:root{color-scheme:light;--ink:#192e38;--muted:#4d6470;--line:#d8e3e4;--teal:#096658;--paper:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:#f0f5f4;color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main,.bar{max-width:1460px;margin:auto;padding-inline:clamp(14px,3vw,48px)}
+header{background:#103b3a;color:white}.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:62px}
+.brand{font-size:22px;font-weight:800;letter-spacing:-1px}.brand span{color:#8ce1be}.bar a{color:white}
+main{padding-bottom:40px}h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,4vw,46px);letter-spacing:-.045em;line-height:1.15}h2{font-size:21px;letter-spacing:-.025em}h3{font-size:15px}
+.intro{padding:28px 0 20px}.intro p,small,.sub{color:var(--muted)}small,.sub{display:block;font-size:13px}.intro p{margin-top:5px}
+a,summary{color:var(--teal)}a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #297aa2;outline-offset:3px}
+.filters,.group,.counts a{background:var(--paper);border:1px solid var(--line);border-radius:14px}
+.filters{padding:16px 18px;display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+label{display:grid;gap:5px;font-weight:650;font-size:13px;flex:1 1 145px;min-width:0}.search{flex:2 1 220px}
+input,select,button{font:inherit}input,select{width:100%;min-width:0;height:40px;border:1px solid #a9bdc1;border-radius:7px;padding:7px;background:white;color:var(--ink)}
+button,.page-link{border-radius:8px;padding:9px 13px;font-weight:650}button{background:var(--teal);color:white;border:0;cursor:pointer}.clear{align-self:end;padding:8px}
+.counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:12px;margin:18px 0}
+.counts a{padding:12px 16px;text-decoration:none;color:var(--ink);border-top:3px solid #6daca0;display:flex;align-items:center;justify-content:space-between;gap:8px}.counts a:hover{background:#eaf6f1}.counts strong{font-size:25px;font-variant-numeric:tabular-nums}
+.group{overflow:hidden;margin-bottom:18px;scroll-margin-top:12px}.group-head,nav.pages{padding:14px 18px;background:#f8fbfa;display:flex;gap:12px;align-items:center;justify-content:space-between}.group-head{border-bottom:1px solid var(--line)}
+.order,.columns{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.5fr) minmax(0,1.25fr) minmax(100px,.65fr);gap:6px 22px;padding:15px 18px}
+.columns{font-size:12px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--line);padding-block:8px}.order+.order{border-top:1px solid var(--line)}
+.order{overflow-wrap:anywhere}.cell{min-width:0}.label-mobile{display:none}.ref{font-weight:750;color:#134e50;font-size:16px}.shop{margin-block:3px;font-weight:600}.summary-items{margin-top:5px;font-size:13px;color:var(--muted)}
+.bill,.columns span:last-child{text-align:right}.bill strong{font-size:19px;font-variant-numeric:tabular-nums}
+.status{display:inline-flex;gap:6px;align-items:center;font-weight:700;font-size:13px;padding:3px 9px;border-radius:20px;background:#e8eef1;color:#344b59}.status:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.new{background:#fff0cc;color:#805200}.cooking{background:#e7efff;color:#244992}.ready{background:#e3f6ea;color:#17603a}.road{background:#efe9ff;color:#584484}.done{background:#e0f2f0;color:#245b51}.closed{background:#fce8e7;color:#8d3033}
+.rider{margin-top:5px}.details{grid-column:1/-1}summary{cursor:pointer;width:fit-content;font-weight:650;font-size:13px;padding:4px 0}
+.detail-grid{margin-top:8px;padding:14px 16px;background:#f4f8f7;border-radius:9px;display:grid;grid-template-columns:1.45fr 1fr 1fr;gap:20px}
+.detail-grid h3{margin-bottom:6px}.lines{list-style:none;margin:0;padding:0}.lines li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 10px}.lines li+li{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}.detail-grid p{margin:4px 0;font-size:14px}
+.empty{padding:18px;color:var(--muted)}.pages{border-top:1px solid var(--line);flex-wrap:wrap}.page-links{display:flex;gap:5px;flex-wrap:wrap}.page-link{font-size:13px;border:1px solid var(--line);background:white;text-decoration:none}
+@media(max-width:790px){.columns{display:none}.order{grid-template-columns:1fr 1fr;gap:12px 16px}.label-mobile{display:block;color:var(--muted);font-size:12px}.bill{text-align:left}.detail-grid{grid-template-columns:1fr 1fr}.detail-grid>div:first-child{grid-column:1/-1}}
+@media(max-width:520px){.counts{gap:6px}.counts a{display:block;padding:9px}.counts strong{display:block}.filters,.order,.group-head{padding:13px}.detail-grid{grid-template-columns:1fr;gap:12px}.detail-grid>div:first-child{grid-column:auto}.bar a{font-size:13px}}
+
+.report{margin:20px 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
+.report-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:14px}
+.report-head p{font-size:13px;color:var(--muted);margin-top:3px}
+.report-scope{font-size:12px;font-weight:700;padding:5px 9px;border-radius:6px;background:#e8f3ef;color:var(--teal)}
+.money-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px}
+.money-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#f8fbfa;min-width:0}
+.money-card small{font-size:12px;font-weight:650}.money-card strong{display:block;font-size:clamp(19px,2vw,25px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.35;margin-top:4px}
+.money-card.commission{background:#eaf6ef;border-color:#c4e4cf}.money-card.net{background:#edf3ff;border-color:#ccd9f5}
+.report-note{font-size:12px;color:var(--muted);margin-top:10px}.warning{background:#fff6db;color:#775400;padding:9px 12px;border-radius:7px;margin:9px 0;font-size:12px}
+.report-table-wrap{overflow-x:auto;max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:9px;background:white}
+.report-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.report-table th,.report-table td{padding:9px 11px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+.report-table th{background:#eff5f3;color:#39555e;font-weight:700;font-size:12px}
+.report-table th:first-child,.report-table td:first-child{text-align:left}
+.report-table tr:last-child td{border-bottom:0}.report-table .item-name{min-width:165px;white-space:normal;text-align:left}
+.report-table .excluded td{background:#f6f6f6;color:#6a727a}.tag{display:inline-block;font-size:11px;border-radius:4px;padding:2px 6px;background:#e8eef1;color:#455967;margin-top:3px;font-weight:650}
+.tag.warn{background:#fff0cf;color:#795700}
+.daily{margin-top:18px}.daily summary{font-size:15px}
+.order-metrics{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:6px 0}
+.order-metrics>div{background:#f8fbfa;padding:9px 10px;min-width:0}.order-metrics small{font-size:11px;line-height:1.25}
+.order-metrics b{display:block;font-size:15px;font-variant-numeric:tabular-nums;margin-top:3px}
+.order-metrics .commission-metric{background:#eaf6ef}.order-metrics .net-metric{background:#edf3ff}
+.order-note{grid-column:1/-1;font-size:12px;color:var(--muted)}
+.detail-grid{grid-template-columns:1fr 1fr}.detail-grid>div:first-child{grid-column:1/-1;min-width:0}
+@media(max-width:520px){.report{padding:13px}.money-grid{grid-template-columns:1fr 1fr;gap:7px}.money-card{padding:10px}.money-card strong{font-size:19px}.order-metrics{grid-template-columns:1fr 1fr}.detail-grid{grid-template-columns:1fr}}
+
+.date-shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 10px}
+.date-shortcuts a{padding:9px 14px;border:1px solid var(--line);background:white;border-radius:9px;text-decoration:none;font-weight:650;font-size:13px}
+.date-shortcuts a[aria-current=true]{background:var(--teal);border-color:var(--teal);color:white}
+.date-shortcuts a:hover{border-color:#479782}.date-note{font-size:12px;color:var(--muted);margin-bottom:10px}
+.activity-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px}
+.activity-card{padding:13px 14px;border:1px solid var(--line);border-radius:10px;background:#f8fbfa}
+.activity-card strong{display:block;font-size:clamp(21px,2.5vw,30px);line-height:1.25;margin-top:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.activity-card .small{font-size:12px;font-weight:650;color:var(--muted)}
+.activity-card.good{background:#e9f7ee;border-color:#c9e6d4}.activity-card.warn{background:#fff4df;border-color:#efdbb5}
+.activity-card.blue{background:#edf3ff;border-color:#ceddf5}.activity-card em{display:block;font-size:11px;color:var(--muted);font-style:normal;margin-top:5px}
+.report-title{font-size:17px;margin:0 0 5px}.report-subtitle{font-size:12px;color:var(--muted);margin:0 0 12px}
+.scope-header{border-top:1px solid var(--line);padding-top:17px;margin-top:18px}
+.rate-strip{display:flex;gap:8px 20px;flex-wrap:wrap;padding:11px 13px;background:#f1f6fa;border:1px solid #d7e3ed;border-radius:10px;margin:10px 0 14px;font-size:13px}
+.rate-strip b{color:#124b50}
+.daily-summary{margin-top:18px}.daily-summary h3{font-size:17px}
+.daily-summary summary{font-size:15px;font-weight:750;margin-top:10px}
+.daily-table{max-height:480px;overflow:auto}.daily-table thead th{position:sticky;top:0;z-index:1;background:#f4f8f7}
+.report-table .daylink{font-weight:700;white-space:nowrap}.report-table td{font-variant-numeric:tabular-nums}
+.report-table .accent{background:#f0f7f2;font-weight:700}
+.section-label{border-top:1px solid var(--line);padding-top:14px;margin:16px 0 8px;font-size:14px}
+@media(max-width:520px){.activity-grid{grid-template-columns:1fr 1fr;gap:7px}.activity-card{padding:10px}.activity-card strong{font-size:22px}.date-shortcuts a{padding:8px 10px}.rate-strip{font-size:12px}}
+.report-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px;padding:5px;background:#e2ece9;border-radius:12px;width:fit-content}.report-tabs a{padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;color:#35534f}.report-tabs a[aria-current="page"]{background:#096658;color:#fff}.report-tabs a:hover:not([aria-current]){background:#f8fbfa}
+
+.rider-pane{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0}
+.pane-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.pane-head p{color:var(--muted);font-size:13px;margin-top:3px}
+.rider-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.rider-grid .activity-card{min-height:108px}
+.money-pos{color:#17603a}.money-neg{color:#98413d}.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rider-table-wrap{overflow:auto;width:100%;max-height:600px;border:1px solid var(--line);border-radius:9px}
+.rider-table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
+.rider-table th{font-size:12px;color:#3d5b60;font-weight:700;position:sticky;top:0;z-index:1;background:#edf4f1;white-space:nowrap}
+.rider-table td,.rider-table th{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.rider-table tbody tr:last-child td{border-bottom:0}.rider-table tr:nth-child(even){background:#f9fbfa}
+.rider-orders{display:grid;gap:11px}.rider-order{border:1px solid var(--line);border-radius:10px;padding:15px;background:#fff}
+.order-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.order-data{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:12px 0;padding:12px;border-radius:8px;background:#f5f9f7}
+.order-data small{font-weight:650;font-size:12px}.order-data b{overflow-wrap:anywhere}
+.order-sub{display:flex;flex-wrap:wrap;gap:4px 20px;margin:5px 0;color:var(--muted);font-size:13px}
+.attempts{margin:9px 0;display:grid;gap:8px}.attempt{border:1px solid var(--line);border-radius:8px;padding:10px;overflow-wrap:anywhere}
+.attempt-data{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:5px 0;background:#f4f7f6;padding:8px;border-radius:6px;color:var(--muted)}
+.small-note{font-size:12px;color:var(--muted);margin:8px 0}.warning{margin:10px 0}
+@media(max-width:600px){.rider-pane{padding:12px}.rider-grid{grid-template-columns:1fr 1fr;gap:7px}.rider-grid .activity-card{min-height:90px;padding:10px}.rider-grid .activity-card strong{font-size:21px}.order-data{grid-template-columns:1fr 1fr;padding:9px}.rider-order{padding:11px}}
+</style>
+</head><body>
+{% macro amount(v) %}{% if v is none %}—{% else %}₹{{ '{:,.2f}'.format(v) }}{% endif %}{% endmacro %}
+{% macro known(v, missing, total) %}{% if total and missing == total %}—{% else %}{{ amount(v) }}{% if missing %}*{% endif %}{% endif %}{% endmacro %}
+{% macro diff(v) %}{% if v is none %}—{% else %}<span class="{{ 'money-neg' if v < 0 else 'money-pos' }}">{{ amount(v) }}</span>{% endif %}{% endmacro %}
+{% macro rider_name(id) %}{{ riders[id].name or ('Rider #' ~ id) if id in riders else ('Rider #' ~ id if id is not none else 'Unassigned') }}{% endmacro %}
+{% macro km(v) %}{% if v is not none %}{{ '%.2f'|format(v) }} km{% else %}—{% endif %}{% endmacro %}
+{% macro metrics(s) %}
+<td class="num">{{ s.orders }}</td><td class="num">{{ s.delivered }}</td><td class="num">{{ s.active }}</td><td class="num">{{ s.closed }}</td>
+<td class="num">{{ known(s.fee,s.missing_fee,s.delivered) }}</td><td class="num">{{ known(s.earning,s.missing_earning,s.delivered) }}</td>
+<td class="num">{{ diff(s.difference if s.comparable else none) }}</td><td class="num">{{ s.comparable }}</td><td class="num">{{ s.missing_earning }}</td>
+{% endmacro %}
+{% macro metrics_head() %}<th>Orders</th><th>Delivered</th><th>Active</th><th>Closed</th><th>Customer delivery fees</th><th>Finalized rider earnings</th><th>Fee − earning</th><th>Comparable</th><th>Missing earnings</th>{% endmacro %}
+<header><div class="bar"><strong class="brand">RucHi<span>Go</span></strong><a href="{{ url_for('admin_dashboard') }}">← Admin dashboard</a></div></header>
+<main>
+<div class="intro"><h1>Restaurant orders</h1><p>Delivery performance, rider earnings and settlement records</p></div>
+<nav class="report-tabs" aria-label="Order reports">
+<a href="{{ url_for('.index', restaurant_id=selected, from_date=filters.from_date, to_date=filters.to_date, q=filters.q, status=filters.status) }}">Restaurant orders</a><a href="{{ link() }}" aria-current="page">Rider earnings</a>
+</nav>
+<form class="filters" method="get" action="{{ url_for('.rider_earnings') }}">
+<label>Restaurant<select name="restaurant_id" onchange="this.form.requestSubmit()"><option value="">All restaurants</option>{% for r in stores %}<option value="{{ r.id }}" {% if r.id == selected %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></label>
+<label>Rider<select name="rider_id" onchange="this.form.requestSubmit()"><option value="">All riders</option>{% for r in rider_options %}<option value="{{ r.id }}" {% if r.id == rider_id %}selected{% endif %}>{{ r.name or 'Rider' }} · #{{ r.id }}{% if not r.is_active %} (inactive){% endif %}</option>{% endfor %}</select></label>
+<label>Location<select name="location_id" onchange="this.form.requestSubmit()"><option value="">All locations</option>{% for loc in locations %}<option value="{{ loc.id }}" {% if loc.id == location_id %}selected{% endif %}>{{ loc.location }}</option>{% endfor %}</select></label>
+<label>Status<select name="status"><option value="">All statuses</option>{% for s in statuses %}<option {% if s == filters.status %}selected{% endif %}>{{ s }}</option>{% endfor %}{% if filters.status and filters.status not in statuses %}<option selected>{{ filters.status }}</option>{% endif %}</select></label>
+<label class="search">Search order<input name="q" type="search" placeholder="Order, customer or phone" value="{{ filters.q }}"></label>
+<label>From (IST)<input type="date" name="from_date" value="{{ filters.from_date }}"></label><label>To (IST)<input type="date" name="to_date" value="{{ filters.to_date }}"></label>
+<button type="submit">Apply filters</button><a class="clear" href="{{ url_for('.rider_earnings') }}">Clear filters</a>
+</form>
+<nav class="date-shortcuts" aria-label="Quick date filters">{% for label,href,active in shortcuts %}<a href="{{ href }}" aria-current="{{ 'true' if active else 'false' }}">{{ label }}</a>{% endfor %}</nav>
+<p class="date-note">Delivered orders use delivery completion date (IST); other orders use order creation date. Older delivered orders without a delivery time use the order date and are flagged. Rider filters use the final/current assigned rider.</p>
+{% set s=summary %}
+<section class="rider-pane">
+<div class="pane-head"><div><h2>{{ rider_name(rider_id) if rider_id is not none else 'All riders' }} · Earnings summary</h2><p>{{ names.get(selected,'All restaurants') }} · {{ location_names.get(location_id,'All locations') }} · {{ filters.from_date or 'All history' }} to {{ filters.to_date or 'Latest' }}</p></div>
+{% if rider_id is not none %}<div class="small-note">#{{ rider_id }} · {{ riders[rider_id].phone or 'No phone' }} · {{ 'Active' if riders[rider_id].is_active else 'Inactive' }} · {{ 'Online' if riders[rider_id].is_online else 'Offline' }}</div>{% endif %}</div>
+<div class="rider-grid">
+<div class="activity-card"><span class="small">Total orders</span><strong>{{ s.orders }}</strong><em>Assigned or delivered orders</em></div>
+<div class="activity-card good"><span class="small">Delivered</span><strong>{{ s.delivered }}</strong></div>
+<div class="activity-card"><span class="small">Active / closed</span><strong>{{ s.active }} / {{ s.closed }}</strong></div>
+<div class="activity-card"><span class="small">Riders with orders</span><strong>{{ by_rider|selectattr('0','ne',none)|list|length }}</strong></div>
+<div class="activity-card blue"><span class="small">Customer delivery charges</span><strong>{{ known(s.fee,s.missing_fee,s.delivered) }}</strong><em>Delivered order billed fees</em></div>
+<div class="activity-card good"><span class="small">Rider earnings</span><strong>{{ known(s.earning,s.missing_earning,s.delivered) }}</strong><em>Saved finalized earnings only</em></div>
+<div class="activity-card {{ 'warn' if s.difference < 0 else 'good' }}"><span class="small">Delivery difference</span><strong>{{ diff(s.difference if s.comparable else none) }}</strong><em>{{ s.comparable }} comparable deliveries · not total profit</em></div>
+<div class="activity-card"><span class="small">Original delivery charges</span><strong>{{ known(s.original_fee,s.missing_original_fee,s.delivered) }}</strong><em>Before delivery discounts, if saved</em></div>
+<div class="activity-card blue"><span class="small">Customer order value</span><strong>{{ known(s.bill,s.missing_bill,s.delivered) }}</strong><em>Total billed, not cash received</em></div>
+<div class="activity-card"><span class="small">COD orders / billed value</span><strong>{{ s.cod }} · {{ amount(s.cod_bill) }}</strong><em>Delivered COD</em></div>
+<div class="activity-card"><span class="small">Online orders / billed value</span><strong>{{ s.online }} · {{ amount(s.online_bill) }}</strong><em>Delivered online</em></div>
+<div class="activity-card {{ 'warn' if s.missing_earning else '' }}"><span class="small">Missing / conflicted earnings</span><strong>{{ s.missing_earning }}</strong><em>{{ s.conflict }} conflict(s) · {{ s.pending_snapshot }} not finalized</em></div>
+</div>
+<div class="rate-strip"><span>Comparable customer fees: <b>{{ amount(s.comparable_fee) }}</b></span><span>Comparable rider earnings: <b>{{ amount(s.comparable_earning) }}</b></span><span>Payment/refund hold: <b>{{ s.held }}</b></span><span>Unassigned: <b>{{ s.unassigned }}</b></span>{% if s.other_payment %}<span>Other payment: <b>{{ s.other_payment }}</b></span>{% endif %}</div>
+<p class="small-note">Difference = customer delivery charge − finalized rider earnings, on completed orders with both amounts known and no payment/refund hold. A negative value means the platform's rider cost exceeds the billed delivery fee. This is not net profit or confirmed cash collection; other expenses, refunds and restaurant commission are not included. Finalized earnings are earned amounts, not proof of payout.</p>
+{% if s.missing_earning or s.missing_fee or s.missing_original_fee or s.missing_bill or s.fallback_date or s.unknown_date or s.non_delivered_finalized %}
+<div class="warning">* Known amounts only; missing data is not assumed zero. {% if s.missing_earning %}{{ s.missing_earning }} completed order(s) have no unambiguous finalized earning. {% endif %}{% if s.missing_fee %}{{ s.missing_fee }} missing billed fee(s). {% endif %}{% if s.missing_original_fee %}{{ s.missing_original_fee }} missing original fee(s). {% endif %}{% if s.missing_bill %}{{ s.missing_bill }} missing bill(s). {% endif %}{% if s.fallback_date %}{{ s.fallback_date }} legacy date fallback(s). {% endif %}{% if s.unknown_date %}{{ s.unknown_date }} missing date(s). {% endif %}{% if s.non_delivered_finalized %}{{ s.non_delivered_finalized }} non-delivered order(s) have finalized snapshots; review separately, excluded from delivery earnings. {% endif %}</div>{% endif %}
+</section>
+<section class="rider-pane"><div class="pane-head"><div><h2>Day-wise delivery totals</h2><p>All matching orders, not just the current page. Select a day to drill down.</p></div></div>
+<div class="rider-table-wrap"><table class="rider-table"><thead><tr><th>IST date</th>{{ metrics_head() }}</tr></thead><tbody>{% for day,t in daily %}<tr><td>{% if day %}<a href="{{ link(from_date=day.isoformat(),to_date=day.isoformat()) }}">{{ day.strftime('%d %b %Y') }}</a>{% else %}Unknown date{% endif %}</td>{{ metrics(t) }}</tr>{% else %}<tr><td colspan="10">No matching orders</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="rider-pane"><div class="pane-head"><div><h2>Rider-wise performance</h2><p>Select a rider to update every summary card and order detail.</p></div></div>
+<div class="rider-table-wrap"><table class="rider-table"><thead><tr><th>Delivery partner</th>{{ metrics_head() }}</tr></thead><tbody>{% for id,t in by_rider %}<tr><td>{% if id in riders %}<a href="{{ link(rider_id=id) }}">{{ rider_name(id) }} · #{{ id }}</a><small>{{ riders[id].phone or 'No phone' }}</small>{% else %}{{ rider_name(id) }}{% endif %}</td>{{ metrics(t) }}</tr>{% else %}<tr><td colspan="10">No matching riders</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="rider-pane" id="orders"><div class="pane-head"><div><h2>Order-wise rider earnings</h2><p>{{ matching_count }} matching orders · Page {{ page }} of {{ page_count }}</p></div></div>
+<div class="rider-orders">
+{% for o in orders %}
+<article class="rider-order"><div class="order-top"><div><div class="ref">{{ o.order_id or ('Order #' ~ o.id) }}</div><div class="shop">{{ names.get(o.restaurant_id,'Unknown restaurant') }} · {{ location_names.get(o.location_id,'Unknown location') }}</div><small>{{ o.customer_name or 'Customer unavailable' }}</small></div><div><span class="status {{ 'done' if o.delivered else 'closed' if o.totals.closed else 'road' }}">{{ o.status or 'Unknown' }}</span> <span class="status {{ 'done' if o.earning is not none else 'new' }}">{{ o.state }}</span></div></div>
+<div class="order-sub"><span><b>Rider:</b> {% if o.rider_id in riders %}<a href="{{ link(rider_id=o.rider_id) }}">{{ rider_name(o.rider_id) }} · #{{ o.rider_id }}</a> {{ riders[o.rider_id].phone or '' }}{% else %}{{ rider_name(o.rider_id) }}{% endif %}</span><span><b>Assigned response:</b> {{ o.rider_response or '—' }}</span><span><b>Pickup:</b> {{ o.pickup_status or '—' }}</span></div>
+<div class="order-sub"><span><b>Ordered:</b> {{ india_time(o.created_at) }}</span><span><b>Delivered:</b> {{ india_time(o.delivered_time) }}{% if o.date_fallback %} (using order date){% endif %}</span><span><b>Payment:</b> {{ o.payment_kind|upper }} · {{ o.payment_status or '—' }}</span>{% if o.held %}<span class="money-neg">Payment/refund review</span>{% endif %}</div>
+<div class="order-data">
+<div><small>Customer order bill</small><b>{{ amount(o.bill) }}</b></div>
+<div><small>Original delivery fee</small><b>{{ amount(o.original_fee) }}</b></div>
+<div><small>Customer delivery charge</small><b>{{ amount(o.fee) }}</b></div>
+<div><small>Finalized rider earning</small><b>{{ amount(o.earning) }}</b></div>
+<div><small>Delivery difference</small><b>{{ diff(o.difference) }}</b></div>
+<div><small>Order delivery distance</small><b>{{ km(o.distance_km) }}</b></div>
+{% if o.quote is not none and o.earning is none %}<div><small>Accepted estimate (not earned)</small><b>{{ amount(o.quote) }}</b></div>{% endif %}
+{% if o.chosen %}<div><small>Saved pickup distance</small><b>{{ km(o.chosen.pickup_km) }}</b></div><div><small>Saved delivery distance</small><b>{{ km(o.chosen.delivery_km) }}</b></div>{% endif %}
+</div>
+<details><summary>Assignment earning records ({{ o.attempts|length }})</summary><div class="attempts">{% for a in o.attempts %}<div class="attempt"><b>Attempt #{{ a.id }} · {{ rider_name(a.rider_id) }}</b> · {{ a.status }} · {{ amount(a.amount) }}<small>Pickup {{ km(a.pickup_km) }} · Delivery {{ km(a.delivery_km) }}{% if a.finalized_at %} · Finalized {{ india_time(a.finalized_at) }}{% endif %}</small>{% if a.breakdown %}<details><summary>Saved earning breakdown</summary><pre class="attempt-data">{{ a.breakdown|tojson(indent=2) }}</pre></details>{% endif %}</div>{% else %}<p class="small-note">No saved assignment earning snapshot.</p>{% endfor %}</div></details>
+</article>
+{% else %}<p>No matching rider orders.</p>{% endfor %}
+</div>
+<nav class="pages" aria-label="Order pages">{% if page > 1 %}<a class="page-link" href="{{ link(page=page-1) }}#orders">← Previous</a>{% else %}<span></span>{% endif %}<span>Page {{ page }} / {{ page_count }}</span>{% if page < page_count %}<a class="page-link" href="{{ link(page=page+1) }}#orders">Next →</a>{% else %}<span></span>{% endif %}</nav>
+</section>
+<section class="rider-pane"><div class="pane-head"><div><h2>Rider settlement batches</h2><p>Existing settlement records, separate from per-order earnings.</p></div><a href="{{ url_for('admin_rider_settlements') }}">Manage rider settlements →</a></div>
+{% if show_batches %}
+<div class="rate-strip"><span>Pending: <b>{{ batch_counts.get('pending',0) }}</b></span><span>Submitted: <b>{{ batch_counts.get('submitted',0) }}</b></span><span>Verified: <b>{{ batch_counts.get('verified',0) }}</b></span><span>Total: <b>{{ batch_counts.values()|sum }}</b></span></div>
+<div class="rider-table-wrap"><table class="rider-table"><thead><tr><th>Date / batch</th><th>Rider</th><th>Status</th><th>Deliveries</th><th>COD cash collected</th><th>Online amount</th><th>Rider earnings</th><th>Cash to submit</th><th>Platform to pay</th><th>Submitted / verified</th></tr></thead><tbody>
+{% for b in batches %}<tr><td>{{ b.settlement_date }} · #{{ b.batch_no }}</td><td>{{ rider_name(b.rider_id) }}</td><td>{{ b.status }}</td><td>{{ b.total_deliveries }}</td><td class="num">{{ amount(b.cash_collected) }}</td><td class="num">{{ amount(b.online_amount) }}</td><td class="num">{{ amount(b.rider_earnings) }}</td><td class="num">{{ amount(b.cash_to_submit) }}</td><td class="num">{{ amount(b.platform_to_pay) }}</td><td><small>{{ india_time(b.submitted_at) }}</small><small>{{ india_time(b.verified_at) }}</small></td></tr>{% else %}<tr><td colspan="10">No saved settlement batches for this selection.</td></tr>{% endfor %}
+</tbody></table></div><p class="small-note">Latest 50 matching batches. Batch dates are settlement dates. Pending, submitted and verified are recorded workflow states, not proof of a bank transfer. Batch amounts are not added to order earnings.</p>
+{% else %}<p class="small-note">Settlement batches can contain deliveries from multiple restaurants and locations. Clear restaurant, location, status and search filters to see accurate full batches for the selected rider and dates.</p>{% endif %}
+</section>
+</main></body></html>

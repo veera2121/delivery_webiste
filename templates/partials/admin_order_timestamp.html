@@ -1,0 +1,13 @@
+{# Naive database timestamps are UTC; offset-aware timestamps carry their own zone. #}
+{% macro admin_order_timestamp(ts) %}
+    {% if ts is defined and ts is not none %}
+        <time class="rg-order-timestamp"
+              data-rg-order-time
+              datetime="{{ ts.isoformat() }}{% if ts.tzinfo is none or ts.utcoffset() is none %}Z{% endif %}">
+            <span data-rg-date>📅 {{ ts.strftime('%d %b %Y') }}</span>
+            <span data-rg-clock>🕒 {{ ts.strftime('%I:%M %p') }}{% if ts.tzinfo is none or ts.utcoffset() is none %} UTC{% else %} {{ ts.strftime('%z') }}{% endif %}</span>
+        </time>
+    {% else %}
+        <span class="empty-value">—</span>
+    {% endif %}
+{% endmacro %}

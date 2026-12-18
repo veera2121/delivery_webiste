@@ -2815,220 +2815,348 @@ import pandas as pd
 from datetime import datetime, time as datetime_time, timezone
 from zoneinfo import ZoneInfo
 
-def sync_restaurant_menu(restaurant):
+def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_removal=False):
+    """
+    Replace the existing function in app.py with this function.
+
+    Uses the existing globals db, MenuItem and match_food_image.
+    item_code is optional and is stored in MenuItem.extra_data.
+    disable_removed assumes the configured CSV is the complete menu.
+    No menu item is deleted; historical order and review references remain.
+    """
+
+    import math
+    import unicodedata
+    from collections import Counter, defaultdict
+    import pandas as pd
 
     if not restaurant.sheet_url:
         print(restaurant.name, "skipped: no sheet URL")
         return False
 
+    def clean(value):
+        return "" if value is None else str(value).strip()
+
+    def key(value):
+        return " ".join(
+            unicodedata.normalize("NFKC", clean(value)).split()
+        ).casefold()
+
     def normalize_food_type(value):
-
-        value = (
-            str(value or "")
-            .strip()
-            .lower()
-            .replace("-", "")
-            .replace("_", "")
-            .replace(" ", "")
-        )
-
+        value = key(value).replace("-", "").replace("_", "").replace(" ", "")
         if value in ("veg", "vegetarian"):
             return "veg"
-
         if value in ("nonveg", "nonvegetarian"):
             return "non_veg"
-
         return None
 
-    try:
+    def parse_price(value, *, positive=False):
+        try:
+            number = float(clean(value))
+        except (ValueError, TypeError):
+            return None
+        if not math.isfinite(number) or number < 0 or (positive and number == 0):
+            return None
+        return number
 
+    def metadata(item):
+        value = item.extra_data
+        return dict(value) if isinstance(value, dict) else {}
+
+    def item_code(item):
+        return key(metadata(item).get("item_code"))
+
+    def is_available(item):
+        return key(item.availability) == "yes"
+
+    suspect_names = {
+        "non-veg soup",
+        "chicken corn soup",
+        "chicken manchow soup",
+        "sweet corn soup (chicken)",
+        "chicken hot and sour soup",
+    }
+
+    try:
+        # Fail on malformed CSV instead of silently skipping malformed rows.
         df = pd.read_csv(
             restaurant.sheet_url,
             engine="python",
-            on_bad_lines="skip"
+            on_bad_lines="error",
+            keep_default_na=False,
+            dtype={"item_code": str},
         ).fillna("")
-
         df.columns = df.columns.str.strip().str.lower()
 
-        synced = 0
-        added = 0
-        classified = 0
-        unclassified = 0
-        conflicts = 0
+        if df.columns.duplicated().any():
+            raise ValueError("Duplicate column headings in menu sheet")
 
-        # Food image statistics
-        images_matched = 0
-        images_preserved = 0
-        images_from_sheet = 0
-        images_missing = 0
+        required = {"name", "category", "price"}
+        missing_columns = required - set(df.columns)
+        if missing_columns:
+            raise ValueError(f"Missing menu columns: {', '.join(sorted(missing_columns))}")
 
-        suspect_names = {
-            "non-veg soup",
-            "chicken corn soup",
-            "chicken manchow soup",
-            "sweet corn soup (chicken)",
-            "chicken hot and sour soup"
-        }
+        has_original_column = "original_price" in df.columns
+        if not has_original_column:
+            print("WARNING: original_price column absent; saved original prices will be preserved.")
 
-        for _, row in df.iterrows():
+        # ---------------------------------------------------------
+        # 1. Validate the complete sheet before modifying the database.
+        # ---------------------------------------------------------
+        source_rows = []
+        sheet_keys = set()
+        sheet_codes = set()
 
-            name = str(row.get("name", "")).strip()
+        for index, row in df.iterrows():
+            data = row.to_dict()
 
-            if not name:
+            # Ignore only genuinely empty rows.
+            if not any(clean(value) for value in data.values()):
                 continue
 
-            # ================================================
-            # PRICE
-            # ================================================
+            name = clean(data.get("name"))
+            category = clean(data.get("category"))
+            code = clean(data.get("item_code"))
+            row_label = f"CSV data row {index + 2}"
 
-            try:
-                price = float(
-                    str(row.get("price", "")).strip()
-                )
-            except (ValueError, TypeError):
-                price = 0
+            if not name or not category:
+                raise ValueError(f"{row_label}: name/category is missing")
 
-            raw_mrp = str(
-                row.get("original_price", "")
-            ).strip()
+            price = parse_price(data.get("price"))
+            if price is None:
+                raise ValueError(f"{row_label}: invalid selling price for {name}")
 
-            try:
-                mrp = float(raw_mrp) if raw_mrp else None
-            except (ValueError, TypeError):
-                mrp = None
+            identity = (key(name), key(category))
+            normalized_code = key(code)
 
-            # ================================================
-            # PRESERVE EXISTING ITEM ID
-            # ================================================
+            # Even distinct codes cannot make duplicate display identities safe
+            # for older RucHiGO order paths that resolve items by name.
+            if identity in sheet_keys:
+                raise ValueError(f"{row_label}: duplicate item name/category: {name} / {category}")
+            sheet_keys.add(identity)
 
-            item = MenuItem.query.filter_by(
-                restaurant_id=restaurant.id,
-                name=name
-            ).first()
+            if normalized_code:
+                if normalized_code in sheet_codes:
+                    raise ValueError(f"{row_label}: duplicate item_code: {code}")
+                sheet_codes.add(normalized_code)
 
+            original = None
+            if has_original_column:
+                original = parse_price(data.get("original_price"), positive=True)
+
+            source_rows.append((data, name, category, code, price, original))
+
+        if not source_rows:
+            raise ValueError("Empty menu sheet; existing menu not changed.")
+
+        # ---------------------------------------------------------
+        # 2. Resolve all item identities before applying any writes.
+        # ---------------------------------------------------------
+        existing_items = MenuItem.query.filter_by(
+            restaurant_id=restaurant.id
+        ).all()
+        by_identity = defaultdict(list)
+        by_name = defaultdict(list)
+        by_code = defaultdict(list)
+
+        for item in existing_items:
+            by_identity[(key(item.name), key(item.category))].append(item)
+            by_name[key(item.name)].append(item)
+            if item_code(item):
+                by_code[item_code(item)].append(item)
+
+        plan = []
+        matched_ids = set()
+        source_name_counts = Counter(key(row[1]) for row in source_rows)
+
+        for data, name, category, code, price, original in source_rows:
+            candidates = []
+            normalized_code = key(code)
+
+            if normalized_code:
+                candidates = by_code.get(normalized_code, [])
+                if len(candidates) > 1:
+                    raise ValueError(
+                        f"Duplicate saved item_code {code}: IDs "
+                        f"{[item.id for item in candidates]}"
+                    )
+
+            if not candidates:
+                candidates = by_identity.get((key(name), key(category)), [])
+
+            if not candidates:
+                # Allow a unique existing item to move to another category.
+                # If multiple sheet rows share this name, matching across
+                # categories is ambiguous and must be avoided.
+                same_name = by_name.get(key(name), [])
+                source_name_count = source_name_counts[key(name)]
+                if len(same_name) == 1 and source_name_count == 1:
+                    candidates = same_name
+                elif len(same_name) > 1:
+                    raise ValueError(
+                        f"Ambiguous category change for {name}: IDs "
+                        f"{[i.id for i in same_name]}. Use a reviewed item_code."
+                    )
+
+            if len(candidates) > 1:
+                # Repair the common legacy whitespace duplicate safely:
+                # retain the unique exact canonical name and leave the old
+                # whitespace variant to be disabled (never deleted).
+                exact = [i for i in candidates if i.name == name and key(i.category) == key(category)]
+
+                if len(exact) == 1:
+                    canonical = exact[0]
+                    other_codes = [item_code(i) for i in candidates if i.id != canonical.id]
+                    if any(other_codes):
+                        raise ValueError(
+                            f"Ambiguous coded items for {name}: IDs "
+                            f"{[i.id for i in candidates]}"
+                        )
+                    print(
+                        "LEGACY DUPLICATES:",
+                        name,
+                        "| Keeping ID:", canonical.id,
+                        "| Other IDs:", [i.id for i in candidates if i.id != canonical.id],
+                    )
+                    candidates = exact
+                else:
+                    raise ValueError(
+                        f"Ambiguous database items for {name} / {category}: IDs "
+                        f"{[i.id for i in candidates]}. Review before syncing."
+                    )
+
+            item = candidates[0] if candidates else None
+
+            if item is not None:
+                if item.id in matched_ids:
+                    raise ValueError(f"Multiple sheet rows match database item ID {item.id}")
+
+                old_code = item_code(item)
+                if old_code and normalized_code and old_code != normalized_code:
+                    raise ValueError(f"item_code changed for {name}; review ID {item.id}")
+
+                # A code-based rename must not collide with another exact name
+                # in the same category, even if that other item is disabled.
+                collisions = [
+                    i for i in by_identity.get((key(name), key(category)), [])
+                    if i.id != item.id and i.name == name
+                ]
+                if collisions:
+                    raise ValueError(
+                        f"Rename/identity collision for {name}: IDs "
+                        f"{[i.id for i in collisions]} and {item.id}"
+                    )
+                matched_ids.add(item.id)
+
+            plan.append((item, data, name, category, code, price, original))
+
+        removed_items = [i for i in existing_items if i.id not in matched_ids]
+        active_removed = [i for i in removed_items if is_available(i)]
+        active_existing = sum(is_available(i) for i in existing_items)
+
+        # Protect against accidental import of the wrong/incomplete sheet.
+        # Large removals require a deliberate override after reviewing the sheet.
+        if (
+            disable_removed
+            and not allow_large_removal
+            and len(active_removed) > max(3, active_existing * 0.25)
+        ):
+            raise ValueError(
+                f"Safety stop: sheet would disable {len(active_removed)} of "
+                f"{active_existing} available items. Verify the complete sheet "
+                "before using allow_large_removal=True."
+            )
+
+        # ---------------------------------------------------------
+        # 3. Update existing rows or insert new items.
+        # ---------------------------------------------------------
+        synced = added = classified = unclassified = conflicts = 0
+        images_matched = images_preserved = images_from_sheet = images_missing = 0
+        original_updated = disabled = 0
+        missing_original = []
+        below_original = []
+
+        for item, data, name, category, code, price, original in plan:
             if item is None:
-
-                item = MenuItem(
-                    restaurant_id=restaurant.id,
-                    name=name
-                )
-
+                item = MenuItem(restaurant_id=restaurant.id, name=name)
                 db.session.add(item)
                 added += 1
 
-            # ================================================
-            # BASIC ITEM INFORMATION
-            # ================================================
+            previous_extra = metadata(item)
+            previous_original = parse_price(previous_extra.get("original_price"), positive=True)
 
-            item.description = str(
-                row.get("description", "")
-            ).strip()
+            if not has_original_column:
+                original = previous_original
 
-            item.category = str(
-                row.get("category", "")
-            ).strip()
-
+            # Keep the existing item's ID even if its legacy name had spaces.
+            item.name = name
+            item.description = clean(data.get("description"))
+            item.category = category
             item.price = price
-            item.mrp = mrp
 
-            # ================================================
-            # SMART IMAGE PRESERVATION
-            # ================================================
+            # Preserve the existing function's MRP/original-price convention.
+            # If the sheet does not contain original_price, do not reset MRP.
+            if has_original_column:
+                item.mrp = original
 
-            sheet_image_url = str(
-                row.get("image_url", "")
-            ).strip()
+            if previous_original != original:
+                original_updated += 1
 
-            existing_image_url = str(
-                item.image_url or ""
-            ).strip()
+            if original is None:
+                missing_original.append((name, data.get("original_price")))
+            elif price < original:
+                below_original.append((name, price, original))
 
-            # Priority 1: Google Sheets image
+            # Preserve existing image selection priority.
+            sheet_image_url = clean(data.get("image_url"))
+            existing_image_url = clean(item.image_url)
+
             if sheet_image_url:
-
                 item.image_url = sheet_image_url
                 images_from_sheet += 1
-
-            # Priority 2: Preserve existing image
             elif existing_image_url:
-
                 item.image_url = existing_image_url
                 images_preserved += 1
-
-            # Priority 3: Match from library later
             else:
-
                 item.image_url = ""
 
-            item.availability = (
-                str(
-                    row.get("availability", "yes")
-                ).strip().lower()
-                or "yes"
-            )
+            item.availability = clean(data.get("availability", "yes")).lower() or "yes"
 
-            # ================================================
-            # PRODUCT TYPE
-            # ================================================
+            raw_type = clean(data.get("type"))
+            item.item_type = raw_type or restaurant.category_type
 
-            raw_type = str(
-                row.get("type", "")
-            ).strip()
+            # Build a new JSON dictionary so SQLAlchemy detects all changes.
+            extra_data = dict(previous_extra)
+            extra_data.update(data)
+            extra_data["name"] = name
+            extra_data["category"] = category
+            extra_data["price"] = price
+            extra_data["availability"] = item.availability
+            extra_data["original_price"] = original
 
-            item.item_type = (
-                raw_type or restaurant.category_type
-            )
+            # Keep previously assigned stable codes if the sheet code is empty.
+            if code:
+                extra_data["item_code"] = code
+            elif previous_extra.get("item_code"):
+                extra_data["item_code"] = previous_extra["item_code"]
 
-            # ================================================
-            # EXISTING METADATA
-            # ================================================
+            # A previously removed item can be enabled again when it returns.
+            extra_data.pop("removed_from_sheet", None)
 
-            extra_data = dict(item.extra_data or {})
-
-            extra_data.update(row.to_dict())
-
-            # ================================================
-            # DIETARY CLASSIFICATION
-            # ================================================
-
-            legacy_food_type = normalize_food_type(
-                raw_type
-            )
-
+            # Preserve existing dietary classification and conflict checks.
+            legacy_food_type = normalize_food_type(raw_type)
             if "food_type" in df.columns:
-
-                food_type = normalize_food_type(
-                    row.get("food_type")
-                )
-
+                food_type = normalize_food_type(data.get("food_type"))
             else:
-
                 food_type = legacy_food_type
 
-            conflict = False
-
-            if (
-                food_type
-                and legacy_food_type
-                and food_type != legacy_food_type
-            ):
-                conflict = True
-
-            if (
-                food_type == "veg"
-                and name.lower() in suspect_names
-            ):
-                conflict = True
+            conflict = bool(
+                (food_type and legacy_food_type and food_type != legacy_food_type)
+                or (food_type == "veg" and key(name) in suspect_names)
+            )
 
             if conflict:
-
-                print(
-                    "DIETARY CONFLICT:",
-                    restaurant.id,
-                    name,
-                    "| Sheet type:", raw_type
-                )
-
+                print("DIETARY CONFLICT:", restaurant.id, name, "| Sheet type:", raw_type)
                 food_type = None
                 conflicts += 1
 
@@ -3036,115 +3164,95 @@ def sync_restaurant_menu(restaurant):
             extra_data["dietary_conflict"] = conflict
 
             if food_type:
-
                 classified += 1
-
                 if legacy_food_type:
-
-                    corrected_type = (
-                        "veg"
-                        if food_type == "veg"
-                        else "nonveg"
-                    )
-
+                    corrected_type = "veg" if food_type == "veg" else "nonveg"
                     extra_data["type"] = corrected_type
                     item.item_type = corrected_type
-
             else:
-
                 unclassified += 1
-
                 if legacy_food_type:
-
                     extra_data["type"] = ""
                     item.item_type = restaurant.category_type
 
-            item.extra_data = extra_data
+            extra_data["image_url"] = item.image_url or ""
+            item.extra_data = dict(extra_data)
 
-            # ================================================
-            # SMART FOOD IMAGE LIBRARY
-            # ================================================
-
+            # Preserve existing central food image matching.
             if (
                 restaurant.category_type == "restaurant"
                 and not item.image_url
                 and not conflict
                 and food_type in ("veg", "non_veg")
             ):
-
-                # Ensure the item has a database ID
                 db.session.flush()
 
-                # Match from the central image library
                 if match_food_image(item):
-
                     images_matched += 1
-
-                    print(
-                        "FOOD IMAGE MATCHED:",
-                        restaurant.name,
-                        "| Item:", item.name
-                    )
-
-            # ================================================
-            # IMAGE STATISTICS
-            # ================================================
+                    print("FOOD IMAGE MATCHED:", restaurant.name, "| Item:", item.name)
 
             if not item.image_url:
-
                 images_missing += 1
 
-            # Keep image metadata consistent
-            extra_data["image_url"] = (
-                item.image_url or ""
-            )
-
-            item.extra_data = dict(extra_data)
-
+            # Preserve any metadata added by the image matching helper.
+            final_extra = metadata(item)
+            final_extra["image_url"] = item.image_url or ""
+            item.extra_data = final_extra
             synced += 1
 
-        # ================================================
-        # SAVE
-        # ================================================
+        # ---------------------------------------------------------
+        # 4. Disable stale rows; never delete linked historical records.
+        # ---------------------------------------------------------
+        if disable_removed:
+            for item in removed_items:
+                extra = metadata(item)
+                if is_available(item):
+                    disabled += 1
+                    print("DISABLED REMOVED ITEM:", restaurant.id, item.id, item.name)
+
+                item.availability = "no"
+                extra["availability"] = "no"
+                extra["removed_from_sheet"] = True
+                item.extra_data = extra
 
         db.session.commit()
 
-        print(
-            restaurant.name,
-            "| Synced:", synced,
-            "| Added:", added,
-            "| Classified:", classified,
-            "| Unclassified:", unclassified,
-            "| Dietary conflicts:", conflicts
-        )
+        # ---------------------------------------------------------
+        # 5. Show coverage, missing originals, and price warnings.
+        # ---------------------------------------------------------
+        print("=" * 65)
+        print("MENU SYNC REPORT:", restaurant.name)
+        print("Sheet items:", len(source_rows), "| Synced:", synced, "| Added:", added)
+        print("Original prices updated:", original_updated)
+        print("Original prices available on synced items:", synced - len(missing_original))
+        print("Original prices missing on synced items:", len(missing_original))
+        print("Stale database records:", len(removed_items))
+        print("Previously available removed items disabled:", disabled)
+        print("Classified:", classified, "| Unclassified:", unclassified,
+              "| Dietary conflicts:", conflicts)
 
-        print(
-            "========== FOOD IMAGE REPORT =========="
-        )
+        for name, raw_original in missing_original:
+            print("MISSING/INVALID ORIGINAL:", name, "| Sheet value:", repr(raw_original))
 
-        print("Restaurant:", restaurant.name)
+        for name, selling, original in below_original:
+            print("SELLING BELOW ORIGINAL:", name, "| Selling:", selling, "| Original:", original)
+
+        print("========== FOOD IMAGE REPORT ==========")
         print("Images from sheet:", images_from_sheet)
         print("Existing images preserved:", images_preserved)
         print("Library images matched:", images_matched)
         print("Images still missing:", images_missing)
-
-        print(
-            "======================================="
-        )
-
+        print("=" * 65)
         return True
 
     except Exception as e:
-
         db.session.rollback()
-
-        print(
-            restaurant.name,
-            "sync failed:",
-            str(e)
-        )
-
+        print(restaurant.name, "sync failed:", str(e))
         return False
+
+
+
+
 def sync_all_restaurants():
 
     restaurants = Restaurant.query.all()
@@ -7691,24 +7799,64 @@ def normalize_phone(phone):
 
 
 
+
 @app.route("/myorders", methods=["GET", "POST"])
 def myorders():
+
+    from pickup_customer_status import customer_order_view
+
     phone = None
     restaurant_id = None
 
+    # =====================================================
+    # ACTIVE ORDER STATUSES
+    # =====================================================
+
     ACTIVE = [
-        "Pending", "Placed", "Accepted", "Preparing",
-        "Ready", "Out for Delivery", "Started"
+        "Pending Payment",
+        "Pending",
+        "Placed",
+        "Confirmed",
+        "Accepted",
+        "Preparing",
+        "Ready",
+        "Assignment Pending",
+        "Assigned",
+        "Out for Delivery",
+        "Picked Up",
+        "Started"
     ]
+
+    # =====================================================
+    # COMPLETED ORDER STATUSES
+    # =====================================================
 
     HISTORY = [
-        "Delivered", "Cancelled", "Customer Not Available"
+        "Delivered",
+        "Completed",
+        "Cancelled",
+        "Canceled",
+        "Rejected",
+        "Refunded",
+        "Customer Not Available",
+        "CNA",
+        "Not Delivered"
     ]
 
+    # =====================================================
+    # CUSTOMER PHONE
+    # =====================================================
+
     if request.method == "POST":
-        phone = (request.form.get("phone") or "").strip()
+
+        phone = (
+            request.form.get("phone") or ""
+        ).strip()
+
         session["order_phone"] = phone
+
     else:
+
         phone = session.get("order_phone")
 
     active_orders = []
@@ -7716,29 +7864,60 @@ def myorders():
     edited_order_ids = set()
 
     if phone:
-        active_orders = Order.query.filter(
-            Order.phone == phone,
-            Order.status.in_(ACTIVE)
-        ).order_by(Order.created_at.desc()).all()
 
-        history_orders = Order.query.filter(
-            Order.phone == phone,
-            Order.status.in_(HISTORY)
-        ).order_by(Order.created_at.desc()).all()
+        # =================================================
+        # ACTIVE ORDERS
+        # =================================================
+
+        active_orders = (
+            Order.query
+            .filter(
+                Order.phone == phone,
+                Order.status.in_(ACTIVE)
+            )
+            .order_by(Order.created_at.desc())
+            .all()
+        )
+
+        # =================================================
+        # HISTORY ORDERS
+        # =================================================
+
+        history_orders = (
+            Order.query
+            .filter(
+                Order.phone == phone,
+                Order.status.in_(HISTORY)
+            )
+            .order_by(Order.created_at.desc())
+            .all()
+        )
 
         all_orders = active_orders + history_orders
 
-        # ===== CONVERT ORDER TIMES TO IST =====
+        # =================================================
+        # CONVERT ORDER TIMES TO IST
+        # =================================================
+
         ist = pytz.timezone("Asia/Kolkata")
 
         for order in all_orders:
+
+            order.created_at_str = ""
+
             if order.created_at:
+
                 created_at = order.created_at
 
                 if created_at.tzinfo is None:
-                    created_at = pytz.UTC.localize(created_at)
 
-                order.created_at_ist = created_at.astimezone(ist)
+                    created_at = pytz.UTC.localize(
+                        created_at
+                    )
+
+                order.created_at_ist = (
+                    created_at.astimezone(ist)
+                )
 
                 order.created_at_str = (
                     order.created_at_ist.strftime(
@@ -7746,33 +7925,78 @@ def myorders():
                     )
                 )
 
-        # ===== FIND ORDERS WITH EDIT HISTORY =====
-        order_ids = [order.id for order in all_orders]
+        # =================================================
+        # ORDER EDIT HISTORY
+        # =================================================
+
+        order_ids = [
+            order.id for order in all_orders
+        ]
 
         if order_ids:
+
             edited_order_ids = {
                 row[0]
                 for row in db.session.query(
                     OrderEditHistory.order_id
-                ).filter(
-                    OrderEditHistory.order_id.in_(order_ids)
-                ).distinct().all()
+                )
+                .filter(
+                    OrderEditHistory.order_id.in_(
+                        order_ids
+                    )
+                )
+                .distinct()
+                .all()
             }
 
-        # ===== DETERMINE RESTAURANT ID =====
+        # =================================================
+        # RESTAURANT ID
+        # =================================================
+
         if active_orders:
-            restaurant_id = active_orders[0].restaurant.id
+
+            restaurant_id = (
+                active_orders[0].restaurant_id
+            )
 
         elif history_orders:
-            restaurant_id = history_orders[0].restaurant.id
+
+            restaurant_id = (
+                history_orders[0].restaurant_id
+            )
+
+    # =====================================================
+    # CUSTOMER-FRIENDLY ORDER STATUS
+    # Does not modify the actual database status
+    # =====================================================
+
+    active_order_views = [
+        customer_order_view(order)
+        for order in active_orders
+    ]
+
+    history_order_views = [
+        customer_order_view(order)
+        for order in history_orders
+    ]
+
+    # =====================================================
+    # RENDER
+    # =====================================================
 
     return render_template(
         "myorders.html",
-        active_orders=active_orders,
-        history_orders=history_orders,
+
+        active_orders=active_order_views,
+        history_orders=history_order_views,
+
         restaurant_id=restaurant_id,
-        edited_order_ids=edited_order_ids
-    )
+        edited_order_ids=edited_order_ids,
+        phone=phone
+
+    ), 200, {
+        "Cache-Control": "private, no-store"
+    }
 """Add these routes/helpers to your existing app.py after Order and OrderEditHistory are imported.
 If your app uses a blueprint, adapt the decorators and url_for endpoint.
 """
@@ -16539,10 +16763,30 @@ def live_track():
 
     order = Order.query.get(order_id)
     return render_template("live_track.html", order=order)
+
+  
+
 @app.route("/order/status/<int:order_id>")
 def order_status(order_id):
-    order = Order.query.get(order_id)
-    return jsonify({"status": order.status}) 
+
+    from pickup_customer_status import pickup_status_fields
+
+    order = db.session.get(Order, order_id)
+
+    if not order:
+        return jsonify({
+            "error": "Order not found"
+        }), 404
+
+    return jsonify(
+        pickup_status_fields(order)
+    ), 200, {
+        "Cache-Control": "no-store"
+    }
+
+
+
+
 def send_push(order, message):
     print("🔔 PUSH:", message)
 
@@ -19786,348 +20030,398 @@ from datetime import datetime, timedelta
 from sqlalchemy import func
 
 
+from sqlalchemy import and_, or_
+
+
+def employee_order_access_filter(employee_id):
+
+    assignments = (
+        EmployeeLocationAssignment.query
+        .filter_by(
+            employee_id=employee_id,
+            is_active=True
+        )
+        .all()
+    )
+
+    conditions = []
+
+    for assignment in assignments:
+
+        location = (assignment.location or "").strip().lower()
+
+        if not location:
+            continue
+
+        access = assignment.order_access
+
+        location_condition = (
+            func.lower(
+                func.trim(DeliveryLocationSettings.location)
+            ) == location
+        )
+
+        # EVEN ORDERS ONLY
+
+        if access == "even":
+
+            conditions.append(
+                and_(
+                    location_condition,
+                    Order.id % 2 == 0
+                )
+            )
+
+        # ODD ORDERS ONLY
+
+        elif access == "odd":
+
+            conditions.append(
+                and_(
+                    location_condition,
+                    Order.id % 2 == 1
+                )
+            )
+
+        # ALL ORDERS
+
+        elif access == "both":
+
+            conditions.append(location_condition)
+
+    # No valid permissions = no orders
+
+    if not conditions:
+        return db.false()
+
+    return or_(*conditions)
+
+"""
+RucHiGo employee dashboard backend update.
+
+Copy the imports and helper functions into app.py. Replace the existing
+employee_dashboard and employee_update_status routes, rather than adding
+duplicate Flask endpoints. Retain your existing employee_order_access_filter
+helper (location + even/odd/both), and existing app/model/service imports.
+
+Requires the employee_location_assignment.order_access migration already
+applied. No additional migration is required for this dashboard update.
+
+These are app.py replacement fragments, NOT a standalone Flask application.
+"""
+from sqlalchemy import and_, case, func
+
+
+def _employee_history_phone(value):
+    """Canonical Indian phone number, or None if it cannot be identified."""
+    digits = "".join(ch for ch in str(value or "") if ch in "0123456789")
+    if len(digits) == 10:
+        return digits
+    if len(digits) == 12 and digits.startswith("91"):
+        return digits[-10:]
+    if len(digits) == 11 and digits.startswith("0"):
+        return digits[-10:]
+    return None
+
+
+def employee_dashboard_customer_counts(orders):
+    """
+    Count placed orders by normalized mobile across RucHiGo.
+    Includes the current order and cancelled orders; excludes pending/failed
+    payment attempts. Returns only aggregate counts for the displayed orders.
+    Unknown/invalid numbers are omitted (template shows History unavailable).
+    """
+    phone_by_order = {
+        order.id: _employee_history_phone(order.phone) for order in orders
+    }
+    phones = {phone for phone in phone_by_order.values() if phone}
+    if not phones:
+        return {}
+
+    # PostgreSQL: +91, 91, leading 0 and formatted numbers match the same phone.
+    digits = func.regexp_replace(func.coalesce(Order.phone, ""), "[^0-9]", "", "g")
+    normalized_phone = case(
+        (func.length(digits) == 10, digits),
+        (and_(func.length(digits) == 12, func.left(digits, 2) == "91"), func.right(digits, 10)),
+        (and_(func.length(digits) == 11, func.left(digits, 1) == "0"), func.right(digits, 10)),
+        else_=None,
+    )
+
+    counts = dict(
+        db.session.query(normalized_phone, func.count(Order.id))
+        .filter(
+            normalized_phone.in_(phones),
+            func.lower(func.trim(func.coalesce(Order.status, ""))).notin_(
+                ["", "pending payment", "payment failed"]
+            ),
+        )
+        .group_by(normalized_phone)
+        .all()
+    )
+    return {
+        order_id: int(counts.get(phone, 0))
+        for order_id, phone in phone_by_order.items()
+        if phone
+    }
 
 
 @app.route("/employee/dashboard")
 def employee_dashboard():
-
-    # ========================================================
-    # LOGIN CHECK
-    # ========================================================
-
     if not session.get("employee_id"):
         return redirect(url_for("employee_login"))
 
-    emp = db.session.get(
-        Employee,
-        session.get("employee_id")
-    )
-
-    # ========================================================
-    # FORCE LOGOUT CHECK
-    # ========================================================
+    emp = db.session.get(Employee, session.get("employee_id"))
 
     if not emp or not emp.is_active or not emp.is_logged_in:
         session.clear()
         return redirect(url_for("employee_login"))
 
-    # ========================================================
-    # ACTIVE EMPLOYEE LOCATIONS
-    # ========================================================
+    assignments = EmployeeLocationAssignment.query.filter_by(
+        employee_id=emp.id, is_active=True
+    ).all()
 
-    assigned_locations = [
-        row[0]
-        for row in (
-            db.session.query(
-                EmployeeLocationAssignment.location
-            )
-            .filter(
-                EmployeeLocationAssignment.employee_id == emp.id,
-                EmployeeLocationAssignment.is_active.is_(True)
-            )
-            .all()
-        )
-    ]
+    assigned_locations = [assignment.location for assignment in assignments]
+    assigned_order_access = {
+        assignment.location: assignment.order_access for assignment in assignments
+    }
+    order_access_filter = employee_order_access_filter(emp.id)
 
-    # ========================================================
-    # DATES
-    # ========================================================
-
+    # Preserve existing UTC day grouping.
     today = datetime.utcnow().date()
     yesterday = today - timedelta(days=1)
-
-    today_start = datetime.combine(
-        today, datetime.min.time()
-    )
+    today_start = datetime.combine(today, datetime.min.time())
     tomorrow_start = today_start + timedelta(days=1)
-    yesterday_start = datetime.combine(
-        yesterday, datetime.min.time()
-    )
-
-    # ========================================================
-    # PAGINATION
-    # ========================================================
+    yesterday_start = datetime.combine(yesterday, datetime.min.time())
 
     PER_PAGE = 10
-
-    today_page = max(
-        1, request.args.get("today_page", 1, type=int)
-    )
-    yesterday_page = max(
-        1, request.args.get("yesterday_page", 1, type=int)
-    )
-    older_page = max(
-        1, request.args.get("older_page", 1, type=int)
-    )
-
-    # ========================================================
-    # ORDER STATUSES
-    # ========================================================
+    today_page = max(1, request.args.get("today_page", 1, type=int))
+    yesterday_page = max(1, request.args.get("yesterday_page", 1, type=int))
+    older_page = max(1, request.args.get("older_page", 1, type=int))
 
     allowed_statuses = [
-        "Pending Payment",
-        "Assignment Pending",
-        "Pending",
-        "Accepted",
-        "Preparing",
-        "Ready",
-        "Out for Delivery",
-        "Started",
-        "Delivered",
-        "Cancelled"
+        "Pending Payment", "Assignment Pending", "Pending", "Accepted",
+        "Preparing", "Ready", "Out for Delivery", "Picked Up", "Started",
+        "Delivered", "Cancelled",
     ]
-
     active_statuses = [
-        "Assignment Pending",
-        "Accepted",
-        "Preparing",
-        "Ready",
-        "Out for Delivery",
-        "Started"
+        "Assignment Pending", "Accepted", "Preparing", "Ready",
+        "Out for Delivery", "Picked Up", "Started",
     ]
-
-    # ========================================================
-    # COMMON ORDER OPTIONS
-    # ========================================================
-
     order_options = [
         db.joinedload(Order.restaurant),
         db.joinedload(Order.items),
-        db.joinedload(Order.delivery_person)
+        db.joinedload(Order.delivery_person),
     ]
 
-    # ========================================================
-    # LOCATION-WISE BASE QUERY
-    #
-    # Assumes:
-    # 1. Order.restaurant is a SQLAlchemy relationship.
-    # 2. Restaurant.location stores the order's relevant area.
-    # ========================================================
-
-    def location_order_query():
-        query = (
+    def permitted_order_query():
+        return (
             Order.query
             .join(Order.restaurant)
-            .filter(
-                Order.status.in_(allowed_statuses)
-            )
-        )
-
-        if not assigned_locations:
-            return query.filter(db.false())
-
-        # Match employee's assigned location names against
-        # DeliveryLocationSettings, not Restaurant.location.
-        return (
-            query
             .join(
                 DeliveryLocationSettings,
-                Restaurant.delivery_location_id
-                == DeliveryLocationSettings.id
+                Restaurant.delivery_location_id == DeliveryLocationSettings.id,
             )
-            .filter(
-                func.lower(
-                    func.trim(DeliveryLocationSettings.location)
-                ).in_([
-                    location.strip().lower()
-                    for location in assigned_locations
-                    if location and location.strip()
-                ])
-            )
+            .filter(order_access_filter)
         )
 
-    # ========================================================
-    # TODAY ORDERS
-    # ========================================================
+    def location_order_query():
+        return permitted_order_query().filter(Order.status.in_(allowed_statuses))
+
+    # Stable high-water mark for alerts: independent of status or pagination.
+    # All permitted order records are considered, including payment-pending
+    # records, so changing an existing status cannot create a false new alert.
+    latest_permitted_order_id = int(
+        permitted_order_query().with_entities(func.max(Order.id)).scalar() or 0
+    )
 
     today_pagination = (
         location_order_query()
-        .filter(
-            Order.created_at >= today_start,
-            Order.created_at < tomorrow_start
-        )
+        .filter(Order.created_at >= today_start, Order.created_at < tomorrow_start)
         .options(*order_options)
-        .order_by(Order.created_at.desc())
-        .paginate(
-            page=today_page,
-            per_page=PER_PAGE,
-            error_out=False
-        )
+        .order_by(Order.created_at.desc(), Order.id.desc())
+        .paginate(page=today_page, per_page=PER_PAGE, error_out=False)
+    )
+    yesterday_pagination = (
+        location_order_query()
+        .filter(Order.created_at >= yesterday_start, Order.created_at < today_start)
+        .options(*order_options)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+        .paginate(page=yesterday_page, per_page=PER_PAGE, error_out=False)
+    )
+    older_pagination = (
+        location_order_query()
+        .filter(Order.created_at < yesterday_start)
+        .options(*order_options)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+        .paginate(page=older_page, per_page=PER_PAGE, error_out=False)
     )
 
     today_orders = today_pagination.items
-
-    for order in today_orders:
-        order.day_category = "Today"
-
-    # ========================================================
-    # YESTERDAY ORDERS
-    # ========================================================
-
-    yesterday_pagination = (
-        location_order_query()
-        .filter(
-            Order.created_at >= yesterday_start,
-            Order.created_at < today_start
-        )
-        .options(*order_options)
-        .order_by(Order.created_at.desc())
-        .paginate(
-            page=yesterday_page,
-            per_page=PER_PAGE,
-            error_out=False
-        )
-    )
-
     yesterday_orders = yesterday_pagination.items
-
-    for order in yesterday_orders:
-        order.day_category = "Yesterday"
-
-    # ========================================================
-    # OLDER ORDERS
-    # ========================================================
-
-    older_pagination = (
-        location_order_query()
-        .filter(
-            Order.created_at < yesterday_start
-        )
-        .options(*order_options)
-        .order_by(Order.created_at.desc())
-        .paginate(
-            page=older_page,
-            per_page=PER_PAGE,
-            error_out=False
-        )
-    )
-
     older_orders = older_pagination.items
+    for day_category, section in (
+        ("Today", today_orders), ("Yesterday", yesterday_orders), ("Older", older_orders)
+    ):
+        for order in section:
+            order.day_category = day_category
 
-    for order in older_orders:
-        order.day_category = "Older"
+    orders = today_orders + yesterday_orders + older_orders
 
-    # ========================================================
-    # COMBINED DISPLAY ORDERS
-    # ========================================================
-
-    orders = (
-        today_orders
-        + yesterday_orders
-        + older_orders
-    )
-
-    # ========================================================
-    # TODAY STATISTICS
-    # All orders matching assigned locations
-    # ========================================================
+    # Counts across all dates/locations, not only the employee's 30 visible rows.
+    # No extra customer order details are returned to the employee.
+    customer_order_counts = employee_dashboard_customer_counts(orders)
 
     today_all_orders = (
         location_order_query()
-        .filter(
-            Order.created_at >= today_start,
-            Order.created_at < tomorrow_start
-        )
-        .options(
-            db.joinedload(Order.items)
-        )
+        .filter(Order.created_at >= today_start, Order.created_at < tomorrow_start)
+        .options(db.joinedload(Order.items))
         .all()
     )
-
-    delivered_orders = [
-        order
-        for order in today_all_orders
-        if order.status == "Delivered"
-    ]
-
-    # ========================================================
-    # LOCATION-WISE STATS
-    # ========================================================
+    delivered_orders = [order for order in today_all_orders if order.status == "Delivered"]
 
     stats = {
         "today_orders": len(today_all_orders),
-
         "today_delivered": len(delivered_orders),
-
-        "today_cancelled": sum(
-            1 for order in today_all_orders
-            if order.status == "Cancelled"
-        ),
-
-        "today_payment_pending": sum(
-            1 for order in today_all_orders
-            if order.status == "Pending Payment"
-        ),
-
-        "today_assignment_pending": sum(
-            1 for order in today_all_orders
-            if order.status == "Assignment Pending"
-        ),
-
-        "today_pending": sum(
-            1 for order in today_all_orders
-            if order.status == "Pending"
-        ),
-
-        "today_active": sum(
-            1 for order in today_all_orders
-            if order.status in active_statuses
-        ),
-
-        "today_revenue": sum(
-            order.final_total or 0
-            for order in delivered_orders
-        ),
-
-        "today_delivery_charges": sum(
-            order.delivery_charge or 0
-            for order in delivered_orders
-        ),
-
-        "today_items": sum(
-            sum(item.quantity for item in order.items)
-            for order in delivered_orders
-        )
+        "today_cancelled": sum(order.status == "Cancelled" for order in today_all_orders),
+        "today_payment_pending": sum(order.status == "Pending Payment" for order in today_all_orders),
+        "today_assignment_pending": sum(order.status == "Assignment Pending" for order in today_all_orders),
+        "today_pending": sum(order.status == "Pending" for order in today_all_orders),
+        "today_active": sum(order.status in active_statuses for order in today_all_orders),
+        "today_revenue": sum(order.final_total or 0 for order in delivered_orders),
+        "today_delivery_charges": sum(order.delivery_charge or 0 for order in delivered_orders),
+        "today_items": sum(sum(item.quantity for item in order.items) for order in delivered_orders),
     }
-
-    # ========================================================
-    # OTHER DASHBOARD DATA
-    # ========================================================
-
     restaurants = Restaurant.query.all()
-
-    delivery_persons = (
-        DeliveryPerson.query
-        .order_by(DeliveryPerson.name)
-        .all()
-    )
-
-    # ========================================================
-    # RENDER
-    # ========================================================
+    delivery_persons = DeliveryPerson.query.order_by(DeliveryPerson.name).all()
 
     return render_template(
         "employee_dashboard.html",
-
         orders=orders,
-
         today_orders=today_orders,
         yesterday_orders=yesterday_orders,
         older_orders=older_orders,
-
         today_pagination=today_pagination,
         yesterday_pagination=yesterday_pagination,
         older_pagination=older_pagination,
-
         delivery_persons=delivery_persons,
         stats=stats,
         restaurants=restaurants,
         employee=emp,
         timedelta=timedelta,
-
-        # New location data for the template
-        assigned_locations=assigned_locations
+        assigned_locations=assigned_locations,
+        assigned_order_access=assigned_order_access,
+        latest_permitted_order_id=latest_permitted_order_id,
+        customer_order_counts=customer_order_counts,
     )
+
+
+@app.route("/employee/update-status/<int:order_id>", methods=["POST"])
+def employee_update_status(order_id):
+    employee_id = session.get("employee_id")
+    if not employee_id:
+        return jsonify(success=False, error="Not logged in"), 401
+    emp = db.session.get(Employee, employee_id)
+    if not emp or not emp.is_active or not emp.is_logged_in:
+        session.clear()
+        return jsonify(success=False, error="Session expired. Please login again."), 401
+
+    allowed_statuses = {
+        "pending": "Pending", "accepted": "Accepted", "preparing": "Preparing",
+        "ready": "Ready", "out for delivery": "Out for Delivery",
+        "picked up": "Picked Up", "started": "Started", "delivered": "Delivered",
+        "cancelled": "Cancelled", "rejected": "Rejected",
+        "customer not available": "Customer Not Available",
+    }
+    status = allowed_statuses.get((request.form.get("status") or "").strip().lower())
+    if not status:
+        return jsonify(success=False, error="Invalid order status"), 400
+
+    access_filter = employee_order_access_filter(emp.id)
+    order = (
+        Order.query
+        .join(Order.restaurant)
+        .join(
+            DeliveryLocationSettings,
+            Restaurant.delivery_location_id == DeliveryLocationSettings.id,
+        )
+        .filter(Order.id == order_id, access_filter)
+        .with_for_update(of=Order)
+        .first()
+    )
+    if not order:
+        db.session.rollback()
+        return jsonify(success=False, error="Order not found or access denied."), 403
+
+    old = (order.status or "").strip().lower()
+
+    # Prevent overwriting a status changed by another employee or rider after
+    # the dashboard loaded. The updated template always supplies expected_status.
+    expected_status = request.form.get("expected_status")
+    if expected_status is not None and expected_status.strip().lower() != old:
+        current = order.status
+        db.session.rollback()
+        return jsonify(
+            success=False,
+            error=f"Order changed to {current}. Review the latest status before updating.",
+            new_status=current,
+        ), 409
+
+    pickup_state = (getattr(order, "pickup_status", "") or "").strip().lower()
+    pickup_confirmed = pickup_state in {"qr_verified", "restaurant_confirmed", "picked_up"}
+    if old in ("delivered", "completed", "cancelled", "canceled", "picked up", "started") or pickup_confirmed:
+        db.session.rollback()
+        return jsonify(success=False, error="Order locked or rider-controlled"), 409
+    if old == status.lower():
+        db.session.rollback()
+        return jsonify(success=False, error="Order already has this status")
+    if status == "Ready" and old in ("assignment pending", "out for delivery", "picked up", "started"):
+        db.session.rollback()
+        return jsonify(success=False, error="Delivery already in progress")
+
+    order.status = status
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Employee update failed for %s", order_id)
+        return jsonify(success=False, error="Unable to update order"), 500
+
+    def emit_status(value):
+        try:
+            socketio.emit(
+                "order_status_update",
+                dict(order_id=order_id, public_order_id=order.order_id, status=value),
+                room=f"order_{order_id}",
+            )
+        except Exception:
+            app.logger.exception("Employee socket error")
+
+    emit_status(status)
+    try:
+        send_whatsapp_order_update(order=order, status_text=status)
+    except Exception:
+        app.logger.exception("Employee WhatsApp error")
+        db.session.rollback()
+
+    offered = False
+    if status == "Ready":
+        try:
+            from dispatch_service import auto_assign_order
+            offered = bool(auto_assign_order(order))
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Dispatch failed for %s", order_id)
+        db.session.refresh(order)
+        if order.status != status:
+            emit_status(order.status)
+
+    return jsonify(
+        success=True,
+        new_status=order.status,
+        dispatch_triggered=status == "Ready",
+        offer_created=offered,
+    )
+
 
 @app.route("/employee/api/order-location-search")
 def employee_order_location_search():
@@ -20323,59 +20617,6 @@ def employee_auto_accepted(order):
         assigned_at=order.assigned_at, status="Accepted"
     ).with_entities(Attempt.id).first() is not None
 
-
-@app.route("/employee/update-status/<int:order_id>", methods=["POST"])
-def employee_update_status(order_id):
-    if not session.get("employee_id"):
-        return jsonify(success=False, error="Not logged in"), 401
-    status = (request.form.get("status") or "").strip()
-    if not status:
-        return jsonify(success=False, error="No status provided")
-    if status.lower() == "ready":
-        status = "Ready"
-    order = Order.query.filter_by(id=order_id).with_for_update().first_or_404()
-    old = (order.status or "").strip().lower()
-    if old in ("delivered", "cancelled"):
-        return jsonify(success=False, error="Order locked")
-    if old == status.lower():
-        return jsonify(success=False, error="Order already has this status")
-    if status == "Ready" and old in ("assignment pending", "out for delivery", "started"):
-        return jsonify(success=False, error="Delivery already in progress")
-    order.status = status
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        app.logger.exception("Employee update failed for %s", order_id)
-        return jsonify(success=False, error="Unable to update order"), 500
-
-    def emit_status(value):
-        try:
-            socketio.emit("order_status_update", dict(order_id=order_id,
-                public_order_id=order.order_id, status=value), room=f"order_{order_id}")
-        except Exception:
-            app.logger.exception("Employee socket error")
-
-    emit_status(status)
-    try:
-        send_whatsapp_order_update(order=order, status_text=status)
-    except Exception:
-        app.logger.exception("Employee WhatsApp error")
-        db.session.rollback()
-
-    offered = False
-    if status == "Ready":
-        try:
-            from dispatch_service import auto_assign_order
-            offered = bool(auto_assign_order(order))
-        except Exception:
-            db.session.rollback()
-            app.logger.exception("Dispatch failed for %s", order_id)
-        db.session.refresh(order)
-        if order.status != status:
-            emit_status(order.status)
-    return jsonify(success=True, new_status=order.status,
-                   dispatch_triggered=status == "Ready", offer_created=offered)
 
 # ============================================================
 # EMPLOYEE ASSIGN DELIVERY PERSON
@@ -20867,14 +21108,40 @@ def employee_orders_json():
 
     return {"orders": data} 
 
+VALID_EMPLOYEE_ORDER_ACCESS = {"even", "odd", "both"}
+
+
+def get_employee_location_permissions(selected_locations):
+
+    permissions = {}
+
+    for location in selected_locations:
+
+        access = (
+            request.form.get(f"order_access[{location}]")
+            or ""
+        ).strip().lower()
+
+        if access not in VALID_EMPLOYEE_ORDER_ACCESS:
+            raise ValueError(
+                f"Invalid order access for {location}."
+            )
+
+        permissions[location] = access
+
+    return permissions 
 
 
 @app.route("/admin/employees", methods=["GET", "POST"])
 def admin_employees():
+
     if not session.get("admin_logged_in"):
         return redirect(url_for("admin_login"))
 
-    # Always load locations from the database
+    # =====================================================
+    # LOAD LOCATIONS
+    # =====================================================
+
     locations = [
         row[0].strip()
         for row in (
@@ -20890,7 +21157,14 @@ def admin_employees():
         if row[0] and row[0].strip()
     ]
 
+    locations = list(dict.fromkeys(locations))
+
+    # =====================================================
+    # CREATE EMPLOYEE
+    # =====================================================
+
     if request.method == "POST":
+
         name = (request.form.get("name") or "").strip()
         phone = (request.form.get("phone") or "").strip()
         role = (request.form.get("role") or "staff").strip()
@@ -20905,23 +21179,53 @@ def admin_employees():
             flash("Name and phone are required.", "error")
             return redirect(url_for("admin_employees"))
 
+        if role not in {
+            "staff",
+            "manager",
+            "supervisor",
+            "accountant",
+            "delivery"
+        }:
+            flash("Invalid employee role.", "error")
+            return redirect(url_for("admin_employees"))
+
         if not selected_locations:
             flash("Select at least one location.", "error")
             return redirect(url_for("admin_employees"))
 
-        existing = Employee.query.filter_by(phone=phone).first()
+        existing = Employee.query.filter_by(
+            phone=phone
+        ).first()
 
         if existing:
             flash("Employee already exists.", "error")
             return redirect(url_for("admin_employees"))
 
-        valid_locations = set(locations)
-
-        if not set(selected_locations).issubset(valid_locations):
+        if not set(selected_locations).issubset(set(locations)):
             flash("Invalid location selection.", "error")
             return redirect(url_for("admin_employees"))
 
+        # =================================================
+        # VALIDATE ORDER ACCESS
+        # =================================================
+
         try:
+            location_permissions = (
+                get_employee_location_permissions(
+                    selected_locations
+                )
+            )
+
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("admin_employees"))
+
+        # =================================================
+        # SAVE EMPLOYEE
+        # =================================================
+
+        try:
+
             emp = Employee(
                 name=name,
                 phone=phone,
@@ -20933,23 +21237,41 @@ def admin_employees():
             db.session.flush()
 
             for location in selected_locations:
+
                 db.session.add(
                     EmployeeLocationAssignment(
                         employee_id=emp.id,
                         location=location,
+                        order_access=location_permissions[location],
                         is_active=True
                     )
                 )
 
             db.session.commit()
-            flash("Employee created with assigned locations.", "success")
+
+            flash(
+                "Employee created with location and order permissions.",
+                "success"
+            )
 
         except Exception:
+
             db.session.rollback()
-            app.logger.exception("Employee creation failed")
-            flash("Unable to create employee.", "error")
+
+            app.logger.exception(
+                "Employee creation failed"
+            )
+
+            flash(
+                "Unable to create employee.",
+                "error"
+            )
 
         return redirect(url_for("admin_employees"))
+
+    # =====================================================
+    # LOAD EMPLOYEES
+    # =====================================================
 
     employees = Employee.query.order_by(
         Employee.id.desc()
@@ -20960,18 +21282,25 @@ def admin_employees():
     ).all()
 
     employee_locations = {}
+    employee_order_access = {}
 
     for assignment in assignments:
+
         employee_locations.setdefault(
             assignment.employee_id, []
         ).append(assignment.location)
+
+        employee_order_access.setdefault(
+            assignment.employee_id, {}
+        )[assignment.location] = assignment.order_access
 
     return render_template(
         "admin_employees.html",
         employees=employees,
         locations=locations,
-        employee_locations=employee_locations
-    )
+        employee_locations=employee_locations,
+        employee_order_access=employee_order_access
+    ) 
 
 
 @app.route(
@@ -20979,6 +21308,7 @@ def admin_employees():
     methods=["GET", "POST"]
 )
 def admin_employee_locations(employee_id):
+
     if not session.get("admin_logged_in"):
         return redirect(url_for("admin_login"))
 
@@ -20987,6 +21317,10 @@ def admin_employee_locations(employee_id):
     if not emp:
         flash("Employee not found.", "error")
         return redirect(url_for("admin_employees"))
+
+    # =====================================================
+    # LOAD AVAILABLE LOCATIONS
+    # =====================================================
 
     locations = [
         row[0].strip()
@@ -21003,7 +21337,14 @@ def admin_employee_locations(employee_id):
         if row[0] and row[0].strip()
     ]
 
+    locations = list(dict.fromkeys(locations))
+
+    # =====================================================
+    # UPDATE LOCATION PERMISSIONS
+    # =====================================================
+
     if request.method == "POST":
+
         selected_locations = list(dict.fromkeys(
             value.strip()
             for value in request.form.getlist("locations")
@@ -21011,7 +21352,9 @@ def admin_employee_locations(employee_id):
         ))
 
         if not set(selected_locations).issubset(set(locations)):
+
             flash("Invalid location selection.", "error")
+
             return redirect(
                 url_for(
                     "admin_employee_locations",
@@ -21020,59 +21363,125 @@ def admin_employee_locations(employee_id):
             )
 
         try:
-            # Deactivate previous assignments rather than deleting them.
-            # This preserves assignment history.
-            EmployeeLocationAssignment.query.filter_by(
-                employee_id=emp.id,
-                is_active=True
-            ).update(
-                {"is_active": False},
-                synchronize_session=False
+
+            location_permissions = (
+                get_employee_location_permissions(
+                    selected_locations
+                )
             )
 
-            # Reactivate an existing assignment or create a new one.
+        except ValueError as exc:
+
+            flash(str(exc), "error")
+
+            return redirect(
+                url_for(
+                    "admin_employee_locations",
+                    employee_id=employee_id
+                )
+            )
+
+        try:
+
+            # Load existing assignments
+
+            assignments = (
+                EmployeeLocationAssignment.query
+                .filter_by(employee_id=emp.id)
+                .all()
+            )
+
+            existing_assignments = {
+                assignment.location: assignment
+                for assignment in assignments
+            }
+
+            # Deactivate removed locations
+
+            for assignment in assignments:
+
+                if assignment.location not in selected_locations:
+                    assignment.is_active = False
+
+            # Update or create selected locations
+
             for location in selected_locations:
-                assignment = EmployeeLocationAssignment.query.filter_by(
-                    employee_id=emp.id,
-                    location=location
-                ).first()
+
+                access = location_permissions[location]
+
+                assignment = existing_assignments.get(location)
 
                 if assignment:
+
                     assignment.is_active = True
+                    assignment.order_access = access
                     assignment.assigned_at = datetime.utcnow()
+
                 else:
+
                     db.session.add(
                         EmployeeLocationAssignment(
                             employee_id=emp.id,
                             location=location,
+                            order_access=access,
                             is_active=True
                         )
                     )
 
             db.session.commit()
-            flash("Employee locations updated.", "success")
+
+            flash(
+                "Employee locations and order permissions updated.",
+                "success"
+            )
 
         except Exception:
+
             db.session.rollback()
-            app.logger.exception("Location assignment update failed")
-            flash("Unable to update locations.", "error")
+
+            app.logger.exception(
+                "Location assignment update failed"
+            )
+
+            flash(
+                "Unable to update locations.",
+                "error"
+            )
 
         return redirect(url_for("admin_employees"))
 
-    current_locations = [
-        assignment.location
-        for assignment in EmployeeLocationAssignment.query.filter_by(
+    # =====================================================
+    # LOAD CURRENT PERMISSIONS
+    # =====================================================
+
+    assignments = (
+        EmployeeLocationAssignment.query
+        .filter_by(
             employee_id=emp.id,
             is_active=True
-        ).all()
+        )
+        .all()
+    )
+
+    current_locations = [
+        assignment.location
+        for assignment in assignments
     ]
+
+    current_order_access = {
+        assignment.location: assignment.order_access
+        for assignment in assignments
+    }
 
     return render_template(
         "admin_employee_locations.html",
         employee=emp,
         locations=locations,
-        current_locations=current_locations
+        current_locations=current_locations,
+        current_order_access=current_order_access
     )
+
+
 
 @app.route("/admin/delete-employee/<int:id>")
 def delete_employee(id):
@@ -43415,10 +43824,24 @@ match_food_image = register_food_image_library(
     type_field="item_type"
 )
 
+from restaurant_partner_web import restaurant_partner_web_bp
 
+app.register_blueprint(restaurant_partner_web_bp)
 # ============================================================
 # RUCHIGO AI/ML API REGISTRATION
 # ============================================================
+from admin_customer_order_history import register_admin_customer_order_history
+
+register_admin_customer_order_history(app, db, Order)
+
+
+
+
+from admin_restaurant_commissions import admin_commissions_bp
+
+
+app.register_blueprint(admin_commissions_bp)
+
 
 from ai_ml_routes import register_ai_ml_routes
 

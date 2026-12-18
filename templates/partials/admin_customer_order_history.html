@@ -1,0 +1,10 @@
+{# A shared badge for the desktop and mobile order-number cells. #}
+{% set customer_order_count = (rg_customer_counts|default({})).get(order.id) %}
+{% set history_order_state = order.status|default('', true)|trim|lower %}
+{% if customer_order_count is none %}
+    <span class="rg-customer-history rg-history-unknown" title="No valid mobile number or customer history is not available">History unavailable</span>
+{% elif customer_order_count == 0 or (customer_order_count == 1 and history_order_state not in ['', 'pending payment', 'payment failed']) %}
+    <span class="rg-customer-history rg-history-new" title="Total placed orders across RucHiGo, including the current placed order">NEW CUSTOMER<span class="rg-history-count">{{ customer_order_count }} {{ 'order' if customer_order_count == 1 else 'orders' }}</span></span>
+{% else %}
+    <span class="rg-customer-history rg-history-existing" title="Total placed orders across RucHiGo, including the current placed order">{{ customer_order_count }} {{ 'order' if customer_order_count == 1 else 'orders' }} placed</span>
+{% endif %}
