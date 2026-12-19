@@ -5713,17 +5713,22 @@ def api_app_home():
     # SERIALIZERS
     # --------------------------------------------------------
 
+    from home_payload_optimization import (
+        resolve_category_image, compact_home_payload, compress_public_home,
+    )
+    category_image_cache = {}
+
     def category_json(category):
-
-        image_url = None
-
-        if getattr(category, "image", None):
-
-            image_url = url_for(
-                "static",
-                filename=category.image,
-                _external=False
-            )
+        image_url = resolve_category_image(
+            category.id,
+            getattr(category, "name", None),
+            getattr(category, "image", None),
+            static_root=app.static_folder,
+            build_url=lambda filename: url_for(
+                "static", filename=filename, _external=False
+            ),
+            cache=category_image_cache,
+        )
 
         return {
             "id": category.id,
@@ -5743,6 +5748,7 @@ def api_app_home():
             ),
 
             "image_url": image_url,
+            "image_resolved": True,
 
             "section": (
                 getattr(
@@ -7447,8 +7453,16 @@ def api_app_home():
             pending_payment_order,
     }
 
+    # Only a client that requested compact_v1 receives store references.
+    if request.args.get("home_payload") == "compact_v1":
+        response_data, compact_refs = compact_home_payload(response_data)
+        print(f"[HOME WIRE PERF] compact_refs={compact_refs}")
+
     result = jsonify(
         response_data
+    )
+    result = compress_public_home(
+        result, request, authenticated=current_user.is_authenticated,
     )
 
     print(
@@ -16811,6 +16825,19 @@ def server_error(e):
 
 @app.errorhandler(404)
 def page_not_found(e):
+    # Missing images are not promotions pages. Return a real 404 so clients
+    # never try to decode a redirected HTML page as an image.
+    if request.path.startswith("/static/"):
+        return "", 404, {"Cache-Control": "no-store"}
+
+    # Restore the original intended API 404 contract without changing any
+    # existing successful routes or the normal website page redirect.
+    if request.path.startswith("/api/"):
+        return jsonify({
+            "success": False,
+            "message": "API endpoint not found",
+            "path": request.path,
+        }), 404
     return redirect(url_for("promotions"))
 
 @app.route("/promotions")
