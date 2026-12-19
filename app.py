@@ -44016,6 +44016,14 @@ register_ai_ml_routes(
     app,
     get_authenticated_customer
 )
+
+# Optional read-only ML cache warm-up for actual app traffic, per worker.
+# No model building on module import or inside flask shell startup.
+try:
+    from ai_ml.model_cache import register_ml_cache_warmup
+    register_ml_cache_warmup(app)
+except Exception:
+    app.logger.exception("Optional ML cache warm-up registration failed")
 # RUCHIGO_RESTAURANT_SETTINGS_V1
 if __name__ == "__main__":
 
