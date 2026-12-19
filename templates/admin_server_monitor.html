@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<title>RucHiGo · Server Monitor</title>
+<style>
+:root{color-scheme:light;--ink:#10243b;--muted:#64748b;--blue:#125dbe;--green:#16804e;--line:#e0e7f0;--bg:#f5f8fc;--red:#b42318;--amber:#a16207}
+*{box-sizing:border-box}body{margin:0;font:14px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:9} .nav{max-width:1500px;margin:auto;display:flex;align-items:center;gap:16px;padding:16px 28px}
+.brand{font-weight:850;font-size:21px;letter-spacing:-.8px;color:var(--blue);text-decoration:none}.brand span{color:#1a9b57}.navline{color:var(--muted);border-left:1px solid var(--line);padding-left:16px}
+nav{margin-left:auto;display:flex;align-items:center;gap:12px}a{color:var(--blue)}main{max-width:1500px;padding:26px 28px 40px;margin:auto}
+.hero{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:22px}.hero h1{font-size:28px;letter-spacing:-1px;margin:0}.hero p{margin:3px 0;color:var(--muted)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,select,input{font:inherit;border:1px solid var(--line);background:white;border-radius:8px;padding:9px 13px;color:var(--ink)}button{cursor:pointer;font-weight:650}button:hover{border-color:var(--blue)}button:disabled{opacity:.55;cursor:wait}button.primary{background:var(--blue);color:white;border-color:var(--blue)}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:20px;font-size:12px;font-weight:700;background:#eaf0f6;color:var(--muted)}.pill.good{background:#e6f6ed;color:var(--green)}.pill.warn{background:#fff4dc;color:var(--amber)}.pill.bad{background:#fee7e7;color:var(--red)}.pill:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.notice{background:#e9f2fd;border:1px solid #d3e5fc;border-radius:10px;padding:11px 14px;margin-bottom:17px;color:#255377}.notice.bad{color:var(--red);background:#ffeded;border-color:#fecaca}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 20px}.metric,.panel{border:1px solid var(--line);background:#fff;border-radius:13px;box-shadow:0 2px 6px #1d335b06}.metric{min-height:116px;padding:15px 17px}.label{font-size:12px;color:var(--muted);font-weight:650}.number{display:block;font:750 27px/1.25 system-ui;letter-spacing:-.8px;margin:7px 0}.number.good{color:var(--green)}.number.warn{color:var(--amber)}.number.bad{color:var(--red)}.sub{font-size:12px;color:var(--muted)}
+.sectiontitle{font-weight:750;font-size:16px;margin:0 0 9px}.layout{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;margin:0 0 20px}.panel{padding:18px;min-width:0;margin-bottom:14px}.layout .panel{margin:0}.panelhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.panel h2{font-size:16px;margin:0;letter-spacing:-.15px}.panel p{color:var(--muted);margin:3px 0 12px;font-size:12px}.chart{width:100%;display:block;height:228px}.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}.dot.avg{background:#1265c8}.dot.p95{background:#e38c21}
+.tablewrap{overflow:auto;max-height:550px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:13px}th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px;font-weight:650;background:#f6f8fb;position:sticky;top:0}td,th{padding:10px 11px;border-bottom:1px solid #edf1f6}td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:135px}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}.filter{min-width:180px;max-width:100%;width:280px}.workergrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px}.worker{border:1px solid var(--line);border-radius:10px;padding:13px}.worker h3{font-size:14px;margin:0 0 8px}.kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #f0f3f7;font-size:12px}.kv:last-child{border:0}.kv span{color:var(--muted)}.kv strong{text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.muted{color:var(--muted)}.bar{height:5px;background:#eaf0f7;border-radius:4px;overflow:hidden;margin-top:8px}.bar i{height:100%;display:block;background:var(--blue);width:0;transition:width .3s}.goodtext{color:var(--green)}.warntext{color:var(--amber)}.badtext{color:var(--red)}.foot{font-size:12px;color:var(--muted);max-width:950px;margin:15px 0}.empty{padding:17px;color:var(--muted)}
+@media(max-width:1000px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:1fr}}@media(max-width:570px){main{padding:17px 12px}.nav{padding:11px 12px;gap:7px}.navline{display:none}nav{gap:6px}nav a{font-size:12px}.hero h1{font-size:24px}.metric{padding:12px;min-height:94px}.number{font-size:22px}.panel{padding:12px}.metrics{gap:8px}.actions{width:100%}.filter{width:100%}.chart{height:200px}}
+</style>
+</head>
+<body>
+<header><div class="nav"><a class="brand" href="{{ url_for('admin_dashboard') }}">RucHi<span>Go</span></a><span class="navline">Operations</span><nav><a href="{{ url_for('admin_dashboard') }}">Back to admin</a><span id="live" class="pill">Connecting</span></nav></div></header>
+<main>
+<div class="hero"><div><h1>Server monitor</h1><p id="last">Waiting for the first live snapshot…</p></div><div class="actions"><button id="pause" type="button">Pause</button><button id="refresh" type="button" class="primary">Refresh now</button></div></div>
+<div id="notice" class="notice" role="status">Monitoring the current backend container. Rolling 15-minute statistics; worker samples update roughly every 10 seconds.</div>
+<div class="metrics">
+<div class="metric"><span class="label">Completed requests · 15 min</span><strong id="requests" class="number">—</strong><span id="rate" class="sub">—</span></div>
+<div class="metric"><span class="label">Average response</span><strong id="avg" class="number">—</strong><span id="p95" class="sub">P95 upper estimate —</span></div>
+<div class="metric"><span class="label">HTTP 5xx rate</span><strong id="errors" class="number">—</strong><span id="errcount" class="sub">—</span></div>
+<div class="metric"><span class="label">Active requests (sampled)</span><strong id="active" class="number">—</strong><span id="observed" class="sub">—</span></div>
+<div class="metric"><span class="label">Container CPU / quota</span><strong id="cpu" class="number">—</strong><span id="cores" class="sub">—</span><div class="bar"><i id="cpubar"></i></div></div>
+<div class="metric"><span class="label">Container RAM / limit</span><strong id="ram" class="number">—</strong><span id="rambytes" class="sub">—</span><div class="bar"><i id="rambar"></i></div></div>
+<div class="metric"><span class="label">Database query average</span><strong id="dbavg" class="number">—</strong><span id="dbcount" class="sub">—</span></div>
+<div class="metric"><span class="label">Food homepage average</span><strong id="food" class="number">—</strong><span id="foodp95" class="sub">P95 upper estimate —</span></div>
+</div>
+<section class="panel"><div class="panelhead"><h2>Threshold alerts</h2><span class="sub">On-screen only</span></div><div id="alerts" role="status" class="sub">Waiting for observations…</div></section>
+<div class="layout">
+<section class="panel"><div class="panelhead"><h2>Response latency</h2><div class="legend"><span><i class="dot avg"></i>Average</span><span><i class="dot p95"></i>P95 upper estimate</span></div></div><canvas class="chart" id="chart" aria-label="Average and estimated p95 request latency by minute" role="img"></canvas><p id="chartinfo">No request data yet.</p></section>
+<section class="panel"><h2>Service performance</h2><p>Grouped by registered route, not customer identity.</p><div class="tablewrap"><table><thead><tr><th>Service</th><th class="num">Requests</th><th class="num">Avg</th><th class="num">5xx</th></tr></thead><tbody id="groups"><tr><td colspan="4">Waiting for data…</td></tr></tbody></table></div></section>
+</div>
+<section class="panel"><div class="panelhead"><h2>Endpoints</h2><input id="search" type="search" class="filter" placeholder="Filter routes…" aria-label="Filter API routes"></div><p>Up to 100 slowest observed route patterns. No IDs, query strings or request bodies are collected.</p><div class="tablewrap"><table><thead><tr><th>Endpoint</th><th class="num">Requests</th><th class="num">Average</th><th class="num">P95 est.</th><th class="num">Max</th><th class="num">4xx</th><th class="num">5xx</th></tr></thead><tbody id="routes"><tr><td colspan="7">Waiting for data…</td></tr></tbody></table></div></section>
+<section class="panel"><div class="panelhead"><h2>Workers &amp; ML cache</h2><span id="workerslabel" class="sub">—</span></div><p>Worker observations are not a required-worker inventory. Cache counters are per worker since its last cache initialization or clear.</p><div class="workergrid" id="workers"><span class="muted">No worker samples yet.</span></div></section>
+<section class="panel"><div class="panelhead"><h2>Database &amp; order operations</h2><button id="probe" type="button" class="primary">Run read-only checks</button></div><p>On demand only. Counts are indicative and include any test orders in the database. No payment, order or notification records are changed.</p><div id="probeStatus" class="sub" role="status">No database probe has been run.</div><div class="workergrid" id="operations"></div></section>
+<section class="panel"><h2>Provider &amp; ML helper outcomes</h2><p>Passive observations of selected existing provider and ML functions. ML success means a result was returned, not that its prediction was accurate. A WhatsApp/FCM success is provider acceptance or the helper reporting success, not proof of delivery. Razorpay false results may be unpaid/pending and are unknown rather than errors.</p><div class="tablewrap"><table><thead><tr><th>Observed helper</th><th class="num">Calls</th><th class="num">Success</th><th class="num">Failure</th><th class="num">Unknown</th><th class="num">Avg</th></tr></thead><tbody id="integrations"><tr><td colspan="6">Waiting for data…</td></tr></tbody></table></div></section>
+<div class="foot">History is temporary and scoped to this container; separate Railway replicas are not combined. HTTP timers exclude static files, dashboard polls, network transfer, browser/Flutter rendering and Socket.IO events. SQL time measures cursor execution, not all ORM or connection wait time. Actual online customer sessions, push delivery receipts, external uptime, billing, ETA prediction accuracy and uninstrumented background jobs require additional telemetry.</div>
+</main>
+<script>
+"use strict";
+const api = {{ url_for('ruchigo_monitor.data')|tojson }};
+const probeApi = {{ url_for('ruchigo_monitor.database')|tojson }};
+const $ = id => document.getElementById(id);
+const none = v => v === null || v === undefined || !Number.isFinite(v);
+const count = v => none(v) ? "—" : new Intl.NumberFormat().format(v);
+const fmt = (v, u="") => none(v) ? "—" : Number(v).toLocaleString(undefined,{maximumFractionDigits:1})+u;
+const ms = v => fmt(v, " ms");
+const mib = v => none(v) ? "—" : fmt(v/1048576, " MiB");
+const age = v => none(v) ? "—" : fmt(v," s");
+const date = v => none(v) ? "—" : new Date(v*1000).toLocaleString(undefined,{hour12:true,timeZone:"Asia/Kolkata"});
+const text = (id,v) => {$(id).textContent=v};
+let lastData=null, lastProbe=null, paused=false, busy=false, timer=null, failed=false, loggedOut=false;
+function setStatus(label,cls){text("live",label);$("live").className="pill "+cls}
+function paintNumber(id, value, unit, warn, danger){const e=$(id);e.textContent=fmt(value,unit);e.className="number"+(none(value)?"":value>=danger?" bad":value>=warn?" warn":" good")}
+function bar(id,value){$(id).style.width=(none(value)?0:Math.max(0,Math.min(100,value)))+"%"}
+function row(tbody, cells, numericFrom=1){const tr=document.createElement("tr");cells.forEach((v,i)=>{const td=document.createElement("td");td.textContent=String(v??"—");if(i>=numericFrom)td.className="num";tr.append(td)});tbody.append(tr)}
+function empty(tbody,n,message){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=n;td.textContent=message;td.className="empty";tr.append(td);tbody.append(tr)}
+function panel(title, pairs){const box=document.createElement("article");box.className="worker";const h=document.createElement("h3");h.textContent=title;box.append(h);for(const [k,v] of pairs){const r=document.createElement("div"),s=document.createElement("span"),b=document.createElement("strong");r.className="kv";s.textContent=k;b.textContent=v;r.append(s,b);box.append(r)}return box}
+function renderRoutes(){const el=$("routes");el.replaceChildren();const filter=$("search").value.toLowerCase();const items=(lastData?.routes||[]).filter(r=>r.name.toLowerCase().includes(filter));items.forEach(r=>row(el,[r.name,count(r.requests),ms(r.avg_ms),ms(r.p95_ms),ms(r.max_ms),count(r.client_errors),count(r.server_errors)]));if(!items.length)empty(el,7,"No matching observed endpoints.")}
+function drawChart(history){
+ const c=$("chart"),rect=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1,w=Math.max(rect.width,200),h=Math.max(rect.height,160);c.width=w*dpr;c.height=h*dpr;
+ const ctx=c.getContext("2d");ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);
+ const left=54,right=w-12,top=15,bottom=h-30;
+ const max=Math.max(100,...history.map(r=>r.p95_ms||0),...history.map(r=>r.avg_ms||0));const ceiling=Math.ceil(max/100)*100;
+ ctx.font="11px system-ui";ctx.fillStyle="#64748b";ctx.strokeStyle="#e5eaf1";ctx.lineWidth=1;
+ for(let i=0;i<=4;i++){const y=bottom-(bottom-top)*i/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillText(Math.round(ceiling*i/4)+" ms",2,y+4)}
+ history.forEach((r,i)=>{if(i%4===0||i===history.length-1){const x=left+(right-left)*i/Math.max(1,history.length-1);const label=new Date(r.time*1000).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Asia/Kolkata"});ctx.fillText(label,Math.min(right-28,Math.max(left,x-16)),h-8)}});
+ for(const [key,color] of [["avg_ms","#1265c8"],["p95_ms","#e38c21"]]){
+   ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;let previous=null;
+   history.forEach((r,i)=>{if(none(r[key])){previous=null;return}const x=left+(right-left)*i/Math.max(1,history.length-1),y=bottom-(bottom-top)*r[key]/ceiling;if(previous){ctx.beginPath();ctx.moveTo(...previous);ctx.lineTo(x,y);ctx.stroke()}ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill();previous=[x,y]});
+ }
+ text("chartinfo",history.some(r=>r.requests>0)?"Minute buckets • IST • Gaps mean no observed requests.":"No observed requests in this window.")
+}
+function renderProbe(p){
+ if(!p||p.state==="running")return;
+ if(lastProbe&&lastProbe.time>p.time)return;
+ lastProbe=p;
+ text("probeStatus",(p.detail||p.state)+" · "+date(p.time)+" IST · "+ms(p.duration_ms)+" · Cached up to 60 sec");
+ const target=$("operations");target.replaceChildren();
+ const labels={database:"PostgreSQL storage & connections",orders:"Order status & payments",riders:"Rider presence",assignments:"Assignment attempts (24h)",customer_activity:"Recent token activity (not online sessions)"};
+ for(const [key, title] of Object.entries(labels)){const item=p.operations?.[key];const pairs=item?Object.entries(item).map(([k,v])=>[k.replaceAll("_"," "),k.endsWith("_bytes")?mib(v):count(v)]):[["Result","Unavailable / not checked"]];target.append(panel(title,pairs))}
+}
+function render(d){
+ lastData=d;const s=d.summary,c=d.container||{},g=d.groups||[];
+ text("last","Updated "+date(d.generated_at)+" IST · Rolling "+d.window_minutes+" minutes");
+ text("requests",count(s.requests));text("rate",fmt(s.requests_per_second," req/s"));
+ paintNumber("avg",s.avg_ms," ms",500,1500);text("p95","P95 upper estimate "+ms(s.p95_ms));
+ paintNumber("errors",s.error_pct,"%",1,5);text("errcount",count(s.server_errors)+" server errors · "+count(s.client_errors)+" client errors");
+ text("active",count(d.active_requests));text("observed",count(d.workers.length)+" observed workers");
+ paintNumber("cpu",c.container_cpu_pct,"%",60,80);text("cores",none(c.container_cpu_limit_cores)?"CPU quota unavailable":fmt(c.container_cpu_limit_cores," CPU cores"));bar("cpubar",c.container_cpu_pct);
+ paintNumber("ram",c.container_memory_pct,"%",70,85);text("rambytes",mib(c.container_memory_bytes)+" / "+mib(c.container_memory_limit_bytes));bar("rambar",c.container_memory_pct);
+ text("dbavg",d.sql_observed_workers?ms(d.sql.avg_ms):"—");text("dbcount",d.sql_observed_workers?count(d.sql.requests)+" queries · "+count(d.sql.server_errors)+" execution errors":"SQL instrumentation unavailable");
+ const food=g.find(v=>v.name==="Food home");paintNumber("food",food?.avg_ms," ms",500,1500);text("foodp95","P95 upper estimate "+ms(food?.p95_ms));
+ const groups=$("groups");groups.replaceChildren();g.forEach(r=>row(groups,[r.name,count(r.requests),ms(r.avg_ms),count(r.server_errors)]));if(!g.length)empty(groups,4,"No requests observed.");
+ renderRoutes();drawChart(d.history||[]);
+ const workers=$("workers");workers.replaceChildren();text("workerslabel",d.workers.length+" observed · "+d.stale_workers+" stale snapshots excluded");
+ for(const w of d.workers){
+  const a=w.sample||{},ml=a.ml||{},pool=a.pool||{},r=a.resources||{};
+  const cacheAge=ml.training_age_seconds;
+  const cacheState=a.ml?(ml.refresh_in_progress?"Refreshing":none(cacheAge)?"Not yet populated":cacheAge>360?"Expired":cacheAge>300?"Grace period":"Available"):"Not observed";
+  workers.append(panel("Worker PID "+w.pid,[["Snapshot age",age(w.age_seconds)],["Observed since",date(w.observed_since)],["Sampled at",date(a.time)],["Active requests",count(w.active)],["CPU (% of one core)",fmt(r.worker_cpu_pct_one_core,"%")],["Worker RSS",mib(r.rss_bytes)],["Pool checked out / size",count(pool.checkedout)+" / "+count(pool.size)],["Pool overflow",count(pool.overflow)],["ML training cache",cacheState],["Cache age",age(cacheAge)],["Last observed training snapshot rows",count(w.training_rows)],["Cache hits / misses",count(ml.training_hits)+" / "+count(ml.training_misses)],["Refreshes / failures",count(ml.training_refreshes)+" / "+count(ml.training_refresh_failures)],["Last refresh duration",ms(ml.last_refresh_ms)],["Feature cache entries",count(ml.feature_entries)]]));
+ }
+ const providers=$("integrations");providers.replaceChildren();
+ for(const name of d.integration_coverage||[]){const r=d.integrations.find(i=>i.name===name);row(providers,r?[name,count(r.calls),count(r.success),count(r.failure),count(r.unknown),ms(r.avg_ms)]:[name,"Not observed","—","—","—","—"])}
+ if(!d.integration_coverage?.length)empty(providers,6,"No instrumented helpers available.");
+ renderProbe(d.database_probe);
+ const warnings=[];
+ if(!none(c.container_cpu_pct)&&c.container_cpu_pct>=80)warnings.push("Container CPU ≥ 80% of quota");
+ if(!none(c.container_memory_pct)&&c.container_memory_pct>=85)warnings.push("Container RAM ≥ 85% of limit");
+ if(!none(s.avg_ms)&&s.avg_ms>=1500)warnings.push("Average request latency ≥ 1.5 s");
+ if(s.server_errors>0)warnings.push(count(s.server_errors)+" HTTP 5xx responses in window");
+ if(d.sql.server_errors>0)warnings.push(count(d.sql.server_errors)+" SQL execution errors in window");
+ if(d.stale_workers>0)warnings.push("Stale worker samples were excluded");
+ if(!d.storage_ok)warnings.push("Shared worker snapshot storage unavailable");
+ const alertTarget=$("alerts");alertTarget.replaceChildren();
+ if(warnings.length){for(const warning of warnings){const line=document.createElement("div");line.className="warntext";line.textContent=warning;alertTarget.append(line)}}else{alertTarget.textContent="No configured threshold alerts in available observations. Missing metrics are not health checks."}
+ const partial=!d.storage_ok;setStatus(paused?"Paused":partial?"Partial data":"Receiving data",paused||partial?"warn":"good");
+ $("notice").className="notice"+(partial?" bad":"");text("notice",partial?"Shared snapshot storage unavailable. Current worker data only.":"Current container only · Workers first observed after traffic. Metrics are sampled, not a guarantee that all services are healthy.");
+}
+async function getJSON(url,options={}){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+ try{const response=await fetch(url,{...options,credentials:"same-origin",cache:"no-store",signal:controller.signal});if(response.status===401){loggedOut=true;paused=true;setStatus("Login required","warn");throw Error("Admin session expired. Sign in again.")}if(!response.ok)throw Error("HTTP "+response.status);return await response.json()}finally{clearTimeout(timeout)}
+}
+async function refresh(force=false){
+ if(busy||loggedOut||((paused||document.hidden)&&!force))return;
+ busy=true;$("refresh").disabled=true;
+ try{const d=await getJSON(api);if(!d.success)throw Error("No snapshot");render(d);failed=false}
+ catch(e){failed=true;setStatus(loggedOut?"Login required":"Snapshot unavailable","bad");$("notice").className="notice bad";text("notice",loggedOut?"Admin session expired. Sign in again.":"Could not read live metrics. Any displayed values are from the last successful snapshot.")}
+ finally{busy=false;$("refresh").disabled=false}
+}
+$("refresh").addEventListener("click",()=>refresh(true));
+$("pause").addEventListener("click",()=>{paused=!paused;text("pause",paused?"Resume":"Pause");if(paused)setStatus("Paused","warn");else refresh(true)});
+$("search").addEventListener("input",renderRoutes);
+$("probe").addEventListener("click",async()=>{const b=$("probe");b.disabled=true;text("probeStatus","Running read-only checks…");try{const response=await getJSON(probeApi,{method:"POST",headers:{"X-CSRFToken":document.querySelector('meta[name="csrf-token"]').content}});if(!response.success)throw Error("Probe failed");renderProbe(response.probe);if(response.probe.state==="running")text("probeStatus","Another check is running on this worker. Try again later.")}catch(e){text("probeStatus","Check unavailable. No database health conclusion can be drawn.")}finally{b.disabled=false}});
+window.addEventListener("resize",()=>{if(lastData)drawChart(lastData.history)});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
+refresh(true);timer=setInterval(refresh,15000);
+</script>
+</body></html>

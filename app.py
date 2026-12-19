@@ -5818,7 +5818,7 @@ def api_app_home():
             return None
         if r.id not in eta_by_store:
             try:
-                eta_by_store[r.id] = eta_service.get_home_store_eta(
+                eta_by_store[r.id] = _ruchigo_monitor_ml_call("ML ETA prediction", "eta", eta_service.get_home_store_eta,
                     r,
                     app=app,
                     location_id=selected_location_id,
@@ -6823,7 +6823,7 @@ def api_app_home():
 
             # Keep failures in this optional section isolated from Home.
             with db.session.begin_nested():
-                training_data = get_cached_training_data()
+                training_data = _ruchigo_monitor_ml_call("ML training snapshot", "training", get_cached_training_data)
                 cutoff_now = pd.Timestamp.now(tz="UTC")
                 order_times = pd.to_datetime(
                     training_data["created_at"], errors="coerce", utc=True
@@ -6835,7 +6835,7 @@ def api_app_home():
                 ]
 
                 for service in trending_services:
-                    result = get_trending_items(
+                    result = _ruchigo_monitor_ml_call("ML trending engine", "trending", get_trending_items,
                         location_id=selected_location_id,
                         service=service,
                         limit=30,
@@ -44025,6 +44025,26 @@ try:
 except Exception:
     app.logger.exception("Optional ML cache warm-up registration failed")
 # RUCHIGO_RESTAURANT_SETTINGS_V1
+# RUCHIGO_SERVER_MONITOR_V1_BEGIN
+if os.environ.get("RUCHIGO_SERVER_MONITOR_ENABLED", "1").lower() not in ("0", "false", "off"):
+    try:
+        from server_monitor_routes import register_server_monitor
+        register_server_monitor(app, db, globals())
+    except Exception as monitor_error:
+        print("[SERVER MONITOR] Registration unavailable:", type(monitor_error).__name__)
+def _ruchigo_monitor_ml_call(label, mode, fn, /, *args, **kwargs):
+    # The original callable runs exactly once, including when monitoring is off.
+    monitored = fn
+    try:
+        collector = app.extensions.get("ruchigo_server_monitor")
+        if collector is not None:
+            from server_monitor_service import wrap_integration
+            monitored = wrap_integration(fn, label, mode, collector)
+    except Exception:
+        pass
+    return monitored(*args, **kwargs)
+# RUCHIGO_SERVER_MONITOR_V1_END
+
 if __name__ == "__main__":
 
     port = int(
