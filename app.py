@@ -5646,6 +5646,10 @@ def api_app_home():
     # PROCESS STORE STATE
     # --------------------------------------------------------
 
+    # Display-only request snapshot; no checkout or payment logic is cached.
+    # Customer rewards/session writes above are already complete.
+    begin_home_order_control_snapshot()
+
     process_started = perf_counter()
 
     limited_restaurants = []
@@ -5817,7 +5821,31 @@ def api_app_home():
                 eta_by_store[r.id] = None
         return eta_by_store[r.id]
 
+    # All sections serialize the same stores. Reuse their display data only
+    # for this response; the key includes process_store's transient fields.
+    restaurant_json_cache = {}
+    restaurant_json_hits = 0
+
     def restaurant_json(r):
+        nonlocal restaurant_json_hits
+        key = (
+            id(r),
+            r.id,
+            bool(getattr(r, "is_open", False)),
+            bool(getattr(r, "deliverable", True)),
+            getattr(r, "distance", None),
+        )
+        if key in restaurant_json_cache:
+            restaurant_json_hits += 1
+        else:
+            restaurant_json_cache[key] = _build_restaurant_json(r)
+
+        # The response construction only reads nested values. Give each
+        # caller its own outer dictionary, keeping the expensive nested
+        # category/ETA/offer serialization shared within this request.
+        return dict(restaurant_json_cache[key])
+
+    def _build_restaurant_json(r):
 
         return {
             "id": r.id,
@@ -7502,6 +7530,13 @@ def api_app_home():
     print(
         "================================================"
     )
+
+    print(
+        "[HOME APP PERF] RESTAURANT_JSON_CACHE:",
+        f"stores={len(restaurant_json_cache)}",
+        f"hits={restaurant_json_hits}",
+    )
+    finish_home_order_control_snapshot()
 
     return result, 200
 

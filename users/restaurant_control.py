@@ -12,12 +12,17 @@ from extensions import db
 # Display-only request snapshot. The WSGI environ belongs to one HTTP request,
 # not the application context, process, user account or any persistent cache.
 _HOME_ORDER_CONTROL_KEY = "ruchigo.home_order_control_snapshot"
+_HOME_DISPLAY_ENDPOINTS = frozenset({"home", "api_app_home"})
 _PLATFORM_NOT_LOADED = object()
 
 
 def begin_home_order_control_snapshot():
-    """Opt in only for the public website home route, after payment checks."""
-    if has_request_context() and request.endpoint == "home" and request.method in {"GET", "HEAD"}:
+    """Opt in only for website and Flutter homepage display preparation."""
+    if (
+        has_request_context()
+        and request.endpoint in _HOME_DISPLAY_ENDPOINTS
+        and request.method in {"GET", "HEAD"}
+    ):
         request.environ[_HOME_ORDER_CONTROL_KEY] = {
             "platform": _PLATFORM_NOT_LOADED,
             "restaurants": {},
@@ -28,12 +33,13 @@ def begin_home_order_control_snapshot():
 
 def finish_home_order_control_snapshot():
     """Remove the snapshot and report measurable database-query savings."""
-    if not has_request_context() or request.endpoint != "home":
+    if not has_request_context() or request.endpoint not in _HOME_DISPLAY_ENDPOINTS:
         return
     snapshot = request.environ.pop(_HOME_ORDER_CONTROL_KEY, None)
     if snapshot is not None:
         print(
-            "[HOME PERF] ORDER_CONTROL_CACHE:",
+            "[HOME PERF] ORDER_CONTROL_CACHE:" if request.endpoint == "home"
+            else "[HOME APP PERF] ORDER_CONTROL_CACHE:",
             f"stores={len(snapshot['restaurants'])}",
             f"hits={snapshot['hits']}",
             f"platform_queries={snapshot['platform_queries']}",
@@ -48,7 +54,11 @@ def get_restaurant_display_order_control(restaurant):
     creating orders, changing settings or other authoritative decisions.
     """
     snapshot = None
-    if has_request_context() and request.endpoint == "home":
+    if (
+        has_request_context()
+        and request.endpoint in _HOME_DISPLAY_ENDPOINTS
+        and request.method in {"GET", "HEAD"}
+    ):
         snapshot = request.environ.get(_HOME_ORDER_CONTROL_KEY)
 
     restaurant_id = getattr(restaurant, "id", None)
