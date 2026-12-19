@@ -220,6 +220,9 @@ app.register_blueprint(whatsapp_consent_bp)
 
 from ratings_reviews_routes import ratings_reviews_bp
 app.register_blueprint(ratings_reviews_bp)
+
+from home_ratings_routes import home_ratings_bp
+app.register_blueprint(home_ratings_bp)
 from chatbot_routes import chatbot_bp
 
 app.register_blueprint(chatbot_bp)
