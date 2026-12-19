@@ -10,7 +10,10 @@ from flask_login import UserMixin
 from sqlalchemy import Enum   # 👈 ADD THIS AT TOP
 from extensions import db   # ✅ ONLY ONE db, coming from extensions.py
 from sqlalchemy import Index, text
-from users.restaurant_control import get_restaurant_order_control
+from users.restaurant_control import (
+    get_restaurant_order_control,
+    get_restaurant_display_order_control,
+)
 restaurant_categories = db.Table(
     "restaurant_categories",
     db.Column("restaurant_id", db.Integer, db.ForeignKey("restaurant.id")),
@@ -166,12 +169,12 @@ class Restaurant(db.Model):
     import pytz
     @property
     def can_accept_orders(self):
-        result = get_restaurant_order_control(self)
+        result = get_restaurant_display_order_control(self)
         return result["allowed"]
 
     @property
     def order_control_status(self):
-        return get_restaurant_order_control(self)
+        return get_restaurant_display_order_control(self)
     # ================= LIMITED DROP HELPERS =================
     @property
     def sold_out(self):

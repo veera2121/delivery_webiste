@@ -4,14 +4,81 @@
 
 from datetime import datetime
 import pytz
+from flask import has_request_context, request
 
 from extensions import db
+
+
+# Display-only request snapshot. The WSGI environ belongs to one HTTP request,
+# not the application context, process, user account or any persistent cache.
+_HOME_ORDER_CONTROL_KEY = "ruchigo.home_order_control_snapshot"
+_PLATFORM_NOT_LOADED = object()
+
+
+def begin_home_order_control_snapshot():
+    """Opt in only for the public website home route, after payment checks."""
+    if has_request_context() and request.endpoint == "home" and request.method in {"GET", "HEAD"}:
+        request.environ[_HOME_ORDER_CONTROL_KEY] = {
+            "platform": _PLATFORM_NOT_LOADED,
+            "restaurants": {},
+            "hits": 0,
+            "platform_queries": 0,
+        }
+
+
+def finish_home_order_control_snapshot():
+    """Remove the snapshot and report measurable database-query savings."""
+    if not has_request_context() or request.endpoint != "home":
+        return
+    snapshot = request.environ.pop(_HOME_ORDER_CONTROL_KEY, None)
+    if snapshot is not None:
+        print(
+            "[HOME PERF] ORDER_CONTROL_CACHE:",
+            f"stores={len(snapshot['restaurants'])}",
+            f"hits={snapshot['hits']}",
+            f"platform_queries={snapshot['platform_queries']}",
+        )
+
+
+def get_restaurant_display_order_control(restaurant):
+    """Reuse the original rules only during an explicitly enabled home render.
+
+    Other endpoints, Flask shell, jobs and direct control-engine callers
+    always perform a fresh check. Do not use this snapshot for checkout,
+    creating orders, changing settings or other authoritative decisions.
+    """
+    snapshot = None
+    if has_request_context() and request.endpoint == "home":
+        snapshot = request.environ.get(_HOME_ORDER_CONTROL_KEY)
+
+    restaurant_id = getattr(restaurant, "id", None)
+    if snapshot is None or restaurant_id is None:
+        return get_restaurant_order_control(restaurant)
+
+    results = snapshot["restaurants"]
+    if restaurant_id in results:
+        snapshot["hits"] += 1
+        return dict(results[restaurant_id])
+
+    if snapshot["platform"] is _PLATFORM_NOT_LOADED:
+        # Lazy import retains the existing model/control dependency boundary.
+        from models import PlatformControl
+        snapshot["platform"] = PlatformControl.query.first()
+        snapshot["platform_queries"] += 1
+
+    result = get_restaurant_order_control(
+        restaurant,
+        _platform_snapshot=snapshot["platform"],
+    )
+    results[restaurant_id] = dict(result)
+    return dict(result)
 
 
 def get_restaurant_order_control(
     restaurant,
     *,
-    persist_auto_resume=True
+    persist_auto_resume=True,
+    _platform_snapshot=_PLATFORM_NOT_LOADED
 ):
     """
     Central source of truth for whether a restaurant
@@ -46,7 +113,13 @@ def get_restaurant_order_control(
     # GLOBAL PLATFORM CONTROL
     # ========================================================
 
-    platform = PlatformControl.query.first()
+    # The default path remains authoritative and uncached. Only the website
+    # display helper can supply the platform row loaded for this request.
+    platform = (
+        PlatformControl.query.first()
+        if _platform_snapshot is _PLATFORM_NOT_LOADED
+        else _platform_snapshot
+    )
 
     if platform:
 

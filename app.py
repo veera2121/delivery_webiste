@@ -41,7 +41,11 @@ from sqlalchemy.orm import joinedload
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_login import LoginManager, current_user
 from time import perf_counter
-from users.restaurant_control import get_restaurant_order_control
+from users.restaurant_control import (
+    get_restaurant_order_control,
+    begin_home_order_control_snapshot,
+    finish_home_order_control_snapshot,
+)
 from flask import Flask, render_template, request, redirect, url_for, session, flash
 from push import VAPID_PUBLIC_KEY, register_subscription, send_push, subscriptions
 from functools import wraps
@@ -2053,6 +2057,67 @@ def send_out_for_delivery_notifications(order):
     return status_sent and otp_sent
 
 
+
+
+def send_pickup_confirmed_notifications(order_id, rider_id, pickup_confirmed_at):
+    """Send customer WhatsApp messages once a rider has confirmed pickup.
+
+    Run in a separate Flask application context so the pickup API can return
+    immediately, without waiting for WhatsApp API calls or the 5-second delay.
+    """
+    verified_pickup_states = {"qr_verified", "restaurant_confirmed", "picked_up"}
+
+    def eligible(order):
+        return (
+            order is not None
+            and order.delivery_person_id == rider_id
+            and order.rider_response == "Accepted"
+            and order.pickup_status in verified_pickup_states
+            and order.pickup_qr_scanned_at == pickup_confirmed_at
+            and str(order.status or "").strip().lower() in {"picked up", "started"}
+        )
+
+    with app.app_context():
+        try:
+            order = db.session.get(Order, order_id)
+            if not eligible(order):
+                app.logger.info("Pickup WhatsApp skipped: order %s is no longer eligible", order_id)
+                return
+
+            # 1. Send the existing Out for Delivery status template.
+            status_sent = False
+            try:
+                status_sent = bool(send_whatsapp_order_update(
+                    order=order, status_text="Out for Delivery"
+                ))
+                app.logger.info("Pickup Out for Delivery WhatsApp order=%s accepted=%s",
+                                order_id, status_sent)
+            except Exception:
+                app.logger.exception("Pickup status WhatsApp failed, order=%s", order_id)
+
+            # Release the database session before waiting; the rider can
+            # start delivery while this independent background task runs.
+            db.session.remove()
+
+            if status_sent:
+                socketio.sleep(5)
+
+            # 2. Re-read the order: never send an OTP for a cancelled,
+            # delivered, reassigned or otherwise changed pickup.
+            order = db.session.get(Order, order_id)
+            if not eligible(order):
+                app.logger.info("Pickup OTP skipped: order %s is no longer eligible", order_id)
+                return
+
+            # Use the existing order OTP. Even if the first WhatsApp call
+            # failed, still attempt to send the OTP needed at delivery.
+            otp_sent = bool(send_delivery_otp_whatsapp(order))
+            app.logger.info("Pickup delivery OTP WhatsApp order=%s accepted=%s",
+                            order_id, otp_sent)
+        except Exception:
+            app.logger.exception("Pickup WhatsApp task failed, order=%s", order_id)
+        finally:
+            db.session.remove()
 
 
 def send_customer_login_whatsapp_otp(phone, otp):
@@ -4422,6 +4487,10 @@ def home():
         f"TRENDING_ITEMS_QUERY ({len(trending_items)} items)"
     )
 
+    # Cache only public display rules, after payment reconciliation is done.
+    # Every new request starts with a fresh snapshot.
+    begin_home_order_control_snapshot()
+
     # ========================================================
     # PROCESS RESTAURANTS
     # ========================================================
@@ -4767,6 +4836,7 @@ def home():
         )
 
         checkpoint("AJAX_AFTER_RENDER")
+        finish_home_order_control_snapshot()
 
         return response
 
@@ -4824,6 +4894,7 @@ def home():
     )
 
     checkpoint("AFTER_FULL_RENDER")
+    finish_home_order_control_snapshot()
 
     return response
 
@@ -39758,9 +39829,8 @@ def verify_pickup_qr(order_id):
 
     order.pickup_status = "qr_verified"
 
-    order.pickup_qr_scanned_at = (
-        datetime.utcnow()
-    )
+    pickup_confirmed_at = datetime.utcnow()
+    order.pickup_qr_scanned_at = pickup_confirmed_at
 
     # =========================================================
     # IMPORTANT
@@ -39782,6 +39852,20 @@ def verify_pickup_qr(order_id):
     # =========================================================
 
     db.session.commit()
+
+    # Only the first successful confirmation reaches this point.
+    # Duplicate QR requests return earlier while holding the order row lock.
+    # Schedule after committing, never while pickup is still unverified.
+    try:
+        socketio.start_background_task(
+            send_pickup_confirmed_notifications,
+            order_id,
+            assigned_rider_id,
+            pickup_confirmed_at,
+        )
+    except Exception:
+        # WhatsApp is best-effort; a scheduling failure must not undo pickup.
+        app.logger.exception("Unable to schedule pickup WhatsApp, order=%s", order_id)
 
     # =========================================================
     # RESTAURANT LIVE STATUS UPDATE
