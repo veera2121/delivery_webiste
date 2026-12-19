@@ -2814,7 +2814,6 @@ import pandas as pd
 
 from datetime import datetime, time as datetime_time, timezone
 from zoneinfo import ZoneInfo
-
 def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_removal=False):
     """
     Replace the existing function in app.py with this function.
@@ -2922,8 +2921,13 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
             if not name or not category:
                 raise ValueError(f"{row_label}: name/category is missing")
 
-            price = parse_price(data.get("price"))
-            if price is None:
+            # An explicitly unavailable item can be a placeholder without
+            # a price. A malformed price or an available item without a price
+            # still fails validation before any database writes.
+            raw_price = clean(data.get("price"))
+            availability = key(data.get("availability", "yes")) or "yes"
+            price = parse_price(raw_price)
+            if price is None and not (raw_price == "" and availability == "no"):
                 raise ValueError(f"{row_label}: invalid selling price for {name}")
 
             identity = (key(name), key(category))
@@ -3075,8 +3079,18 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
         original_updated = disabled = 0
         missing_original = []
         below_original = []
+        skipped_unpriced = []
+        retained_unpriced = []
 
         for item, data, name, category, code, price, original in plan:
+            unpriced = price is None
+
+            # New unpriced placeholders must not become zero-price products
+            # which could later be enabled by a restaurant dashboard.
+            if unpriced and item is None:
+                skipped_unpriced.append(name)
+                continue
+
             if item is None:
                 item = MenuItem(restaurant_id=restaurant.id, name=name)
                 db.session.add(item)
@@ -3088,6 +3102,14 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
             if not has_original_column:
                 original = previous_original
 
+            # Keep last known prices for an existing unpriced, unavailable
+            # row. It is still disabled, and the source omission is recorded.
+            if unpriced:
+                retained_unpriced.append(name)
+                price = item.price
+                if has_original_column and not clean(data.get("original_price")):
+                    original = previous_original
+
             # Keep the existing item's ID even if its legacy name had spaces.
             item.name = name
             item.description = clean(data.get("description"))
@@ -3096,7 +3118,9 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
 
             # Preserve the existing function's MRP/original-price convention.
             # If the sheet does not contain original_price, do not reset MRP.
-            if has_original_column:
+            if has_original_column and not (
+                unpriced and not clean(data.get("original_price"))
+            ):
                 item.mrp = original
 
             if previous_original != original:
@@ -3104,7 +3128,7 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
 
             if original is None:
                 missing_original.append((name, data.get("original_price")))
-            elif price < original:
+            elif not unpriced and price < original:
                 below_original.append((name, price, original))
 
             # Preserve existing image selection priority.
@@ -3120,7 +3144,9 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
             else:
                 item.image_url = ""
 
-            item.availability = clean(data.get("availability", "yes")).lower() or "yes"
+            item.availability = "no" if unpriced else (
+                clean(data.get("availability", "yes")).lower() or "yes"
+            )
 
             raw_type = clean(data.get("type"))
             item.item_type = raw_type or restaurant.category_type
@@ -3133,6 +3159,11 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
             extra_data["price"] = price
             extra_data["availability"] = item.availability
             extra_data["original_price"] = original
+
+            if unpriced:
+                extra_data["price_missing_in_sheet"] = True
+            else:
+                extra_data.pop("price_missing_in_sheet", None)
 
             # Keep previously assigned stable codes if the sheet code is empty.
             if code:
@@ -3223,6 +3254,10 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
         print("=" * 65)
         print("MENU SYNC REPORT:", restaurant.name)
         print("Sheet items:", len(source_rows), "| Synced:", synced, "| Added:", added)
+        print("New unavailable items skipped (no price):", len(skipped_unpriced))
+        print("Existing unavailable items retained (no price):", len(retained_unpriced))
+        for name in skipped_unpriced:
+            print("SKIPPED UNPRICED PLACEHOLDER:", name)
         print("Original prices updated:", original_updated)
         print("Original prices available on synced items:", synced - len(missing_original))
         print("Original prices missing on synced items:", len(missing_original))
@@ -3249,7 +3284,6 @@ def sync_restaurant_menu(restaurant, *, disable_removed=True, allow_large_remova
         db.session.rollback()
         print(restaurant.name, "sync failed:", str(e))
         return False
-
 
 
 
@@ -10224,7 +10258,7 @@ def admin_dashboard():
 
 
     # ---------------------------------------------------------
-    # SEARCH
+    # SEARCHF
     # ---------------------------------------------------------
 
     if query:

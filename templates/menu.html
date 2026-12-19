@@ -3326,7 +3326,16 @@ body{
 {% endfor %}
 <div class="menu-grid">
 
-{% for item in items %}
+{# Keep the original order within each group; unavailable items stay at the end of their own category. #}
+{% set grouped = namespace(available=[], unavailable=[]) %}
+{% for menu_item in items %}
+    {% if menu_item.availability|default('', true)|string|trim|lower == 'yes' %}
+        {% set grouped.available = grouped.available + [menu_item] %}
+    {% else %}
+        {% set grouped.unavailable = grouped.unavailable + [menu_item] %}
+    {% endif %}
+{% endfor %}
+{% for item in grouped.available + grouped.unavailable %}
 {% set food_type = item['type'] if item.get('type') else ('veg' if 'veg' in item['category'].lower() else 'nonveg') %}
 
 {# ---- category-aware icon + gradient for the fallback placeholder ---- #}
