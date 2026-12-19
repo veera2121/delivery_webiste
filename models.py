@@ -26,6 +26,7 @@ class Restaurant(db.Model):
     phone = db.Column(db.String(20))
     email = db.Column(db.String(200))
     sheet_url = db.Column(db.String(500))
+    sheet_edit_url = db.Column(db.String(1000), nullable=True)
     location = db.Column(db.String(100))
     
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)

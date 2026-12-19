@@ -168,64 +168,151 @@ def index():
         form_csrf_token=generate_csrf(),
     )
 
-
-@admin_commissions_bp.post("/admin/restaurant-commissions/<int:restaurant_id>")
+@admin_commissions_bp.post(
+    "/admin/restaurant-commissions/<int:restaurant_id>"
+)
 @admin_only
 def save(restaurant_id):
-    # Explicit validation remains active even when the old app globally sets
-    # WTF_CSRF_ENABLED=False. If enabled globally, both checks are compatible.
+
+    # CSRF protection
     try:
         validate_csrf(request.form.get("csrf_token"))
     except ValidationError:
-        abort(400, "Invalid or expired security token. Reload the commission page.")
+        abort(
+            400,
+            "Invalid or expired security token. Reload the commission page."
+        )
 
     f = read_filters(request.form)
+
+    # Validate commission
     try:
-        rate = parse_rate(request.form.get("commission_percent"))
+        rate = parse_rate(
+            request.form.get("commission_percent")
+        )
     except ValueError as exc:
         flash(str(exc), "error")
         return to_list(f)
 
-    # Restaurant row lock serializes saves from this manager. A conflicting
-    # write from another module is still handled by the existing unique key.
     try:
-        restaurant = Restaurant.query.filter_by(id=restaurant_id).with_for_update().first()
+
+        # PostgreSQL-safe restaurant row lock
+        restaurant = (
+            Restaurant.query
+            .filter_by(id=restaurant_id)
+            .enable_eagerloads(False)
+            .with_for_update(of=Restaurant)
+            .first()
+        )
+
         if restaurant is None:
             db.session.rollback()
             abort(404)
-        term = RestaurantSettlementTerms.query.filter_by(
-            restaurant_id=restaurant_id
-        ).with_for_update().first()
-        version = version_for(term.id, term.updated_at, term.commission_percent) if term else "new"
+
+        # PostgreSQL-safe commission row lock
+        term = (
+            RestaurantSettlementTerms.query
+            .filter_by(restaurant_id=restaurant_id)
+            .enable_eagerloads(False)
+            .with_for_update(of=RestaurantSettlementTerms)
+            .first()
+        )
+
+        # Prevent concurrent updates
+        version = (
+            version_for(
+                term.id,
+                term.updated_at,
+                term.commission_percent
+            )
+            if term else "new"
+        )
+
         if request.form.get("expected_version") != version:
+
             db.session.rollback()
-            flash("This rate changed after you opened the page. Review the current value and try again.", "error")
+
+            flash(
+                "This rate changed after you opened the page. "
+                "Review the current value and try again.",
+                "error"
+            )
+
             return to_list(f)
 
         restaurant_name = restaurant.name
-        if term is not None and display_rate(term.commission_percent) == rate:
+
+        # Ignore unchanged commission values
+        if (
+            term is not None
+            and display_rate(term.commission_percent) == rate
+        ):
+
             db.session.rollback()
-            flash(f"{restaurant_name} is already set to {rate:.2f}%.", "info")
+
+            flash(
+                f"{restaurant_name} is already set to {rate:.2f}%.",
+                "info"
+            )
+
             return to_list(f)
 
-        actor = str(session.get("admin_username") or "admin")[:120]
+        # Admin audit information
+        actor = str(
+            session.get("admin_username") or "admin"
+        )[:120]
+
         old_rate = term.commission_percent if term else None
+
+        # Create commission terms if not configured
         if term is None:
-            term = RestaurantSettlementTerms(restaurant_id=restaurant_id)
+
+            term = RestaurantSettlementTerms(
+                restaurant_id=restaurant_id
+            )
+
             db.session.add(term)
+
+        # Save commission
         term.commission_percent = rate
-        term.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
+        term.updated_at = datetime.now(
+            timezone.utc
+        ).replace(tzinfo=None)
+
         term.updated_by = actor
+
         db.session.commit()
+
     except SQLAlchemyError:
+
         db.session.rollback()
-        current_app.logger.exception("Restaurant commission save failed (restaurant_id=%s)", restaurant_id)
-        flash("Commission could not be saved. Refresh and try again.", "error")
+
+        current_app.logger.exception(
+            "Restaurant commission save failed "
+            "(restaurant_id=%s)",
+            restaurant_id
+        )
+
+        flash(
+            "Commission could not be saved. Refresh and try again.",
+            "error"
+        )
+
         return to_list(f)
 
     current_app.logger.info(
-        "Restaurant commission changed: restaurant_id=%s old=%s new=%s admin=%s",
-        restaurant_id, old_rate, rate, actor
+        "Restaurant commission changed: "
+        "restaurant_id=%s old=%s new=%s admin=%s",
+        restaurant_id,
+        old_rate,
+        rate,
+        actor
     )
-    flash(f"{restaurant_name}: commission saved at {rate:.2f}%.", "success")
+
+    flash(
+        f"{restaurant_name}: commission saved at {rate:.2f}%.",
+        "success"
+    )
+
     return to_list(f)

@@ -10115,26 +10115,10 @@ from datetime import datetime, timedelta
 from flask import session, redirect, url_for, render_template, request
 from models import Order, Restaurant, DeliveryPerson, db
 from sqlalchemy import or_
-
-@app.route("/admin/restaurant-menu-links")
+@app.route("/admin/restaurant-menu-links", methods=["GET", "POST"])
 def admin_restaurant_menu_links():
-    if not session.get("admin_logged_in"):
-        return redirect(url_for("admin_login"))
-    from urllib.parse import urlsplit
-    rows = []
-    for restaurant in Restaurant.query.order_by(Restaurant.name, Restaurant.id).all():
-        raw = (restaurant.sheet_url or "").strip()
-        try:
-            parsed = urlsplit(raw)
-            valid = parsed.scheme == "https" and bool(parsed.hostname) and not parsed.username and not parsed.password
-        except ValueError:
-            valid = False
-        rows.append(dict(id=restaurant.id, name=restaurant.name,
-                         category=restaurant.category_type or "Other",
-                         location=restaurant.location or "", link=raw if valid else ""))
-    response = app.make_response(render_template("admin_restaurant_menu_links.html", rows=rows))
-    response.headers["Cache-Control"] = "no-store"
-    return response
+    from restaurant_menu_links import menu_links_page
+    return menu_links_page()
 
 @app.route("/admin/dashboard")
 def admin_dashboard():
