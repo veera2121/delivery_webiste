@@ -3383,27 +3383,35 @@ import json
 import firebase_admin
 from firebase_admin import credentials
 
-   
 def make_whatsapp_link(order):
 
-    restaurant = Restaurant.query.get(order.restaurant_id)
-    rname = restaurant.name if restaurant else "Restaurant"
+    # Safely validate customer phone number
+    raw_phone = getattr(order, "phone", None)
 
-    phone = format_phone(order.phone)
+    if not raw_phone or not str(raw_phone).strip():
+        return "#invalid-number"
+
+    phone = format_phone(str(raw_phone).strip())
+
     if not phone:
         return "#invalid-number"
 
+    # Restaurant details
+    restaurant = Restaurant.query.get(order.restaurant_id)
+    rname = restaurant.name if restaurant else "Restaurant"
+
+    customer_name = order.customer_name or "Customer"
     otp = order.otp or "----"
 
     msg = (
         "*RucHiGo*\n\n"
 
-        f"Hi *{order.customer_name}* 👋\n\n"
+        f"Hi *{customer_name}* 👋\n\n"
 
         f"✅ Your order *#{order.order_id}* from *{rname}* has been *Accepted*.\n"
         f"💰 Amount: *₹{order.get_final_total()}*\n\n"
 
-        f"🔐 Delivery OTP: ✨*{order.otp}*✨\n"
+        f"🔐 Delivery OTP: ✨*{otp}*✨\n"
         "Please keep this OTP safe.\n"
         "Share it with the delivery partner only after receiving your order.\n\n"
 
@@ -3416,9 +3424,10 @@ def make_whatsapp_link(order):
 
         "Thank you for choosing *RucHiGo* 💙"
     )
-    encoded = urllib.parse.quote_plus(msg)
-    return f"https://wa.me/{phone}?text={encoded}"
 
+    encoded = urllib.parse.quote_plus(msg)
+
+    return f"https://wa.me/{phone}?text={encoded}"
 # ===== ADD THESE CACHES AT TOP OF app.py (outside any function) =====
 import time as time_module
 
@@ -11077,30 +11086,8 @@ def admin_dashboard():
 # ---------------- ASSIGN DELIVERY PERSON ----------------
 # ============================================================
 def auto_assign_order(order):
-
-    status = (
-        order.status or ""
-    ).lower().strip()
-
-    if status in {
-        "cancelled",
-        "canceled",
-        "rejected",
-        "declined",
-        "delivered",
-        "completed",
-    }:
-
-        print(
-            f"🚫 AUTO ASSIGN BLOCKED: "
-            f"Order {order.order_id} "
-            f"has status '{order.status}'"
-        )
-
-        return {
-            "success": False,
-            "message": "Order is not eligible for delivery assignment."
-        }
+    from dispatch_service import auto_assign_order as dispatch
+    return dispatch(order)
 
     # your existing auto_assign_order code below...
 # RESTAURANT UPDATE ORDER STATUS
@@ -11127,12 +11114,9 @@ def update_status(order_id):
     # GET ORDER
     # ========================================================
 
-    order = db.session.get(
-        Order,
-        order_id
-    )
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first()
 
-    if not order:
+    if not order or str(order.restaurant_id) != str(session.get("restaurant_id")):
         flash(
             "Order not found!",
             "danger"
@@ -11246,6 +11230,11 @@ def update_status(order_id):
         "declined",
     }
 
+    if old_status_key == "assignment pending" and not is_cancelled:
+        db.session.rollback()
+        flash("An assignment offer is already pending.", "warning")
+        return redirect(url_for("restaurant_dashboard"))
+
     # ========================================================
     # STORE CURRENT RIDER
     # ========================================================
@@ -11260,6 +11249,16 @@ def update_status(order_id):
     # UPDATE ORDER STATUS
     # ========================================================
 
+    if previous_rider_id and is_cancelled:
+        from dispatch_service import current_assignment_attempt
+        from rider_earnings_service import outcome
+        attempt = current_assignment_attempt(order)
+        if attempt and attempt.status in ("Pending", "Accepted"):
+            outcome(attempt, "Cancelled")
+            attempt.status = "Cancelled"
+            attempt.resolved_at = datetime.utcnow()
+        order.assignment_expires_at = None
+        order.rider_response = "Cancelled"
     order.status = new_status
 
     # ========================================================
@@ -11328,10 +11327,7 @@ def update_status(order_id):
 
             try:
 
-                rider = db.session.get(
-                    DeliveryPerson,
-                    previous_rider_id
-                )
+                rider = DeliveryPerson.query.filter_by(id=previous_rider_id).populate_existing().with_for_update().first()
 
                 if rider:
 
@@ -11339,7 +11335,8 @@ def update_status(order_id):
                         rider,
                         "is_available"
                     ):
-                        rider.is_available = True
+                        from dispatch_service import _fresh, rider_has_active_order
+                        rider.is_available = bool(_fresh(rider) and not rider_has_active_order(rider.id, exclude_order_id=order.id))
 
                     if hasattr(
                         rider,
@@ -11349,11 +11346,6 @@ def update_status(order_id):
                         # Keep rider online if already online.
                         pass
 
-                    if hasattr(
-                        rider,
-                        "last_assignment"
-                    ):
-                        rider.last_assignment = None
 
                     print(
                         f"✅ Rider {rider.id} "
@@ -12334,8 +12326,7 @@ def delivery_login():
             session["restaurant_id"] = dp.restaurant_id
 
             # 🔥 UPDATE ONLINE STATUS
-            dp.is_online = True
-            dp.last_seen = datetime.utcnow()
+            # Web login alone must not make stale coordinates dispatchable.
             db.session.commit()
 
             return redirect(url_for("delivery_dashboard"))
@@ -12348,6 +12339,10 @@ def delivery_login():
 
 @app.route("/delivery/dashboard", methods=["GET", "POST"])
 def delivery_dashboard():
+
+    if request.method == "POST":
+        flash("Use the current rider app to complete deliveries.", "danger")
+        return redirect(url_for("delivery_dashboard"))
 
     # ========================================================
     # AUTH
@@ -12788,14 +12783,6 @@ def add_restaurant_user():
 
 @app.route("/delivery/logout")
 def delivery_logout():
-    dp_id = session.get("delivery_person_id")
-    if dp_id:
-        dp = DeliveryPerson.query.get(dp_id)
-        if dp:
-            dp.is_online = False
-            dp.last_seen = datetime.utcnow()
-            db.session.commit()
-
     session.clear()
     flash("Logged out successfully", "success")
     return redirect(url_for("delivery_login"))
@@ -12806,7 +12793,7 @@ def update_delivery_status():
     DeliveryPerson.query.filter(
         DeliveryPerson.is_online == True,
         DeliveryPerson.last_seen < threshold
-    ).update({"is_online": False})
+    ).update({"is_online": False, "is_available": False})
     db.session.commit()
 
 @app.route("/admin/add_delivery_person", methods=["GET", "POST"])
@@ -14215,14 +14202,7 @@ def restaurant_assign_delivery(order_id):
 
 @app.route("/delivery/start/<int:order_id>", methods=["POST"])
 def start_delivery(order_id):
-    order = Order.query.get(order_id)
-
-    print("BEFORE STATUS:", order.status)   # 👈 ADD
-    order.status = "Started"
-    db.session.commit()
-    print("AFTER STATUS:", order.status)    # 👈 ADD
-
-    return jsonify(success=True)
+    return jsonify(success=False, message="This legacy delivery action is unavailable. Use the current RucHiGo rider app or contact support."), 410
 
 @app.route("/admin/restaurant/edit/<int:restaurant_id>", methods=["GET", "POST"])
 def edit_restaurant(restaurant_id):
@@ -14342,130 +14322,7 @@ def delivery_history():
 
 @app.route("/delivery/mark-delivered", methods=["POST"])
 def delivery_mark_delivered():
-
-    delivery_person_id = session.get(
-        "delivery_person_id"
-    )
-
-    if not delivery_person_id:
-        return redirect(
-            url_for("delivery_login")
-        )
-
-    order_id = request.form.get(
-        "order_id"
-    )
-
-    otp_entered = request.form.get(
-        "otp"
-    )
-
-    order = db.session.get(
-        Order,
-        order_id
-    )
-
-    if not order:
-        return "Order not found", 404
-
-    # ========================================================
-    # SECURITY: ORDER MUST BELONG TO THIS RIDER
-    # ========================================================
-
-    if order.delivery_person_id != delivery_person_id:
-        return "This order is not assigned to you", 403
-
-    # ========================================================
-    # PREVENT DOUBLE DELIVERY
-    # ========================================================
-
-    if order.status == "Delivered":
-        return redirect(
-            url_for("delivery_dashboard")
-        )
-
-    # ========================================================
-    # OTP CHECK
-    # ========================================================
-
-    if not order.otp:
-        return "Delivery OTP is missing", 400
-
-    if str(order.otp).strip() != str(otp_entered or "").strip():
-        return "Invalid OTP", 400
-
-    # ========================================================
-    # GET RIDER
-    # ========================================================
-
-    rider = db.session.get(
-        DeliveryPerson,
-        delivery_person_id
-    )
-
-    if not rider:
-        return "Delivery partner not found", 404
-
-    # ========================================================
-    # MARK ORDER AS DELIVERED
-    # ========================================================
-
-    order.status = "Delivered"
-
-    order.delivered_time = datetime.utcnow()
-
-    order.rider_response = "Accepted"
-
-    # ========================================================
-    # RELEASE RIDER
-    #
-    # Important:
-    # Keep delivery_person_id on the delivered order so
-    # history and today's rider statistics still work.
-    # ========================================================
-
-    rider.is_available = True
-
-    # ========================================================
-    # SAVE
-    # ========================================================
-
-    db.session.commit()
-  
-    # ========================================================
-    # WHATSAPP: FULL DELIVERED NOTIFICATION
-    # ========================================================
-
-    try:
-        whatsapp_sent = send_whatsapp_order_update(
-            order=order,
-            status_text="Delivered"
-        )
-
-        print(
-            "📱 DELIVERED WHATSAPP:",
-            order.order_id,
-            "SENT" if whatsapp_sent else "FAILED"
-        )
-
-    except Exception as e:
-        print(
-            "❌ DELIVERED WHATSAPP ERROR:",
-            order.order_id,
-            e
-        )
-
-    print("\n====================================")
-    print("✅ ORDER DELIVERED")
-    print("ORDER:", order.id, order.order_id)
-    print("RIDER:", rider.id, rider.name)
-    print("RIDER AVAILABLE:", rider.is_available)
-    print("DELIVERED TIME:", order.delivered_time)
-    print("====================================\n")
-
-    return redirect(
-        url_for("delivery_dashboard")
-    )
+    return jsonify(success=False, message="This legacy delivery action is unavailable. Use the current RucHiGo rider app or contact support."), 410
 
 def generate_otp():
     # using secrets is good
@@ -14486,24 +14343,12 @@ from flask import request, jsonify, flash, redirect, url_for
 from models import Order  # ensure your Order model is imported
 @app.route("/confirm_delivery/<int:order_id>", methods=["POST"])
 def confirm_delivery(order_id):
-    entered_otp = request.form.get("entered_otp")
-    payment_type = request.form.get("payment_type")
-
-    order = Order.query.get(order_id)
-
-    if not order or order.otp != entered_otp:
-        return jsonify({"success": False})
-
-    order.status = "Delivered"
-    order.payment_type = payment_type
-    order.delivered_time = datetime.utcnow()
-    order.otp = None  # 🔥 invalidate OTP
-    db.session.commit()
-
-    return jsonify({"success": True})
+    return jsonify(success=False, message="This legacy delivery action is unavailable. Use the current RucHiGo rider app or contact support."), 410
 
 @app.route('/api/admin-orders')
 def admin_orders_api():
+    if not session.get("admin_logged_in"):
+        return jsonify(success=False, message="Admin login required."), 403
     orders = Order.query.order_by(Order.id.desc()).all()
 
     return {
@@ -14907,38 +14752,14 @@ def admin_reports():
     )
 @app.route("/delivery/not-delivered/<int:order_id>", methods=["POST"])
 def mark_not_delivered(order_id):
-    order = Order.query.get(order_id)
-
-    if not order:
-        return {"success": False, "message": "Order not found"}, 404
-
-    data = request.get_json()
-    reason = data.get("reason")
-
-    order.status = "Customer Not Available"
-    order.not_delivered_reason = reason
-    order.not_delivered_time = datetime.utcnow()
-    order.delivery_attempts = (order.delivery_attempts or 0) + 1
-
-    db.session.commit()
-
-    # 🔔 Notify restaurant (example)
-    print(f"📢 Notify Restaurant {order.restaurant_id}: Order {order.order_id} failed")
-
-    return {"success": True}
+    return jsonify(success=False, message="This legacy delivery action is unavailable. Use the current RucHiGo rider app or contact support."), 410
 @app.route("/feedback/<int:order_id>", methods=['POST'])
 def delivery_feedback(order_id):
-    order = Order.query.get_or_404(order_id)
-    data = request.get_json()
-    feedback = data.get('feedback', '')
-
-    order.delivery_feedback = feedback
-    order.status = "Delivery Failed"
-    db.session.commit()
-
-    return jsonify({"success": True})
+    return jsonify(success=False, message="This legacy delivery action is unavailable. Use the current RucHiGo rider app or contact support."), 410
 @app.route("/delivery_feedback_notifications")
 def delivery_feedback_notifications():
+    if not session.get("admin_logged_in"):
+        return jsonify(success=False, message="Admin login required."), 403
     feedbacks = Order.query.filter(Order.not_delivered_reason != None).order_by(Order.not_delivered_time.asc()).all()
     return jsonify([{"order_id": f.order_id, "message": f.not_delivered_reason} for f in feedbacks])
 
@@ -16720,19 +16541,7 @@ def set_location():
 
 @app.route("/delivery/generate-otp/<int:order_id>", methods=["POST"])
 def generate_delivery_otp(order_id):
-    order = Order.query.get(order_id)
-
-    if not order or order.status != "Out for Delivery":
-        return jsonify({"success": False, "message": "Invalid order"})
-
-    otp = generate_otp()
-    order.otp = otp
-    order.otp_generated_at = datetime.utcnow()
-    db.session.commit()
-
-    send_otp_fast2sms(order.phone, otp)
-
-    return jsonify({"success": True, "message": "OTP sent to customer"})
+    return jsonify(success=False, message="This legacy delivery action is unavailable. Use the current RucHiGo rider app or contact support."), 410
 from flask import session
 
 def get_cart():
@@ -20532,6 +20341,13 @@ def employee_update_status(order_id):
         db.session.rollback()
         return jsonify(success=False, error="Delivery already in progress")
 
+    if (str(order.order_type or "").strip().lower() == "delivery"
+            and status in ("Out for Delivery", "Picked Up", "Started", "Delivered", "Customer Not Available")):
+        db.session.rollback()
+        return jsonify(success=False, error="Delivery status is controlled by the rider workflow."), 409
+    if order.delivery_person_id and old in ("assignment pending", "out for delivery"):
+        db.session.rollback()
+        return jsonify(success=False, error="Active rider assignment. Use the assignment control workflow or contact support."), 409
     order.status = status
     try:
         db.session.commit()
@@ -20782,417 +20598,28 @@ def employee_auto_accepted(order):
     methods=["POST"]
 )
 def employee_assign_delivery(order_id):
-
-    print("========================================")
-    print("🚴 EMPLOYEE ASSIGN DELIVERY ROUTE HIT")
-    print("Database Order ID:", order_id)
-    print("========================================")
-
-    # ========================================================
-    # LOGIN CHECK
-    # ========================================================
-
-    if not session.get("employee_id"):
-
-        return jsonify({
-            "success": False,
-            "error": "Not logged in"
-        }), 401
-
-    # ========================================================
-    # GET ORDER
-    # ========================================================
-
-    order = db.session.get(Order, order_id)
-
+    employee_id = session.get("employee_id")
+    emp = db.session.get(Employee, employee_id) if employee_id else None
+    if not emp or not emp.is_active or not emp.is_logged_in:
+        return jsonify(success=False, error="Not logged in"), 401
+    order = (Order.query.join(Order.restaurant)
+             .join(DeliveryLocationSettings, Restaurant.delivery_location_id == DeliveryLocationSettings.id)
+             .filter(Order.id == order_id, employee_order_access_filter(emp.id)).first())
     if not order:
-
-        return jsonify({
-            "success": False,
-            "error": "Order not found"
-        }), 404
-
-    # ========================================================
-    # LOCK FINAL STATUS
-    # ========================================================
-
-    if str(order.status or "").strip().lower() in {
-        "delivered",
-        "cancelled",
-        "canceled",
-        "refunded",
-        "rejected"
-    }:
-
-        return jsonify({
-            "success": False,
-            "error": "Order locked"
-        }), 409
-
-    # ========================================================
-    # ONLINE PAYMENT PROTECTION
-    # ========================================================
-
-    if getattr(order, "payment_review_required", False):
-
-        return jsonify({
-            "success": False,
-            "error": "Order payment requires review"
-        }), 409
-
-    if str(order.payment_type or "").strip().lower() == "online":
-
-        if (
-            str(order.payment_status or "").strip().lower()
-            != "paid"
-            or not order.payment_verified
-        ):
-
-            return jsonify({
-                "success": False,
-                "error": "Online payment is not verified"
-            }), 409
-
-    # ========================================================
-    # GET DELIVERY PERSON ID
-    # ========================================================
-
-    dp_id = request.form.get("delivery_person_id")
-
-    if not dp_id:
-
-        return jsonify({
-            "success": False,
-            "error": "No delivery person selected"
-        }), 400
-
+        return jsonify(success=False, error="Order not found or access denied."), 403
     try:
-
-        dp_id = int(dp_id)
-
-    except (TypeError, ValueError):
-
-        return jsonify({
-            "success": False,
-            "error": "Invalid delivery person ID"
-        }), 400
-
-    # ========================================================
-    # GET DELIVERY PERSON
-    # ========================================================
-
-    dp = db.session.get(DeliveryPerson, dp_id)
-
-    if not dp:
-
-        return jsonify({
-            "success": False,
-            "error": "Invalid delivery person"
-        }), 404
-
-    # ========================================================
-    # ASSIGN DELIVERY PERSON
-    # ========================================================
-
-    order.delivery_person_id = dp.id
-
-    order.delivery_boy_name = dp.name
-
-    order.delivery_boy_phone = dp.phone
-
-    # ========================================================
-    # AUTO STATUS CHANGE
-    # ========================================================
-
-    order.status = "Out for Delivery"
-
-    # ========================================================
-    # SAVE DATABASE FIRST
-    # ========================================================
-
-    try:
-
-        db.session.commit()
-
-    except Exception:
-
+        dp_id = int(request.form.get("delivery_person_id"))
+    except (ValueError, TypeError):
+        return jsonify(success=False, error="Invalid delivery person ID"), 400
+    rider = db.session.get(DeliveryPerson, dp_id)
+    from dispatch_service import assign_delivery_to_order
+    # Manual selection now creates an ordinary pending offer with the same
+    # order/rider locks, GPS, payment, retry, radius and availability checks.
+    if not rider or not assign_delivery_to_order(order, rider):
         db.session.rollback()
-
-        app.logger.exception(
-            "EMPLOYEE DELIVERY ASSIGNMENT DATABASE ERROR"
-        )
-
-        return jsonify({
-            "success": False,
-            "error": "Unable to assign delivery person"
-        }), 500
-
-    print(
-        "✅ DELIVERY ASSIGNMENT SAVED:",
-        order.order_id
-    )
-
-    # ========================================================
-    # NOTIFICATION RESULT FLAGS
-    # ========================================================
-
-    whatsapp_sent = False
-
-    otp_sent = False
-
-    # ========================================================
-    # STEP 1 — OUT FOR DELIVERY WHATSAPP FIRST
-    # ========================================================
-
-    try:
-
-        print("========================================")
-        print("📱 STEP 1: OUT FOR DELIVERY WHATSAPP")
-        print("Order:", order.order_id)
-        print("========================================")
-
-        whatsapp_sent = bool(
-            send_whatsapp_order_update(
-                order=order,
-                status_text="Out for Delivery"
-            )
-        )
-
-        print(
-            "OUT FOR DELIVERY WHATSAPP RESULT:",
-            whatsapp_sent
-        )
-
-    except Exception:
-
-        app.logger.exception(
-            "OUT FOR DELIVERY WHATSAPP ERROR"
-        )
-
-    # ========================================================
-    # STEP 2 — FIREBASE PUSH TO DELIVERY PERSON
-    # ========================================================
-
-    # Notify the delivery person before waiting for OTP.
-
-    if dp.fcm_token:
-
-        try:
-
-            send_push_notification(
-
-                title="🚴 New Delivery Assigned",
-
-                body=(
-                    f"Order #{order.order_id} "
-                    f"from {order.restaurant.name}"
-                ),
-
-                target_type="token",
-
-                target_value=dp.fcm_token,
-
-                data={
-
-                    "type":
-                        "new_order",
-
-                    "order_id":
-                        str(order.id),
-
-                    "order_number":
-                        order.order_id or "",
-
-                    "restaurant":
-                        order.restaurant.name or ""
-
-                }
-
-            )
-
-        except Exception:
-
-            app.logger.exception(
-                "EMPLOYEE DELIVERY PUSH ERROR"
-            )
-
-    # ========================================================
-    # STEP 3 — LIVE UPDATE TO DELIVERY PERSON DASHBOARD
-    # ========================================================
-
-    try:
-
-        socketio.emit(
-
-            "new_order_assigned",
-
-            {
-
-                "order_id":
-                    order.id,
-
-                "order_number":
-                    order.order_id,
-
-                "restaurant":
-                    order.restaurant.name
-
-            },
-
-            room=f"delivery_{dp.id}"
-
-        )
-
-    except Exception:
-
-        app.logger.exception(
-            "DELIVERY SOCKET UPDATE ERROR"
-        )
-
-    # ========================================================
-    # STEP 4 — LIVE UPDATE TO CUSTOMER TRACKING PAGE
-    # ========================================================
-
-    try:
-
-        socketio.emit(
-
-            "delivery_assigned",
-
-            {
-
-                "order_id":
-                    order.id,
-
-                "public_order_id":
-                    order.order_id,
-
-                "delivery_person_name":
-                    dp.name,
-
-                "delivery_person_phone":
-                    dp.phone,
-
-                "status":
-                    order.status
-
-            },
-
-            room=f"order_{order.id}"
-
-        )
-
-    except Exception:
-
-        app.logger.exception(
-            "CUSTOMER TRACKING SOCKET ERROR"
-        )
-
-    # ========================================================
-    # STEP 5 — WAIT BEFORE SENDING DELIVERY OTP
-    # ========================================================
-
-    if whatsapp_sent:
-
-        print("========================================")
-        print("⏳ WAITING 5 SECONDS BEFORE DELIVERY OTP")
-        print("Order:", order.order_id)
-        print("========================================")
-
-        # Compatible with Flask-SocketIO async mode.
-        socketio.sleep(5)
-
-        print("✅ OTP WAIT COMPLETED")
-
-    else:
-
-        print(
-            "⚠️ Status WhatsApp failed. "
-            "Continuing with delivery OTP."
-        )
-
-    # ========================================================
-    # STEP 6 — DELIVERY OTP WHATSAPP
-    # ========================================================
-
-    try:
-
-        # Refresh order to check its latest status.
-        db.session.refresh(order)
-
-        current_status = str(
-            order.status or ""
-        ).strip().lower()
-
-        if (
-            current_status == "out for delivery"
-            and order.delivery_person_id == dp_id
-        ):
-
-            print("========================================")
-            print("🔐 STEP 6: DELIVERY OTP WHATSAPP")
-            print("Order:", order.order_id)
-            print("OTP exists:", bool(order.otp))
-            print("Phone exists:", bool(order.phone))
-            print("========================================")
-
-            otp_sent = bool(
-                send_delivery_otp_whatsapp(order)
-            )
-
-            print(
-                "DELIVERY OTP WHATSAPP RESULT:",
-                otp_sent
-            )
-
-        else:
-
-            print(
-                "⚠️ OTP skipped: order status or "
-                "delivery assignment changed."
-            )
-
-    except Exception:
-
-        db.session.rollback()
-
-        app.logger.exception(
-            "DELIVERY OTP WHATSAPP ERROR"
-        )
-
-    # ========================================================
-    # FINAL DEBUG
-    # ========================================================
-
-    print("========================================")
-    print("✅ DELIVERY ASSIGNMENT COMPLETED")
-    print("Order:", order.order_id)
-    print("Status:", order.status)
-    print("Status WhatsApp:", whatsapp_sent)
-    print("OTP WhatsApp:", otp_sent)
-    print("========================================")
-
-    # ========================================================
-    # RESPONSE
-    # ========================================================
-
-    return jsonify({
-
-        "success": True,
-
-        "delivery_person_name":
-            dp.name,
-
-        "new_status":
-            order.status,
-
-        "whatsapp_sent":
-            whatsapp_sent,
-
-        "otp_sent":
-            otp_sent
-
-    })
+        return jsonify(success=False, error="Order or rider unavailable for an offer. Refresh and check dispatch settings."), 409
+    return jsonify(success=True, delivery_person_name=rider.name, new_status=order.status,
+                   whatsapp_sent=False, otp_sent=False, offer_created=True)
 
 
 
@@ -23127,10 +22554,30 @@ def payment_failed(order_id):
 from flask import redirect
 import urllib.parse
 
+
+def delivery_payment_access(order):
+    from rider_control_center import authenticated_rider, restricted
+    if session.get("admin_logged_in"):
+        return True
+    employee_id = session.get("employee_id")
+    emp = db.session.get(Employee, employee_id) if employee_id else None
+    if emp and emp.is_active and emp.is_logged_in:
+        return (Order.query.join(Order.restaurant)
+                .join(DeliveryLocationSettings, Restaurant.delivery_location_id == DeliveryLocationSettings.id)
+                .filter(Order.id == order.id, employee_order_access_filter(emp.id)).first() is not None)
+    rider = authenticated_rider(allow_web=True)
+    return bool(rider and rider.is_active and not restricted(rider) and order.delivery_person_id == rider.id)
+
 @app.route("/delivery_payment_link/<int:order_id>")
 def delivery_payment_link(order_id):
 
     order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first_or_404()
+    if not delivery_payment_access(order):
+        db.session.rollback()
+        return jsonify(success=False, message="Order access denied."), 403
+    if str(order.payment_status or "").lower() == "paid":
+        db.session.rollback()
+        return jsonify(success=False, message="Order already paid."), 409
     if order.status == 'Cancelled' or (order.payment_type == 'Online' and (order.wallet_reservation_id or order.wallet_discount_paise)):
         return _payment_error('Payment link unavailable for this order', 409)
 
@@ -23186,6 +22633,12 @@ Thank you for choosing RucHiGo.
 def delivery_payment_qr(order_id):
 
     order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first_or_404()
+    if not delivery_payment_access(order):
+        db.session.rollback()
+        return jsonify(success=False, message="Order access denied."), 403
+    if str(order.payment_status or "").lower() == "paid":
+        db.session.rollback()
+        return jsonify(success=False, message="Order already paid."), 409
     if order.status == 'Cancelled' or (order.payment_type == 'Online' and (order.wallet_reservation_id or order.wallet_discount_paise)):
         return _payment_error('Payment link unavailable for this order', 409)
 
@@ -24215,55 +23668,45 @@ def payment_status():
 from flask import jsonify
 @app.route("/delivery_generate_qr/<int:order_id>")
 def delivery_generate_qr(order_id):
-    print("QR ROUTE HIT:", order_id)
+    from rider_control_center import authenticated_rider, locked_session_matches
+    from decimal import Decimal, ROUND_HALF_UP
+    identity = authenticated_rider(allow_web=True)
+    if identity is None:
+        return jsonify(success=False, message="Rider login required."), 401
     try:
-
-        order = Order.query.get_or_404(order_id)
-
+        order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first()
+        rider = DeliveryPerson.query.filter_by(id=identity.id).populate_existing().with_for_update().first()
+        if not order or not locked_session_matches(rider, allow_web=True) or order.delivery_person_id != rider.id:
+            db.session.rollback()
+            return jsonify(success=False, message="Order not assigned to you."), 403
+        if (order.status not in ("Out for Delivery", "Picked Up", "Started")
+                or order.rider_response != "Accepted"
+                or str(order.payment_type or "").strip().lower() not in ("cod", "cash", "cash on delivery", "cash_on_delivery")
+                or str(order.payment_status or "").strip().lower() == "paid"):
+            db.session.rollback()
+            return jsonify(success=False, message="Order is not eligible for COD payment QR."), 409
+        amount = Decimal(str(order.final_total or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if not amount.is_finite() or amount <= 0:
+            db.session.rollback()
+            return jsonify(success=False, message="Invalid payment amount."), 409
         if not order.payment_qr_image_url:
-
             qr = razorpay_client.qrcode.create({
-
-                "type": "upi_qr",
-
-                "usage": "single_use",
-
-                "fixed_amount": True,
-
-                "payment_amount": int(order.final_total * 100),
-
-                "name": f"Order {order.order_id}",
-
+                "type": "upi_qr", "usage": "single_use", "fixed_amount": True,
+                "payment_amount": int(amount * 100), "name": f"Order {order.order_id}",
                 "description": f"Payment for {order.order_id}"
-
             })
-
-            print("QR CREATED SUCCESSFULLY")
-            print(qr)
-
-            order.payment_qr_id = qr.get("id")
-            order.payment_qr_image_url = qr.get("image_url")
+            if not qr.get("id") or not qr.get("image_url"):
+                raise ValueError("QR provider returned incomplete response")
+            order.payment_qr_id = qr["id"]
+            order.payment_qr_image_url = qr["image_url"]
             order.payment_qr_status = qr.get("status")
-
-            db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "image": order.payment_qr_image_url,
-            "amount": order.final_total,
-            "order": order.order_id
-        })
-
-    except Exception as e:
-
-        print("========== QR ERROR ==========")
-        print(str(e))
-        print("==============================")
-
-        return jsonify({
-            "success": False,
-            "error": str(e)
-        }), 500
+        image, number = order.payment_qr_image_url, order.order_id
+        db.session.commit()
+        return jsonify(success=True, image=image, amount=float(amount), order=number)
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Delivery QR creation failed order=%s", order_id)
+        return jsonify(success=False, message="Unable to generate payment QR."), 500
     
 from flask import request, jsonify
 
@@ -24417,7 +23860,11 @@ def save_delivery_fcm_token():
     if not session.get("delivery_logged_in"):
         return {"success": False}, 401
 
-    dp = DeliveryPerson.query.get(session["delivery_person_id"])
+    dp = DeliveryPerson.query.filter_by(id=session["delivery_person_id"]).populate_existing().with_for_update().first()
+    from rider_control_center import restricted
+    if not dp or not dp.is_active or restricted(dp) or dp.session_hash:
+        db.session.rollback()
+        return jsonify(success=False, message="Use the signed-in rider app for notifications."), 403
 
     data = request.get_json()
 
@@ -31184,10 +30631,10 @@ def api_delivery_dashboard():
         type=int
     )
 
-    print("\n====================================")
-    print("DELIVERY APP DASHBOARD API")
-    print("RIDER ID:", rider_id)
-    print("====================================")
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
 
     # ========================================================
     # VALIDATE RIDER
@@ -31203,24 +30650,14 @@ def api_delivery_dashboard():
 
     if not rider:
 
-        print("âŒ RIDER NOT FOUND")
+        pass  # dashboard polling: omit noisy logs
 
         return jsonify({
             "success": False,
             "message": "Delivery partner not found."
         }), 404
 
-    print(
-        "RIDER:",
-        rider.id,
-        rider.name,
-        "ONLINE:",
-        rider.is_online,
-        "AVAILABLE:",
-        rider.is_available,
-        "LAST SEEN:",
-        rider.last_seen
-    )
+    pass  # dashboard polling: omit noisy logs
 
     # ========================================================
     # CURRENT UTC TIME
@@ -31232,9 +30669,7 @@ def api_delivery_dashboard():
     # CLEAN EXPIRED ASSIGNMENTS
     # ========================================================
 
-    from dispatch_service import cleanup_expired_assignments_for_rider
-    cleanup_expired_assignments_for_rider(rider)
-    db.session.refresh(rider)
+    # Expiry is handled by the dedicated worker; dashboard is read-only.
 
     # ========================================================
     # ACTIVE ORDERS
@@ -31255,10 +30690,8 @@ def api_delivery_dashboard():
                     Order.status == "Assignment Pending",
                     Order.rider_response == "Pending",
 
-                    db.or_(
-                        Order.assignment_expires_at.is_(None),
-                        Order.assignment_expires_at > now_utc
-                    )
+                    Order.assignment_expires_at.isnot(None),
+                    Order.assignment_expires_at > now_utc
                 ),
 
                 # --------------------------------------------
@@ -31278,43 +30711,14 @@ def api_delivery_dashboard():
         .all()
     )
 
-    print(
-        "\nACTIVE ORDERS FOUND:",
-        len(active_orders)
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    for order in active_orders:
-
-        print(
-            "âœ… ACTIVE:",
-            order.id,
-            order.order_id,
-            repr(order.status),
-            "RESPONSE:",
-            repr(order.rider_response)
-        )
 
     # ========================================================
     # RIDER AVAILABILITY
     # ========================================================
 
-    should_be_available = (
-        rider.is_active and rider.is_online and len(active_orders) == 0
-    )
-
-    if rider.is_available != should_be_available:
-
-        print(
-            "ðŸ”„ RIDER AVAILABLE:",
-            rider.is_available,
-            "->",
-            should_be_available
-        )
-
-        rider.is_available = should_be_available
-
-        db.session.commit()
-
+    # Return persisted rider state without racing the assignment worker.
     # ========================================================
     # INDIA TODAY RANGE
     #
@@ -31360,13 +30764,13 @@ def api_delivery_dashboard():
         .replace(tzinfo=None)
     )
 
-    print("\n====================================")
-    print("INDIA TODAY RANGE")
-    print("INDIA START:", today_start_india)
-    print("INDIA END:", tomorrow_start_india)
-    print("UTC START:", today_start_utc)
-    print("UTC END:", tomorrow_start_utc)
-    print("====================================")
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
 
     # ========================================================
     # TODAY DELIVERED ORDERS
@@ -31438,16 +30842,7 @@ def api_delivery_dashboard():
             delivery_charge
         )
 
-        print(
-            "PAYMENT CHECK:",
-            order.order_id,
-            "TYPE:",
-            repr(order.payment_type),
-            "NORMALIZED:",
-            payment_type,
-            "TOTAL:",
-            order_amount
-        )
+        pass  # dashboard polling: omit noisy logs
 
         # --------------------------------------------
         # COD / CASH ORDER
@@ -31492,12 +30887,7 @@ def api_delivery_dashboard():
 
         else:
 
-            print(
-                "âš ï¸ UNKNOWN PAYMENT TYPE:",
-                order.id,
-                order.order_id,
-                repr(order.payment_type)
-            )
+            pass  # dashboard polling: omit noisy logs
 
     # ========================================================
     # TOTAL HANDLED
@@ -31518,81 +30908,36 @@ def api_delivery_dashboard():
     # Currently treating delivery charge as rider earning.
     # ========================================================
 
-    from rider_earnings_service import earning
-    today_earnings = sum(earning(o) for o in today_delivered_orders)
+    from rider_earnings_service import earnings_for_orders
+    today_earnings = sum(earnings_for_orders(today_delivered_orders).values())
 
     # ========================================================
     # DEBUG TODAY STATS
     # ========================================================
 
-    print("\n====================================")
-    print("ðŸ“Š TODAY RIDER OVERVIEW")
-    print("RIDER:", rider.id, rider.name)
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "DELIVERED:",
-        today_deliveries
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "COD DELIVERIES:",
-        today_cod_deliveries
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "ONLINE DELIVERIES:",
-        today_online_deliveries
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "CASH COLLECTED:",
-        round(
-            today_cash_collected,
-            2
-        )
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "ONLINE AMOUNT:",
-        round(
-            today_online_amount,
-            2
-        )
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "TOTAL HANDLED:",
-        round(
-            today_total_handled,
-            2
-        )
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "TOTAL ORDER AMOUNT:",
-        round(
-            today_total_order_amount,
-            2
-        )
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "DELIVERY CHARGES:",
-        round(
-            today_delivery_charges,
-            2
-        )
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "EARNINGS:",
-        round(
-            today_earnings,
-            2
-        )
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print("====================================")
+    pass  # dashboard polling: omit noisy logs
 
     # ========================================================
     # RESPONSE
@@ -31730,80 +31075,29 @@ def api_delivery_dashboard():
     # FINAL DEBUG
     # ========================================================
 
-    print("\n====================================")
-    print("DELIVERY DASHBOARD RESPONSE")
-    print(
-        "ONLINE:",
-        response_data["rider"]["online"]
-    )
-    print(
-        "AVAILABLE:",
-        response_data["rider"]["available"]
-    )
-    print(
-        "ACTIVE ORDERS:",
-        len(
-            response_data["orders"]
-        )
-    )
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "TODAY DELIVERED:",
-        response_data["stats"][
-            "today_deliveries"
-        ]
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "COD ORDERS:",
-        response_data["stats"][
-            "today_cod_deliveries"
-        ]
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "CASH:",
-        response_data["stats"][
-            "today_cash_collected"
-        ]
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "ONLINE ORDERS:",
-        response_data["stats"][
-            "today_online_deliveries"
-        ]
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "ONLINE AMOUNT:",
-        response_data["stats"][
-            "today_online_amount"
-        ]
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "TOTAL HANDLED:",
-        response_data["stats"][
-            "today_total_handled"
-        ]
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "DELIVERY CHARGES:",
-        response_data["stats"][
-            "today_delivery_charges"
-        ]
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print(
-        "EARNINGS:",
-        response_data["stats"][
-            "today_earnings"
-        ]
-    )
+    pass  # dashboard polling: omit noisy logs
 
-    print("====================================\n")
+    pass  # dashboard polling: omit noisy logs
 
     return jsonify(
         response_data
@@ -31825,7 +31119,8 @@ def api_delivery_request_reassignment(order_id):
     try:
         order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first()
         rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
-        if not order or not rider or not rider.is_active or order.delivery_person_id != rider_id:
+        from rider_control_center import locked_session_matches
+        if not order or not locked_session_matches(rider) or order.delivery_person_id != rider_id:
             db.session.rollback()
             return jsonify(success=False, message='Order not assigned to you.'), 403
         if order.status != 'Out for Delivery' or order.rider_response != 'Accepted' or order.pickup_status not in ('waiting', 'verification_started') or not assignment_attempt_matches(order, data, 'Accepted'):
@@ -33248,133 +32543,64 @@ def build_rider_daily_settlement(rider_id):
 )
 @csrf.exempt
 def api_delivery_rider_status():
+    from rider_bulk_safety import gps_fresh
+    from rider_control_center import locked_session_matches
+    from dispatch_service import rider_has_active_order
 
-    data = (
-        request.get_json(
-            silent=True
-        )
-        or {}
-    )
-
-    rider_id = data.get(
-        "rider_id"
-    )
-
-    online = bool(
-        data.get(
-            "online",
-            False
-        )
-    )
-
-    rider = db.session.get(DeliveryPerson, rider_id)
-
-    if not rider:
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Delivery partner not found."
-        }), 404
-
-
-    if not rider.is_active:
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Delivery partner account is inactive."
-        }), 403
-
-
+    data = request.get_json(silent=True) or {}
+    try:
+        rider_id = int(data.get("rider_id"))
+    except (ValueError, TypeError):
+        return jsonify(success=False, message="Invalid rider."), 400
+    online = data.get("online")
+    if request.path == "/api/delivery/status" and online is None:
+        online = data.get("is_online")
+        if isinstance(online, str):
+            if online.strip().lower() in ("true", "1", "yes", "on"):
+                online = True
+            elif online.strip().lower() in ("false", "0", "no", "off"):
+                online = False
+    if type(online) is not bool:
+        return jsonify(success=False, message="Online must be true or false."), 400
+    rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
+    if not locked_session_matches(rider):
+        db.session.rollback()
+        return jsonify(success=False, message="Rider session unavailable."), 403
+    active = rider_has_active_order(rider.id)
+    if not online and active:
+        db.session.rollback()
+        return jsonify(success=False, message="Finish or transfer your active order before going offline."), 409
+    if online and not gps_fresh(rider, datetime.utcnow(), 45):
+        db.session.rollback()
+        return jsonify(success=False, message="Fresh GPS required. Enable location and try again."), 409
     rider.is_online = online
-
-    rider.last_seen = (
-        datetime.utcnow()
-    )
-
-
-    # ========================================================
-    # CHECK ACTIVE ORDER
-    # ========================================================
-
-    active_order = (
-
-        Order.query
-
-        .filter(
-
-            Order.delivery_person_id
-            == rider.id,
-
-            Order.status.in_([
-                "Assignment Pending",
-                "Out for Delivery",
-                "Picked Up",
-                "Started"
-            ])
-
-        )
-
-        .first()
-
-    )
-
-
-    rider.is_available = (
-        online
-        and active_order is None
-    )
-
-
+    rider.is_available = bool(online and not active)
     db.session.commit()
+    return jsonify(success=True, rider=dict(id=rider.id, name=rider.name,
+                    online=rider.is_online, available=rider.is_available))
 
 
-    # ========================================================
-    # IF RIDER JUST CAME ONLINE,
-    # CHECK WAITING READY ORDERS
-    # ========================================================
 
-    if (
-        online
-        and rider.is_available
-    ):
-
-        try:
-
-            from dispatch_service import assign_waiting_order_to_rider
-            assign_waiting_order_to_rider(
-                rider
-            )
-
-        except Exception as e:
-
-            print(
-                "WAITING ORDER ASSIGN ERROR:",
-                e
-            )
-
-
-    return jsonify({
-
-        "success": True,
-
-        "rider": {
-            "id":
-                rider.id,
-
-            "name":
-                rider.name,
-
-            "online":
-                rider.is_online,
-
-            "available":
-                rider.is_available,
-        }
-
-    })
-
+@app.route("/api/delivery/auth/logout", methods=["POST"])
+@csrf.exempt
+def api_delivery_auth_logout():
+    from rider_control_center import authenticated_rider, locked_session_matches
+    from dispatch_service import rider_has_active_order
+    identity = authenticated_rider()
+    if identity is None:
+        return jsonify(success=False, code="SESSION_REVOKED", message="Session already revoked."), 401
+    rider = DeliveryPerson.query.filter_by(id=identity.id).populate_existing().with_for_update().first()
+    if not locked_session_matches(rider, allow_restricted=True, require_token=True):
+        db.session.rollback()
+        return jsonify(success=False, code="SESSION_REVOKED"), 401
+    if rider_has_active_order(rider.id):
+        db.session.rollback()
+        return jsonify(success=False, message="Complete or transfer active deliveries before logout."), 409
+    rider.session_hash = rider.session_device = rider.session_expires = rider.fcm_token = None
+    rider.is_online = rider.is_available = False
+    rider.last_seen = None
+    db.session.commit()
+    return jsonify(success=True), 200
 
 @app.route(
     "/api/delivery/rider/location",
@@ -33382,41 +32608,33 @@ def api_delivery_rider_status():
 )
 @csrf.exempt
 def api_delivery_rider_location():
-    from math import isfinite
-    from rider_control_center import restricted
-    from dispatch_service import rider_has_active_order, assign_waiting_order_to_rider
+    from rider_bulk_safety import parse_location
+    from rider_control_center import locked_session_matches
+    from dispatch_service import rider_has_active_order
+    import os
 
     data = request.get_json(silent=True) or {}
     try:
         rider_id = int(data.get("rider_id"))
-        latitude = float(data.get("latitude"))
-        longitude = float(data.get("longitude"))
-        if not (isfinite(latitude) and isfinite(longitude) and
-                -90 <= latitude <= 90 and -180 <= longitude <= 180):
-            raise ValueError("Invalid GPS")
-    except (TypeError, ValueError):
-        return jsonify(success=False, message="Invalid location."), 400
-
+        latitude, longitude, stamp = parse_location(
+            data, datetime.utcnow(),
+            require_metadata=os.getenv("RIDER_REQUIRE_GPS_METADATA", "0") == "1",
+            reject_mocked=os.getenv("RIDER_REJECT_MOCK_GPS", "1") != "0")
+    except (ValueError, TypeError) as exc:
+        return jsonify(success=False, message=str(exc) if isinstance(exc, ValueError) else "Invalid GPS request."), 400
     rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
-    if not rider:
+    if not locked_session_matches(rider):
         db.session.rollback()
-        return jsonify(success=False, message="Delivery partner not found."), 404
-    if not rider.is_active or restricted(rider):
+        return jsonify(success=False, message="Rider session unavailable."), 403
+    if rider.last_seen and stamp <= rider.last_seen:
         db.session.rollback()
-        return jsonify(success=False, message="Account unavailable."), 403
-    # Never turn an offline rider online from a heartbeat.
+        return jsonify(success=True, ignored=True), 200
     rider.latitude = latitude
     rider.longitude = longitude
-    rider.last_seen = datetime.utcnow()
+    rider.last_seen = stamp
     rider.is_available = bool(rider.is_online and not rider_has_active_order(rider.id))
-    eligible = rider.is_available
     db.session.commit()
-    if eligible:
-        try:
-            assign_waiting_order_to_rider(rider)
-        except Exception:
-            db.session.rollback()
-            app.logger.exception("Location dispatch failed rider=%s", rider_id)
+    # The dedicated worker owns queue scans; do not scan waiting orders per GPS update.
     return jsonify(success=True), 200
 
 from datetime import datetime, timedelta
@@ -33477,6 +32695,11 @@ def api_delivery_accept_order(order_id):
             "message": "Delivery partner not found."
         }), 404
 
+    from rider_control_center import locked_session_matches
+    if not locked_session_matches(rider):
+        db.session.rollback()
+        return jsonify(success=False, message="Rider session unavailable."), 403
+
     if not rider.is_active:
 
         return jsonify({
@@ -33513,6 +32736,13 @@ def api_delivery_accept_order(order_id):
     # STATUS CHECK
     # ========================================================
 
+    from dispatch_service import assignment_attempt_matches
+    if (order.status in ("Out for Delivery", "Picked Up", "Started", "Delivered")
+            and order.rider_response == "Accepted"
+            and assignment_attempt_matches(order, data, "Accepted")):
+        return jsonify(success=True, message="Order already accepted.",
+                       order=dict(id=order.id, order_id=order.order_id, status=order.status,
+                                  rider_response=order.rider_response)), 200
     if order.status != "Assignment Pending":
 
         return jsonify({
@@ -33545,10 +32775,14 @@ def api_delivery_accept_order(order_id):
     # ========================================================
 
     now = datetime.utcnow()
+    from rider_bulk_safety import gps_fresh
+    if not rider.is_online or not gps_fresh(rider, now):
+        db.session.rollback()
+        return jsonify(success=False, message="Go online with a fresh GPS location before accepting."), 409
+    expires_at = order.assignment_expires_at
 
     if (
-        order.assignment_expires_at
-        and now >= order.assignment_expires_at
+        not expires_at or now >= expires_at
     ):
 
         return jsonify({
@@ -33578,7 +32812,6 @@ def api_delivery_accept_order(order_id):
     # they now have an active delivery.
     rider.is_available = False
 
-    rider.last_seen = now
 
     # ========================================================
     # SAVE
@@ -33592,6 +32825,9 @@ def api_delivery_accept_order(order_id):
         if not accept_offer(order, rider, _settings()):
             db.session.rollback()
             return jsonify(success=False, message="Route changed. Refresh or reject this offer."), 409
+        if datetime.utcnow() >= expires_at:
+            db.session.rollback()
+            return jsonify(success=False, message="Order assignment expired during validation."), 409
         record_assignment_outcome(order.id, rider.id, "Accepted", now)
         db.session.commit()
 
@@ -33725,6 +32961,7 @@ def api_delivery_reject_order(order_id):
             .filter(
                 Order.id == order_id
             )
+            .populate_existing()
             .with_for_update()
             .first()
         )
@@ -33747,6 +32984,7 @@ def api_delivery_reject_order(order_id):
             .filter(
                 DeliveryPerson.id == rider_id
             )
+            .populate_existing()
             .with_for_update()
             .first()
         )
@@ -33763,6 +33001,11 @@ def api_delivery_reject_order(order_id):
         # ====================================================
         # SECURITY
         # ====================================================
+
+        from rider_control_center import locked_session_matches
+        if not locked_session_matches(rider):
+            db.session.rollback()
+            return jsonify(success=False, message="Rider session unavailable."), 403
 
         if order.delivery_person_id != rider.id:
 
@@ -33831,8 +33074,8 @@ def api_delivery_reject_order(order_id):
         )
 
         assignment_expired = (
-            assignment_expires_at is not None
-            and now >= assignment_expires_at
+            assignment_expires_at is None
+            or now >= assignment_expires_at
         )
 
         # Automatic timer OR backend expiry = Expired
@@ -33901,7 +33144,8 @@ def api_delivery_reject_order(order_id):
 
         if other_active_orders == 0:
 
-            rider.is_available = bool(rider.is_active and rider.is_online)
+            from dispatch_service import _fresh
+            rider.is_available = _fresh(rider)
 
             print(
                 f"✅ Rider {rider.id} "
@@ -33919,7 +33163,6 @@ def api_delivery_reject_order(order_id):
                 f"{other_active_orders}"
             )
 
-        rider.last_seen = now
 
         # ====================================================
         # RETURN ORDER TO READY
@@ -34190,7 +33433,10 @@ def api_delivery_start_order(order_id):
 
     data = request.get_json(silent=True) or {}
 
-    rider_id = data.get("rider_id")
+    try:
+        rider_id = int(data.get("rider_id"))
+    except (ValueError, TypeError):
+        return jsonify(success=False, message="Invalid rider ID."), 400
 
     if not rider_id:
         return jsonify({
@@ -34209,6 +33455,12 @@ def api_delivery_start_order(order_id):
     # =========================================================
     # RIDER SECURITY
     # =========================================================
+
+    rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
+    from rider_control_center import locked_session_matches
+    if not locked_session_matches(rider):
+        db.session.rollback()
+        return jsonify(success=False, message="Rider session unavailable."), 403
 
     if order.delivery_person_id != rider_id:
 
@@ -34230,11 +33482,8 @@ def api_delivery_start_order(order_id):
         .lower()
     )
 
-    if order_status in {
-        "delivered",
-        "completed",
-        "cancelled",
-        "canceled"
+    if order.rider_response != "Accepted" or order_status not in {
+        "out for delivery", "picked up", "started"
     }:
 
         return jsonify({
@@ -34339,7 +33588,7 @@ def api_delivery_start_order(order_id):
 @csrf.exempt
 def api_complete_delivery(order_id):
 
-    from dispatch_service import rider_has_active_order
+    from dispatch_service import rider_has_active_order, _fresh
     from rider_earnings_service import (
         current as current_earning,
         finalize,
@@ -34406,8 +33655,9 @@ def api_complete_delivery(order_id):
         if not rider:
             return fail("Delivery partner not found.", 404)
 
-        if not rider.is_active:
-            return fail("Delivery partner is inactive.", 403)
+        from rider_control_center import locked_session_matches
+        if not locked_session_matches(rider):
+            return fail("Rider session unavailable.", 403)
 
         # ====================================================
         # ORDER OWNERSHIP
@@ -34424,7 +33674,8 @@ def api_complete_delivery(order_id):
         # ====================================================
 
         if order.status == "Delivered":
-            return fail("Order has already been delivered.")
+            db.session.rollback()
+            return jsonify(success=True, already_delivered=True, message="Order has already been delivered."), 200
 
         # ====================================================
         # DELIVERY MUST BE STARTED
@@ -34571,11 +33822,9 @@ def api_complete_delivery(order_id):
         # RELEASE RIDER
         # ====================================================
 
-        rider.last_seen = now
 
         rider.is_available = bool(
-            rider.is_active
-            and rider.is_online
+            _fresh(rider)
             and not rider_has_active_order(
                 rider.id,
                 exclude_order_id=order.id
@@ -34717,54 +33966,24 @@ def delivery_order_json_v5(order):
     "/api/delivery/rider/fcm-token",
     methods=["POST"]
 )
+@csrf.exempt
 def api_delivery_save_fcm_token():
-
+    from rider_control_center import locked_session_matches
     data = request.get_json(silent=True) or {}
-
-    rider_id = data.get("rider_id")
-    token = str(
-        data.get("fcm_token", "")
-    ).strip()
-
     try:
-        rider_id = int(rider_id)
-    except (TypeError, ValueError):
-        return jsonify({
-            "success": False,
-            "message": "Invalid rider."
-        }), 400
-
-    if not token:
-        return jsonify({
-            "success": False,
-            "message": "FCM token required."
-        }), 400
-
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
-
-    if not rider:
-        return jsonify({
-            "success": False,
-            "message": "Delivery partner not found."
-        }), 404
-
-    rider.fcm_token = token
-
+        rider_id = int(data.get("rider_id"))
+    except (ValueError, TypeError):
+        return jsonify(success=False, message="Invalid rider."), 400
+    token = data.get("fcm_token")
+    if not isinstance(token, str) or not 1 <= len(token.strip()) <= 4096:
+        return jsonify(success=False, message="Invalid FCM token."), 400
+    rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
+    if not locked_session_matches(rider, allow_restricted=True, require_token=True) or not rider.is_active:
+        db.session.rollback()
+        return jsonify(success=False, message="Rider session unavailable."), 403
+    rider.fcm_token = token.strip()
     db.session.commit()
-
-    print(
-        "✅ DELIVERY FCM TOKEN SAVED:",
-        rider.id,
-        rider.name
-    )
-
-    return jsonify({
-        "success": True,
-        "message": "FCM token saved."
-    })
+    return jsonify(success=True, message="FCM token saved.")
 
 
 # ============================================================
@@ -34778,273 +33997,8 @@ def api_delivery_save_fcm_token():
 )
 @csrf.exempt
 def api_delivery_status():
-
-    data = request.get_json(silent=True) or {}
-
-    # ========================================================
-    # REQUEST DATA
-    # ========================================================
-
-    rider_id = data.get("rider_id")
-    is_online = data.get("is_online")
-
-    # ========================================================
-    # VALIDATE RIDER ID
-    # ========================================================
-
-    try:
-        rider_id = int(rider_id)
-
-    except (TypeError, ValueError):
-
-        return jsonify({
-            "success": False,
-            "message": "Invalid rider."
-        }), 400
-
-    # ========================================================
-    # NORMALIZE ONLINE VALUE
-    # ========================================================
-
-    if isinstance(is_online, str):
-
-        is_online = (
-            is_online
-            .strip()
-            .lower()
-            in {
-                "true",
-                "1",
-                "yes",
-                "on",
-            }
-        )
-
-    else:
-
-        is_online = bool(is_online)
-
-    # ========================================================
-    # GET RIDER
-    # ========================================================
-
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
-
-    if not rider:
-
-        return jsonify({
-            "success": False,
-            "message": "Rider not found."
-        }), 404
-
-    try:
-
-        # ====================================================
-        # UPDATE ONLINE STATUS
-        # ====================================================
-
-        rider.is_online = is_online
-
-        # IMPORTANT:
-        # Every status request means rider is alive.
-        rider.last_seen = datetime.utcnow()
-
-        # ====================================================
-        # IF OFFLINE
-        # ====================================================
-
-        if not is_online:
-
-            # Offline rider should not receive new orders.
-            rider.is_available = False
-
-            db.session.commit()
-
-            print(
-                "🔴 RIDER OFFLINE:",
-                rider.id,
-                rider.name
-            )
-
-            return jsonify({
-                "success": True,
-
-                "rider": {
-                    "id": rider.id,
-                    "name": rider.name,
-                    "online": rider.is_online,
-                    "available": rider.is_available,
-                }
-            }), 200
-
-        # ====================================================
-        # RIDER IS ONLINE
-        # ====================================================
-
-        # Check whether rider already has an active order.
-        active_order = (
-            Order.query
-            .filter(
-                Order.delivery_person_id == rider.id,
-
-                Order.status.in_([
-                    "Assignment Pending",
-                    "Started",
-                    "Picked Up",
-                    "Out for Delivery",
-                ])
-            )
-            .first()
-        )
-
-        # ====================================================
-        # ACTIVE ORDER EXISTS
-        # ====================================================
-
-        if active_order:
-
-            rider.is_available = False
-
-            db.session.commit()
-
-            print(
-                f"🟡 Rider {rider.id} "
-                f"{rider.name} online but busy with "
-                f"{active_order.order_id}"
-            )
-
-            return jsonify({
-                "success": True,
-
-                "rider": {
-                    "id": rider.id,
-                    "name": rider.name,
-                    "online": True,
-                    "available": False,
-                },
-
-                "active_order": {
-                    "id": active_order.id,
-                    "order_id": active_order.order_id,
-                    "status": active_order.status,
-                }
-
-            }), 200
-
-        # ====================================================
-        # NO ACTIVE ORDER
-        # ====================================================
-
-        rider.is_available = True
-
-        db.session.commit()
-
-        print(
-            "🟢 RIDER ONLINE + AVAILABLE:",
-            rider.id,
-            rider.name
-        )
-
-        # ====================================================
-        # CHECK WAITING READY ORDERS
-        # ====================================================
-
-        assigned_order = None
-
-        try:
-
-            from dispatch_service import (
-                assign_waiting_order_to_rider
-            )
-
-            print(
-                "========================================"
-            )
-
-            print(
-                "🔎 CHECKING WAITING ORDERS FOR:",
-                rider.id,
-                rider.name
-            )
-
-            print(
-                "========================================"
-            )
-
-            assigned_order = (
-                assign_waiting_order_to_rider(
-                    rider
-                )
-            )
-
-        except Exception as error:
-
-            app.logger.exception(
-                "Waiting order assignment error "
-                "for rider %s: %s",
-                rider.id,
-                error
-            )
-
-        # ====================================================
-        # REFRESH RIDER
-        # ====================================================
-
-        db.session.expire_all()
-
-        rider = db.session.get(
-            DeliveryPerson,
-            rider_id
-        )
-
-        # ====================================================
-        # RESPONSE
-        # ====================================================
-
-        return jsonify({
-
-            "success": True,
-
-            "rider": {
-                "id": rider.id,
-                "name": rider.name,
-                "online": rider.is_online,
-                "available": rider.is_available,
-            },
-
-            "assigned_order": (
-                {
-                    "id": assigned_order.id,
-                    "order_id":
-                        assigned_order.order_id,
-                    "status":
-                        assigned_order.status,
-                }
-                if assigned_order
-                else None
-            )
-
-        }), 200
-
-    except Exception as error:
-
-        db.session.rollback()
-
-        app.logger.exception(
-            "Rider status update failed "
-            "for rider %s: %s",
-            rider_id,
-            error
-        )
-
-        return jsonify({
-            "success": False,
-            "message":
-                "Unable to update rider status."
-        }), 500
+    # Keep the legacy route name, but run the exact same locked status implementation.
+    return api_delivery_rider_status()
 
 @app.route(
     "/api/delivery/settlement",
@@ -39476,6 +38430,10 @@ def delivery_order_payment_status(order_id):
                 "message": "Order not found."
             }), 404
 
+        from rider_control_center import authenticated_rider, restricted
+        rider = authenticated_rider()
+        if not rider or not rider.is_active or restricted(rider) or order.delivery_person_id != rider.id:
+            return jsonify(success=False, paid=False, message="Order not assigned to you."), 403
         paid = (
             order.payment_status == "Paid"
             and bool(order.payment_verified)
@@ -39661,6 +38619,7 @@ def restaurant_pickup_qr_image(restaurant_id):
     "/api/delivery/order/<int:order_id>/pickup/verify-qr",
     methods=["POST"]
 )
+@csrf.exempt
 def verify_pickup_qr(order_id):
 
     data = request.get_json(silent=True) or {}
@@ -39702,10 +38661,15 @@ def verify_pickup_qr(order_id):
     # GET RIDER
     # =========================================================
 
-    rider = db.session.get(
-        DeliveryPerson,
-        rider_id
-    )
+    try:
+        rider_id = int(rider_id)
+    except (ValueError, TypeError):
+        return jsonify(success=False, message="Invalid rider ID."), 400
+    rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
+    from rider_control_center import locked_session_matches
+    if not locked_session_matches(rider):
+        db.session.rollback()
+        return jsonify(success=False, message="Rider session unavailable."), 403
 
     if not rider:
         return jsonify({
@@ -40038,6 +39002,7 @@ def verify_pickup_qr(order_id):
     "/api/delivery/order/<int:order_id>/pickup/start",
     methods=["POST"]
 )
+@csrf.exempt
 def start_pickup_verification(order_id):
 
     data = request.get_json(silent=True) or {}
@@ -40057,7 +39022,15 @@ def start_pickup_verification(order_id):
             "message": "Order not found."
         }), 404
 
-    rider = DeliveryPerson.query.get(rider_id)
+    try:
+        rider_id = int(rider_id)
+    except (ValueError, TypeError):
+        return jsonify(success=False, message="Invalid rider ID."), 400
+    rider = DeliveryPerson.query.filter_by(id=rider_id).populate_existing().with_for_update().first()
+    from rider_control_center import locked_session_matches
+    if not locked_session_matches(rider):
+        db.session.rollback()
+        return jsonify(success=False, message="Rider session unavailable."), 403
 
     if not rider:
         return jsonify({
@@ -44016,6 +42989,18 @@ register_ai_ml_routes(
     app,
     get_authenticated_customer
 )
+
+
+from ruchigo_promotions import register_promotions
+
+register_promotions(
+    app,
+    csrf=csrf,
+    get_authenticated_customer=get_authenticated_customer,
+    customer_owns_order=customer_owns_order,
+)
+
+
 
 # Optional read-only ML cache warm-up for actual app traffic, per worker.
 # No model building on module import or inside flask shell startup.

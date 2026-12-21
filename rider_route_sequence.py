@@ -91,7 +91,7 @@ def route_sequence():
     rider = getattr(g, 'control_rider', None)
     if rider is None:
         return jsonify(success=False, code='SESSION_REQUIRED'), 401
-    orders = Order.query.filter_by(delivery_person_id=rider.id).order_by(Order.id).all()
+    orders = Order.query.filter(Order.delivery_person_id == rider.id, Order.rider_response == 'Accepted', Order.status.in_(['Out for Delivery','Picked Up','Started'])).order_by(Order.id).all()
     saved = db.session.execute(text('SELECT stops FROM rider_route_sequence WHERE rider_id=:rid'), {'rid': rider.id}).scalar() or []
     stops, missing = outstanding(orders, saved)
     return jsonify(success=True, sequence=[{k:v for k,v in stop.items() if k != 'offer_metrics'} for stop in stops], fallback=missing, advisory=True)
@@ -159,7 +159,13 @@ def reconcile_routes():
     from time import time
     from flask import current_app
     from dispatch_service import _settings, _fresh
-    ids = db.session.execute(text('SELECT rider_id FROM rider_route_sequence ORDER BY rider_id')).scalars().all()
+    ids = db.session.execute(text("""
+        SELECT s.rider_id FROM rider_route_sequence s
+        WHERE s.stops <> '[]'::jsonb OR s.pending IS NOT NULL
+           OR EXISTS (SELECT 1 FROM "order" o WHERE o.delivery_person_id = s.rider_id
+                         AND o.status IN ('Out for Delivery', 'Picked Up', 'Started'))
+        ORDER BY s.rider_id
+        """)).scalars().all()
     db.session.rollback()
     changed = 0
     for rid in ids:

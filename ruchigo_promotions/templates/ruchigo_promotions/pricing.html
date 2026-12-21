@@ -1,0 +1,13 @@
+{% extends 'ruchigo_promotions/base.html' %}
+{% block title %}Slot pricing{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Advertising slot pricing</h1><p>Default rates are charged per selected location. Existing campaign quotes do not change.</p></div></div>
+<form method="post" class="panel form-panel">
+{% include 'ruchigo_promotions/_csrf.html' %}
+<div class="table-scroll"><table><thead><tr><th>Position</th><th>Mode</th><th>Duration</th><th>Rate per location (₹)</th></tr></thead><tbody>
+{% for p in prices %}<tr><td><b>Top {{ p.slot }}</b></td><td>{{ p.mode|capitalize }}</td><td>{{ p.days }} day{{ '' if p.days == 1 else 's' }}</td><td><input aria-label="Price Top {{ p.slot }} {{ p.mode }} {{ p.days }} days" name="price_{{ p.id }}" type="number" min="0" max="1000000" step="0.01" value="{{ '%.2f'|format(p.amount_paise / 100) }}" required></td></tr>{% else %}<tr><td colspan="4">Run the promotions-init command to seed rates.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted">Top 1 is always exclusive. Top 2 supports either one exclusive campaign or up to three overlapping paid rotation campaigns per location. Use custom pricing for any other duration.</p>
+<button class="btn primary">Save slot pricing</button>
+</form>
+{% endblock %}

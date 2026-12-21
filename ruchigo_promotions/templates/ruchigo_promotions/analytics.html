@@ -1,0 +1,25 @@
+{% extends 'ruchigo_promotions/base.html' %}
+{% block title %}Analytics{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Promotion analytics</h1><p>Each action is counted once per campaign and order. Dates use IST.</p></div></div>
+<form class="panel filters" method="get">
+  <label>Campaign<select name="campaign_id"><option value="">All campaigns</option>{% for c in all_campaigns %}<option value="{{ c.id }}" {% if selected == c.id %}selected{% endif %}>{{ c.business_name }} — {{ c.title }}</option>{% endfor %}</select></label>
+  <label>From date<input type="date" name="start" value="{{ start }}"></label>
+  <label>Through date<input type="date" name="end" value="{{ end }}"></label>
+  <button class="btn primary">Apply</button><a class="btn" href="{{ url_for('ruchigo_promotions.analytics') }}">Reset</a>
+</form>
+<div class="panel table-scroll">
+<table>
+<thead><tr><th>Business / campaign</th><th>Slot</th><th>Impressions</th><th>Popup opens</th><th>Open rate</th><th>Calls</th><th>WhatsApp</th><th>Website</th><th>Directions</th></tr></thead>
+<tbody>
+{% for c in campaigns %}
+{% set n = counts.get(c.id,{}) %}
+<tr>
+<td><b>{{ c.business_name }}</b><small>{{ c.title }}</small></td><td>Top {{ c.slot }}</td><td>{{ n.get('impression',0) }}</td><td>{{ n.get('popup_open',0) }}</td>
+<td>{{ '%.1f%%'|format(n.get('popup_open',0) * 100 / n.get('impression',1)) if n.get('impression',0) else '—' }}</td>
+<td>{{ n.get('phone',0) }}</td><td>{{ n.get('whatsapp',0) }}</td><td>{{ n.get('website',0) }}</td><td>{{ n.get('directions',0) }}</td>
+</tr>
+{% else %}<tr><td colspan="9">No campaigns found.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted">A recorded call, WhatsApp, website or directions event represents a button action, not an independently confirmed sale or conversation. Date filters count each event on its own occurrence date; rates can differ when actions and impressions occur on different days.</p>
+{% endblock %}

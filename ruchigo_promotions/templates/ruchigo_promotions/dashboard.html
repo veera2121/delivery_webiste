@@ -1,0 +1,74 @@
+{% extends 'ruchigo_promotions/base.html' %}
+{% block title %}Campaigns{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Local business campaigns</h1><p>Manage sponsored ads shown after customers place an order.</p></div>
+  <a class="btn primary" href="{{ url_for('ruchigo_promotions.create') }}">＋ New campaign</a>
+</div>
+<div class="metrics">
+  <section><span>Active campaigns</span><strong>{{ active }}</strong><small>Paid and within scheduled dates</small></section>
+  <section><span>Paid campaign value</span><strong>₹{{ rupees(paid_value) }}</strong><small>Manually recorded, not gateway settlements</small></section>
+  <section><span>Unique impressions</span><strong>{{ "{:,}".format(totals.impression) }}</strong><small>Once per campaign and order</small></section>
+  <section><span>Popup opens</span><strong>{{ "{:,}".format(totals.popup_open) }}</strong><small>Unique campaign and order</small></section>
+</div>
+<form class="filters panel" method="get">
+  <label>Campaign status<select name="status">
+    {% for option in ['all','Active','Scheduled','Unpaid','Paused','Expired','Archived'] %}
+    <option value="{{ option }}" {% if status == option %}selected{% endif %}>{{ 'All non-archived' if option == 'all' else option }}</option>
+    {% endfor %}
+  </select></label>
+  <label>Location<select name="location_id"><option value="">All locations</option>
+    {% for loc in locations %}<option value="{{ loc.id }}" {% if selected_location == loc.id %}selected{% endif %}>{{ loc.location }}</option>{% endfor %}
+  </select></label>
+  <button class="btn primary">Filter</button><a class="btn" href="{{ url_for('ruchigo_promotions.dashboard') }}">Reset</a>
+</form>
+<div class="campaign-grid">
+{% for c in result.items %}
+  {% set banner = c.images|selectattr('role','equalto','banner')|first|default(none) %}
+  {% set stat = status_of(c) %}
+  {% set count = counts.get(c.id,{}) %}
+  <article class="campaign">
+    {% if banner %}
+      <img class="banner-preview" src="{{ url_for('ruchigo_promotions.media', image_id=banner.id) }}" alt="{{ c.business_name }} promotion" loading="lazy">
+    {% else %}<div class="banner-placeholder">No banner image</div>{% endif %}
+    <div class="campaign-body">
+      <div class="tags"><span class="pill {{ stat|lower }}">{{ stat }}</span><span class="pill slot">Top {{ c.slot }} · {{ 'Rotation' if c.mode == 'rotation' else 'Exclusive' }}</span></div>
+      <h2>{{ c.business_name }}</h2><p class="campaign-title">{{ c.title }}</p>
+      <div class="info"><span>Locations</span><b>{{ c.location_ids|length }} selected</b></div>
+      <div class="location-tags">{% for id in c.location_ids|sort %}<span>{{ labels.get(id,'Unavailable location #' ~ id) }}</span>{% endfor %}</div>
+      <div class="dates"><span>Starts <b>{{ ist_value(c.starts_at, '%d %b %Y · %I:%M %p') }}</b></span><span>Ends <b>{{ ist_value(c.ends_at, '%d %b %Y · %I:%M %p') }}</b></span></div>
+      <div class="info"><span>Recorded amount</span><b>₹{{ rupees(c.amount_paise) }} · {{ c.payment_status|capitalize }}</b></div>
+      <div class="activity"><div><b>{{ count.get('impression',0) }}</b><small>Impressions</small></div><div><b>{{ count.get('popup_open',0) }}</b><small>Popup opens</small></div></div>
+      <div class="actions">
+        {% if not c.archived %}
+        <a class="btn primary" href="{{ url_for('ruchigo_promotions.edit', campaign_id=c.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('ruchigo_promotions.toggle', campaign_id=c.id) }}">{% include 'ruchigo_promotions/_csrf.html' %}<button class="btn">{{ 'Pause' if c.enabled else 'Enable' }}</button></form>
+        {% endif %}
+        <a class="btn" href="{{ url_for('ruchigo_promotions.analytics', campaign_id=c.id) }}">Analytics</a>
+        {% if not c.archived %}<form class="archive-form" method="post" action="{{ url_for('ruchigo_promotions.archive', campaign_id=c.id) }}">{% include 'ruchigo_promotions/_csrf.html' %}<button class="btn danger">Archive</button></form>{% endif %}
+      </div>
+      <details class="preview-details">
+        <summary>Preview customer offer details</summary>
+        {% set cover = c.images|selectattr('role','equalto','cover')|first|default(banner) %}
+        {% if cover %}<img class="popup-cover" src="{{ url_for('ruchigo_promotions.media', image_id=cover.id) }}" alt="Offer cover" loading="lazy">{% endif %}
+        <h3>{{ c.title }}</h3><p><b>{{ c.headline }}</b></p><p class="pre">{{ c.description }}</p>
+        <div class="gallery">{% for i in c.images if i.role == 'gallery' %}<img src="{{ url_for('ruchigo_promotions.media', image_id=i.id) }}" alt="Offer gallery" loading="lazy">{% endfor %}</div>
+        {% if c.address %}<p>{{ c.address }}</p>{% endif %}
+        {% if c.terms %}<p class="pre muted">Terms: {{ c.terms }}</p>{% endif %}
+        <div class="actions">
+          {% if c.phone %}<span class="btn">Call</span>{% endif %}{% if c.whatsapp %}<span class="btn">WhatsApp</span>{% endif %}
+          {% if c.website_url %}<span class="btn">Website</span>{% endif %}{% if c.maps_url %}<span class="btn">Directions</span>{% endif %}
+        </div>
+      </details>
+    </div>
+  </article>
+{% else %}
+  <div class="empty panel"><h2>No campaigns found</h2><p>Create a campaign with a banner, schedule, and target locations.</p><a href="{{ url_for('ruchigo_promotions.create') }}" class="btn primary">Create campaign</a></div>
+{% endfor %}
+</div>
+{% if result.pages > 1 %}<div class="pagination">
+{% if result.has_prev %}<a class="btn" href="{{ url_for('ruchigo_promotions.dashboard', page=result.prev_num, status=status, location_id=selected_location) }}">← Previous</a>{% endif %}
+<span>Page {{ result.page }} of {{ result.pages }}</span>
+{% if result.has_next %}<a class="btn" href="{{ url_for('ruchigo_promotions.dashboard', page=result.next_num, status=status, location_id=selected_location) }}">Next →</a>{% endif %}
+</div>{% endif %}
+{% endblock %}

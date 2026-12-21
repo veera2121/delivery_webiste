@@ -112,8 +112,47 @@ def assignment_attempt_matches(order, data, status):
 
 
 def attempted_rider_ids_for_order(order_id):
-    ids = {r.rider_id for r in _attempts_for_order(order_id).all()}
-    return {rid for rid in ids if _terminal_attempt_for_rider(order_id, rid)}
+    attempts = _attempt_snapshot(order_id)
+    return {rid for rid, rows in attempts.items() if _blocked_history(rows, datetime.utcnow())}
+
+def _attempt_snapshot(order_id):
+    groups = {}
+    for attempt in _attempts_for_order(order_id).order_by(DeliveryAssignmentAttempt.id.desc()).all():
+        groups.setdefault(attempt.rider_id, []).append(attempt)
+    return groups
+
+def _blocked_history(rows, now):
+    if len(rows) >= MAX_OFFERS_PER_RIDER:
+        return True
+    if rows and rows[0].status in ('Rejected', 'Expired', 'Transferred'):
+        last = rows[0]
+        cooldown = RETRY_COOLDOWN_SECONDS if last.status == 'Expired' else REJECTION_COOLDOWN_SECONDS
+        return now - (last.resolved_at or last.assigned_at) < timedelta(seconds=cooldown)
+    return False
+
+def _active_by_rider(riders):
+    groups = {r.id: [] for r in riders}
+    if not groups:
+        return groups
+    # A concurrent assignment can change delivery_person_id in PostgreSQL
+    # while this session still holds the original Ready order in its identity map.
+    # Refresh ORM rows and group by the owner returned in the SAME SQL snapshot.
+    rows = (db.session.query(Order, Order.delivery_person_id)
+            .filter(Order.delivery_person_id.in_(list(groups)),
+                    Order.status.in_(ACTIVE_RIDER_ORDER_STATUSES))
+            .populate_existing().order_by(Order.id).all())
+    for order, owner_id in rows:
+        bucket = groups.get(owner_id)
+        if bucket is not None:
+            bucket.append(order)
+    return groups
+
+def _online_fresh_riders():
+    now = datetime.utcnow()
+    return [r for r in DeliveryPerson.query.filter(
+        DeliveryPerson.is_active.is_(True), DeliveryPerson.is_online.is_(True),
+        DeliveryPerson.last_seen >= now - timedelta(seconds=HEARTBEAT_TIMEOUT_SECONDS)
+    ).order_by(DeliveryPerson.id).all() if _fresh(r)]
 
 
 def _sync_legacy_terminal_outcome(order):
@@ -364,8 +403,11 @@ def _settings():
 
 def _fresh(rider):
     from rider_control_center import restricted
-    return bool(not restricted(rider) and rider.is_active and rider.is_online and rider.last_seen and
-                rider.last_seen >= datetime.utcnow() - timedelta(seconds=HEARTBEAT_TIMEOUT_SECONDS))
+    from rider_bulk_safety import gps_fresh, strict_sessions
+    now = datetime.utcnow()
+    return bool(not restricted(rider) and rider.is_active and rider.is_online
+                and gps_fresh(rider, now, HEARTBEAT_TIMEOUT_SECONDS)
+                and (not strict_sessions() or (rider.session_hash and rider.session_expires and rider.session_expires > now)))
 
 
 def _coords(lat, lng):
@@ -396,32 +438,55 @@ def _batch_ok(order, active, settings, rider=None):
     return bool(rider and plan(order, active, rider, settings))
 
 
-def _candidates(order, excluded=(), batch=False, *, manual_retry=False):
-    settings = _settings()
+def _candidate_groups(order, excluded=(), *, manual_retry=False, settings=None, include_idle=True, include_batch=True):
+    """One snapshot per order instead of full rider scans and per-rider SQL queries.
+    _assign still revalidates every condition under order->rider locks.
+    """
+    settings = settings or _settings()
     if not settings or not settings.auto_assign_enabled or not _eligible_order(order):
-        return []
+        return [], []
     excluded = set(excluded)
+    attempts = _attempt_snapshot(order.id)
+    now = datetime.utcnow()
     if not manual_retry:
-        excluded |= attempted_rider_ids_for_order(order.id)
-    candidates = []
-    for rider in DeliveryPerson.query.filter_by(is_active=True, is_online=True).all():
-        if rider.id in excluded or not _fresh(rider):
+        excluded |= {rid for rid, rows in attempts.items() if _blocked_history(rows, now)}
+    riders = []
+    for rider in _online_fresh_riders():
+        if rider.id in excluded:
             continue
         distance = _distance(order, rider)
-        if distance > _radius(settings):
-            continue
-        active = get_active_orders_for_rider(rider.id)
-        if batch:
+        if distance <= _radius(settings):
+            riders.append((rider, distance))
+    active = _active_by_rider([r for r, _ in riders])
+    # The active-order query may have refreshed this very order after another
+    # dispatcher won the race. Do not continue ranking/batching a lost offer.
+    if not _eligible_order(order):
+        return [], []
+    idle, batch = [], []
+    for rider, distance in riders:
+        orders = active[rider.id]
+        prior = len(attempts.get(rider.id, []))
+        tie = (distance, rider.last_assignment or datetime.min, rider.id)
+        if include_idle and not orders and rider.is_available:
+            idle.append((prior, (), *tie, False, rider))
+        if (include_batch and settings.smart_batch_enabled and settings.allow_multiple_orders
+                and 1 <= len(orders) < min(3, int(settings.max_orders_per_rider or 1))
+                and all(o.rider_response == 'Accepted' and o.status in BATCHABLE_RIDER_ORDER_STATUSES for o in orders)):
             from rider_route_sequence import guarded_plan as plan
-            proposal = plan(order, active, rider, settings)
+            proposal = plan(order, orders, rider, settings)
             if not proposal:
                 continue
+            from smart_dispatch import same_customer
             priority = (not proposal['same_customer'], not proposal['on_route'], proposal['extra_minutes'], proposal['extra_km'])
-        elif active or not rider.is_available:
-            continue
-        prior = _attempts_for_order(order.id).filter_by(rider_id=rider.id).count()
-        candidates.append((prior, priority if batch else (), distance, rider.last_assignment or datetime.min, rider.id, rider))
-    return [row[-1] for row in sorted(candidates, key=lambda row: row[:-1])]
+            same = bool(settings.smart_same_customer and any(same_customer(o, order) for o in orders))
+            batch.append((prior, priority, *tie, same, rider))
+    # Preserve prior-attempt count, original smart priorities, distance, fairness and rider id.
+    return (sorted(idle, key=lambda row: row[:-2]), sorted(batch, key=lambda row: row[:-2]))
+
+def _candidates(order, excluded=(), batch=False, *, manual_retry=False):
+    idle, batched = _candidate_groups(order, excluded, manual_retry=manual_retry,
+                                       include_idle=not batch, include_batch=batch)
+    return [row[-1] for row in (batched if batch else idle)]
 
 
 def find_nearest_rider_excluding(order, excluded_rider_ids=None):
@@ -437,8 +502,9 @@ def find_route_batch_rider(order, excluded_rider_ids=None):
 
 
 def find_available_riders():
-    return [r for r in DeliveryPerson.query.filter_by(is_active=True, is_online=True, is_available=True).all()
-            if _fresh(r) and not rider_has_active_order(r.id)]
+    riders = [r for r in _online_fresh_riders() if r.is_available]
+    active = _active_by_rider(riders)
+    return [r for r in riders if not active[r.id]]
 
 
 def _assign(order, rider, batch=False, *, manual_retry=False):
@@ -448,11 +514,13 @@ def _assign(order, rider, batch=False, *, manual_retry=False):
     try:
         # All coordinated API mutations must use the same order-then-rider lock order.
         order = Order.query.filter_by(id=oid).populate_existing().with_for_update().first()
+        # A losing concurrent request must release the order lock immediately,
+        # rather than locking an unrelated candidate rider or reading settings.
+        if not _eligible_order(order) or not _retry_payment_ok(order):
+            db.session.rollback(); return False
         rider = DeliveryPerson.query.filter_by(id=rid).populate_existing().with_for_update().first()
         settings = _settings()
-        if not settings or not settings.auto_assign_enabled or not _eligible_order(order) or not rider or not _fresh(rider):
-            db.session.rollback(); return False
-        if not _retry_payment_ok(order):
+        if not settings or not settings.auto_assign_enabled or not rider or not _fresh(rider):
             db.session.rollback(); return False
         _sync_legacy_terminal_outcome(order)
         if (not manual_retry and _terminal_attempt_for_rider(oid, rid)) or _distance(order, rider) > _radius(settings):
@@ -463,6 +531,8 @@ def _assign(order, rider, batch=False, *, manual_retry=False):
         from rider_route_sequence import guarded_plan as plan
         proposal = plan(order, active, rider, settings) if batch else None
         if (batch and not proposal) or (not batch and (active or not rider.is_available)):
+            db.session.rollback(); return False
+        if not _fresh(rider):
             db.session.rollback(); return False
         now = datetime.utcnow()
         order.delivery_person_id = rid
@@ -581,17 +651,24 @@ def auto_assign_order(order, source='auto', *, manual_retry=False):
     if not settings or not settings.auto_assign_enabled:
         _log_search(oid, source, 'Auto dispatch disabled')
         return False
-    candidates = [(batch, rider) for batch in (False, True)
-                  for rider in _candidates(order, batch=batch, manual_retry=manual_retry)]
-    candidates.sort(key=lambda pair: (
-        _attempts_for_order(oid).filter_by(rider_id=pair[1].id).count(),
-        not (pair[0] and settings.smart_same_customer and any(
-            __import__("smart_dispatch").same_customer(o, order) for o in get_active_orders_for_rider(pair[1].id))),
-        not pair[0] if settings.smart_batch_enabled else pair[0]))
-    for batch, rider in candidates:
+    idle, batched = _candidate_groups(order, settings=settings, manual_retry=manual_retry)
+    if not _eligible_order(order):
+        return False
+    candidates = [(batch, row) for batch, rows in ((False, idle), (True, batched)) for row in rows]
+    candidates.sort(key=lambda pair: (pair[1][0], not pair[1][-2],
+                not pair[0] if settings.smart_batch_enabled else pair[0]))
+    for batch, row in candidates:
+        rider = row[-1]
         if _assign(order, rider, batch=batch, manual_retry=manual_retry):
             _log_search(oid, source, 'Offer created')
             return True
+        # _assign rolls back on a lost race. Refresh the order before trying a
+        # different rider. A successfully assigned order must not scan the rest
+        # of the candidate list or overwrite the winner's search result.
+        order = Order.query.filter_by(id=oid).populate_existing().first()
+        if not _eligible_order(order) or not _retry_payment_ok(order):
+            db.session.rollback()
+            return False
     _log_search(oid, source, 'Candidates changed' if candidates else 'No eligible riders')
     return False
 
@@ -600,7 +677,7 @@ def _cleanup(rider_id=None):
     now = datetime.utcnow()
     from sqlalchemy import or_
     query = Order.query.filter(Order.status == ASSIGNMENT_PENDING_STATUS,
-        or_(Order.delivery_person_id.is_(None), Order.assignment_expires_at <= now))
+        or_(Order.delivery_person_id.is_(None), Order.assignment_expires_at.is_(None), Order.assignment_expires_at <= now))
     if rider_id is not None:
         query = query.filter_by(delivery_person_id=rider_id)
     ids = [row[0] for row in query.with_entities(Order.id).all()]
@@ -608,7 +685,7 @@ def _cleanup(rider_id=None):
     for oid in ids:
         try:
             order = Order.query.filter_by(id=oid).populate_existing().with_for_update(skip_locked=True).first()
-            if not order or order.status != ASSIGNMENT_PENDING_STATUS or (order.delivery_person_id is not None and (not order.assignment_expires_at or order.assignment_expires_at > now)):
+            if not order or order.status != ASSIGNMENT_PENDING_STATUS or (order.delivery_person_id is not None and (order.assignment_expires_at is not None and order.assignment_expires_at > now)):
                 db.session.rollback(); continue
             rid = order.delivery_person_id
             rider = DeliveryPerson.query.filter_by(id=rid).populate_existing().with_for_update().first() if rid else None
@@ -670,10 +747,13 @@ def _waiting_priority(keys):
     settings = _settings()
     if not settings or not settings.smart_batch_enabled or not settings.allow_multiple_orders:
         return keys
+    if not keys:
+        return keys
     riders = []
-    for rider in DeliveryPerson.query.filter_by(is_active=True, is_online=True).order_by(DeliveryPerson.id).all():
-        if not _fresh(rider): continue
-        active = get_active_orders_for_rider(rider.id)
+    fresh = _online_fresh_riders()
+    active_groups = _active_by_rider(fresh)
+    for rider in fresh:
+        active = active_groups[rider.id]
         if 1 <= len(active) < min(3, int(settings.max_orders_per_rider or 1)) and all(o.rider_response == 'Accepted' for o in active):
             riders.append((rider, active))
     ranked = []

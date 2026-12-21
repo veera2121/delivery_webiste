@@ -1,0 +1,107 @@
+{% extends 'ruchigo_promotions/base.html' %}
+{% block title %}{{ 'Edit campaign' if c else 'New campaign' }}{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ 'Edit campaign' if c else 'Create promotion' }}</h1><p>Configure banner, popup details, locations, schedule and payment in one place.</p></div><a class="btn" href="{{ url_for('ruchigo_promotions.dashboard') }}">Cancel</a></div>
+<form method="post" enctype="multipart/form-data" class="edit-grid" id="campaign-form">
+{% include 'ruchigo_promotions/_csrf.html' %}
+<div class="form-main">
+  <section class="panel form-panel">
+    <h2>Business & offer details</h2>
+    <div class="fields">
+      <label>Business name *<input name="business_name" maxlength="160" value="{{ values.business_name }}" required></label>
+      <label>Shop category<input name="category" maxlength="100" value="{{ values.category }}" placeholder="Fashion, mobiles, jewellery…"></label>
+      <label class="wide">Banner / popup title *<input name="title" maxlength="180" value="{{ values.title }}" required></label>
+      <label class="wide">Offer headline<input name="headline" maxlength="180" value="{{ values.headline }}" placeholder="Up to 30% off"></label>
+      <label class="wide">Full offer description *<textarea name="description" rows="5" maxlength="5000" required>{{ values.description }}</textarea></label>
+      <label class="wide">Terms & conditions<textarea name="terms" rows="3" maxlength="3000">{{ values.terms }}</textarea></label>
+      <label class="wide">Shop address<input name="address" maxlength="500" value="{{ values.address }}"></label>
+      <label>Phone number<input name="phone" type="tel" maxlength="40" value="{{ values.phone }}" placeholder="+91…"></label>
+      <label>WhatsApp number<input name="whatsapp" type="tel" maxlength="40" value="{{ values.whatsapp }}" placeholder="+91…"></label>
+      <label class="wide">Website (HTTPS)<input name="website_url" type="url" maxlength="1000" value="{{ values.website_url }}" placeholder="https://…"></label>
+      <label class="wide">Google Maps / directions link (HTTPS)<input name="maps_url" type="url" maxlength="1000" value="{{ values.maps_url }}" placeholder="https://maps.app.goo.gl/…"></label>
+    </div>
+  </section>
+  <section class="panel form-panel">
+    <h2>Campaign images</h2>
+    <p class="muted">Upload JPEG, PNG or WebP, maximum 5 MB per image. Images are compressed and stored in PostgreSQL.</p>
+    <div class="upload-grid">
+      {% for role, field, title, hint in [
+        ('banner','banner_image','Main banner *','1200 × 400 px suggested'),
+        ('mobile','mobile_image','Mobile banner','1080 × 540 px suggested'),
+        ('cover','cover_image','Popup cover image','1080 × 1350 px suggested'),
+        ('logo','logo_image','Business logo','512 × 512 px suggested')
+      ] %}
+        {% set previous = (c.images|selectattr('role','equalto',role)|first|default(none)) if c else none %}
+        <div class="upload">
+          <label for="{{ field }}">{{ title }}<small>{{ hint }}</small></label>
+          {% if previous %}<img class="current-image" src="{{ url_for('ruchigo_promotions.media', image_id=previous.id) }}" alt="{{ title }}">{% endif %}
+          <div class="new-preview" id="preview_{{ field }}"></div>
+          <input id="{{ field }}" name="{{ field }}" type="file" accept="image/jpeg,image/png,image/webp" {% if role == 'banner' and not previous %}required{% endif %}>
+          {% if previous and role != 'banner' %}<label class="checkline"><input type="checkbox" name="remove_image" value="{{ previous.id }}"> Remove existing</label>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+    <h3>Popup image gallery</h3><p class="muted">Add up to six additional images. Existing order can be changed below.</p>
+    {% if c %}
+      <div class="gallery-editor">
+        {% for image in c.images if image.role == 'gallery' %}
+        <div class="upload"><img class="current-image" src="{{ url_for('ruchigo_promotions.media', image_id=image.id) }}" alt="Gallery image">
+          <label>Order<input type="number" name="sort_{{ image.id }}" value="{{ image.sort_order }}" min="0" max="9999"></label>
+          <label class="checkline"><input type="checkbox" name="remove_image" value="{{ image.id }}"> Remove</label>
+        </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <input id="gallery_images" type="file" name="gallery_images" accept="image/jpeg,image/png,image/webp" multiple>
+    <div class="new-preview gallery" id="preview_gallery_images"></div>
+  </section>
+</div>
+<aside class="form-side">
+  <section class="panel form-panel">
+    <h2>Placement & scheduling</h2>
+    <label>Banner position<select name="slot" id="slot"><option value="1" {% if values.slot == '1' %}selected{% endif %}>Top 1 — Premium</option><option value="2" {% if values.slot == '2' %}selected{% endif %}>Top 2 — Standard</option></select></label>
+    <label>Booking mode<select name="mode" id="mode"><option value="exclusive" {% if values.mode == 'exclusive' %}selected{% endif %}>Exclusive</option><option value="rotation" {% if values.mode == 'rotation' %}selected{% endif %}>Rotation · max 3 concurrent</option></select></label>
+    <label>Start date and time (IST) *<input type="datetime-local" name="starts_at" id="starts_at" value="{{ values.starts_at }}" required></label>
+    <label>End date and time (IST) *<input type="datetime-local" name="ends_at" id="ends_at" value="{{ values.ends_at }}" required></label>
+    <p class="help">Ends exactly at the entered time. To show through a full day, select midnight at the beginning of the following day.</p>
+    <label class="checkline"><input type="checkbox" name="enabled" {% if values.enabled %}checked{% endif %}> Enable campaign</label>
+    <p class="help">Only enabled, paid campaigns within their schedule are visible.</p>
+  </section>
+  <section class="panel form-panel">
+    <h2>Target locations *</h2>
+    <div class="location-options">
+      {% for loc in locations %}<label class="checkline"><input type="checkbox" class="location-check" name="location_ids" value="{{ loc.id }}" {% if loc.id in chosen %}checked{% endif %}> {{ loc.location }}</label>{% else %}<p>No active delivery locations. Create one using the existing location settings.</p>{% endfor %}
+    </div>
+  </section>
+  <section class="panel form-panel">
+    <h2>Pricing & payment</h2>
+    <label>Price package<select name="pricing_id" id="pricing_id">
+      <option value="">Custom / manually agreed</option>
+      {% for p in prices %}
+      <option value="{{ p.id }}" data-slot="{{ p.slot }}" data-mode="{{ p.mode }}" data-days="{{ p.days }}" data-price="{{ p.amount_paise }}" {% if values.pricing_id == p.id|string %}selected{% endif %}>Top {{ p.slot }} · {{ p.mode|capitalize }} · {{ p.days }}d · ₹{{ rupees(p.amount_paise) }}/location</option>
+      {% endfor %}
+    </select></label>
+    <div id="quote" class="quote" aria-live="polite">Choose a package to calculate suggested pricing.</div>
+    <button class="btn" type="button" id="apply_quote">Use package amount & duration</button>
+    <label>Total agreed amount (₹)<input type="number" name="amount" id="amount" min="0" max="1000000" step="0.01" value="{{ values.amount }}" placeholder="Leave blank to use package"></label>
+    <label>Payment status<select name="payment_status">
+      {% for status in ['pending','paid','failed','refunded'] %}<option value="{{ status }}" {% if values.payment_status == status %}selected{% endif %}>{{ status|capitalize }}</option>{% endfor %}
+    </select></label>
+    <label>Payment reference<input name="payment_reference" maxlength="160" value="{{ values.payment_reference }}" placeholder="Invoice / UTR / receipt ID"></label>
+    <p class="help">Record payments manually. This module does not collect payments or validate bank transactions.</p>
+  </section>
+  <section class="panel form-panel preview-panel">
+    <h2>Customer popup preview</h2>
+    <button type="button" id="open_preview" class="btn">Preview offer details</button>
+    <dialog id="offer_preview">
+      <div class="dialog-head"><div><small>Sponsored</small><h2 id="preview_business"></h2></div><button type="button" id="close_preview" class="btn">✕</button></div>
+      <img id="offer_preview_image" class="popup-cover" {% if c %}{% set cover = c.images|selectattr('role','equalto','cover')|first|default(none) %}{% if cover %}src="{{ url_for('ruchigo_promotions.media', image_id=cover.id) }}"{% endif %}{% endif %} alt="Offer preview" hidden>
+      <h3 id="preview_title"></h3><p id="preview_headline" class="offer-headline"></p><p id="preview_description" class="pre"></p><p id="preview_address"></p><p id="preview_terms" class="muted pre"></p><p id="preview_dates" class="muted"></p>
+      <div id="preview_contact_actions" class="actions"></div>
+    </dialog>
+    <button type="submit" class="btn primary save-btn">Save campaign</button>
+  </section>
+</aside>
+</form>
+<script src="{{ url_for('ruchigo_promotions.static', filename='form.js') }}" defer></script>
+{% endblock %}

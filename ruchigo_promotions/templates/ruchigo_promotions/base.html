@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Local Promotions{% endblock %} · RucHiGO</title>
+  <link rel="stylesheet" href="{{ url_for('ruchigo_promotions.static', filename='admin.css') }}">
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="{{ url_for('ruchigo_promotions.dashboard') }}"><span class="brandmark">R</span><span>RucHiGO <small>Local promotions</small></span></a>
+      <a class="back" href="{{ url_for('admin_dashboard') }}">← Admin dashboard</a>
+    </div>
+  </header>
+  <main class="shell">
+    <nav class="subnav" aria-label="Promotions">
+      <a {% if request.endpoint == 'ruchigo_promotions.dashboard' %}class="selected"{% endif %} href="{{ url_for('ruchigo_promotions.dashboard') }}">Campaigns</a>
+      <a {% if request.endpoint == 'ruchigo_promotions.pricing' %}class="selected"{% endif %} href="{{ url_for('ruchigo_promotions.pricing') }}">Slot pricing</a>
+      <a {% if request.endpoint == 'ruchigo_promotions.analytics' %}class="selected"{% endif %} href="{{ url_for('ruchigo_promotions.analytics') }}">Analytics</a>
+    </nav>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <div class="notice {{ 'good' if category == 'success' else 'bad' }}" role="status">{{ message }}</div>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

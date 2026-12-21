@@ -1,4 +1,6 @@
 import hashlib
+import hmac
+from rider_bulk_safety import strict_sessions
 import secrets
 import os
 from datetime import datetime, timedelta
@@ -35,54 +37,108 @@ def issue_session(rider, data):
         return None, (jsonify(success=False, code='ACCOUNT_DISABLED', message='Your delivery partner account is inactive.'), 403)
     device = data.get('device_id')
     if not isinstance(device,str) or not 8 <= len(device) <= 128:
-        if os.getenv('RIDER_SESSION_REQUIRED') == '1' or restricted(rider):
+        if strict_sessions() or restricted(rider):
             db.session.rollback()
             return None, (jsonify(success=False, code='UPDATE_REQUIRED', message='Update your delivery app'), 426)
         db.session.rollback()
         return {}, None
-    if rider.session_hash and rider.session_expires and rider.session_expires > datetime.utcnow() and rider.session_device != device and data.get('replace_session') is not True:
-        db.session.rollback()
-        return None, (jsonify(success=False, code='DEVICE_CONFLICT', message='Sign out previous device to continue'), 409)
+    # Password verification occurs in the rider login route before this function.
+    # Serialize handover with dispatch and rider actions. Require explicit
+    # confirmation for a device switch with a live session OR unresolved orders,
+    # even if the previous session has expired. Do not strand accepted orders.
     previous_device = rider.session_device
-    old = rider.fcm_token if rider.session_device != device else None
+    device_changed = previous_device != device
+    from dispatch_service import rider_has_active_order
+    has_active_delivery = bool(rider_has_active_order(rider.id))
+    valid_session = bool(rider.session_hash and rider.session_expires
+                         and rider.session_expires > datetime.utcnow())
+    if (device_changed
+            and (valid_session or (previous_device and has_active_delivery))
+            and data.get('replace_session') is not True):
+        db.session.rollback()
+        return None, (jsonify(success=False, code='DEVICE_CONFLICT',
+            message='Confirm this device to continue. Existing deliveries will be preserved.'), 409)
+    # A confirmed handover rotates the bearer token and preserves order ownership.
+    # Fresh GPS and an explicit online request are required for further offers.
+    old = rider.fcm_token if device_changed else None
     token = secrets.token_urlsafe(48)
     rider.session_hash = digest(token)
     rider.session_device = device
     rider.session_expires = datetime.utcnow() + timedelta(days=30)
-    if rider.session_device != previous_device:
+    if device_changed:
         rider.fcm_token = None
-    rider.is_online = rider.is_available = False
+        rider.last_seen = None
+    if device_changed or not has_active_delivery:
+        rider.is_online = rider.is_available = False
+    elif has_active_delivery:
+        rider.is_available = False
     db.session.commit()
     if old:
         notify(old,'Signed out','Your account signed in on another device.','rider_force_logout')
     return {'session_token': token, **account_state(rider)}, None
+def authenticated_rider(allow_web=False):
+    auth = request.headers.get('Authorization', '')
+    if auth:
+        if not auth.startswith('Bearer ') or not 1 <= len(auth[7:]) <= 512:
+            return None
+        rider = DeliveryPerson.query.filter_by(session_hash=digest(auth[7:])).first()
+        return rider if rider and rider.session_expires and rider.session_expires > datetime.utcnow() else None
+    if allow_web and session.get('delivery_logged_in') and session.get('delivery_person_id'):
+        return db.session.get(DeliveryPerson, session['delivery_person_id'])
+    return None
+
+
+def locked_session_matches(rider, *, allow_restricted=False, allow_web=False, require_token=False):
+    """Recheck authorization after acquiring rider row lock; guard alone is not enough."""
+    if not rider or (not allow_restricted and (not rider.is_active or restricted(rider))):
+        return False
+    auth = request.headers.get('Authorization', '')
+    if auth:
+        return bool(auth.startswith('Bearer ') and 1 <= len(auth[7:]) <= 512
+                    and rider.session_hash and rider.session_expires
+                    and rider.session_expires > datetime.utcnow()
+                    and hmac.compare_digest(rider.session_hash, digest(auth[7:])))
+    if require_token:
+        return False
+    if allow_web and session.get('delivery_logged_in'):
+        return str(session.get('delivery_person_id')) == str(rider.id) and not restricted(rider)
+    # Explicit temporary compatibility mode for old app versions only.
+    return not strict_sessions()
+
 
 @bp.before_app_request
 def guard():
     path = request.path
     if not path.startswith('/api/delivery/'):
         return
-    if path.startswith('/api/delivery/auth/') or path in ('/api/delivery/application','/api/delivery/application-status','/api/delivery/surge-status'):
+    if path.startswith('/api/delivery/auth/') or path in (
+        '/api/delivery/application', '/api/delivery/application-status',
+        '/api/delivery/application/send-otp', '/api/delivery/application/verify-otp',
+        '/api/delivery/surge-status'
+    ):
         return
     data = request.get_json(silent=True)
-    if data is None: data = {}
-    if not isinstance(data,dict):
-        return jsonify(success=False,message='Invalid request'),400
-    rid = data.get('rider_id',request.args.get('rider_id'))
-    auth = request.headers.get('Authorization','')
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify(success=False, message='Invalid request'), 400
+    rid = data.get('rider_id', request.args.get('rider_id'))
+    auth = request.headers.get('Authorization', '')
     rider = None
     if auth.startswith('Bearer '):
-        rider = DeliveryPerson.query.filter_by(session_hash=digest(auth[7:])).first()
-        if not rider or not rider.session_expires or rider.session_expires <= datetime.utcnow():
-            return jsonify(success=False,code='SESSION_REVOKED'),401
+        rider = authenticated_rider()
+        if not rider:
+            return jsonify(success=False, code='SESSION_REVOKED'), 401
         if any(v is not None and str(v) != str(rider.id) for v in (data.get('rider_id'), request.args.get('rider_id'))):
-            return jsonify(success=False,code='SESSION_MISMATCH'),403
+            return jsonify(success=False, code='SESSION_MISMATCH'), 403
         g.control_rider = rider
-    elif os.getenv('RIDER_SESSION_REQUIRED') == '1' or auth:
-        return jsonify(success=False,code='SESSION_REQUIRED'),401
+    elif strict_sessions() or auth:
+        return jsonify(success=False, code='SESSION_REQUIRED'), 401
     elif rid is not None:
-        try: rider = db.session.get(DeliveryPerson,int(rid))
-        except (ValueError,TypeError): return jsonify(success=False,message='Invalid rider'),400
+        try:
+            rider = db.session.get(DeliveryPerson, int(rid))
+        except (ValueError, TypeError):
+            return jsonify(success=False, message='Invalid rider'), 400
     if rider and not rider.is_active:
         return jsonify(success=False, code='ACCOUNT_DISABLED', message='Your delivery partner account is inactive.'), 403
     if rider and restricted(rider):

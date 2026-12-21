@@ -70,3 +70,26 @@ def payload(order):
 
 def earning(order):
     return payload(order)['rider_earning']
+
+
+def earnings_for_orders(orders):
+    """Bulk equivalent of earning(order), preserving legacy fallback and latest attempt."""
+    from models import DeliveryAssignmentAttempt
+    orders = list(orders)
+    values = {order.id: float(order.delivery_charge or 0) for order in orders}
+    if not orders:
+        return values
+    owners = {order.id: order.delivery_person_id for order in orders}
+    latest = {}
+    for attempt in DeliveryAssignmentAttempt.query.filter(
+        DeliveryAssignmentAttempt.order_id.in_(list(owners))
+    ).order_by(DeliveryAssignmentAttempt.id.desc()).all():
+        if owners.get(attempt.order_id) == attempt.rider_id:
+            latest.setdefault(attempt.order_id, attempt.id)
+    if latest:
+        rows = OrderRiderEarning.query.filter(OrderRiderEarning.attempt_id.in_(list(latest.values()))).all()
+        by_id = {row.attempt_id: row.amount_paise / 100 for row in rows}
+        for oid, aid in latest.items():
+            if aid in by_id:
+                values[oid] = by_id[aid]
+    return values
