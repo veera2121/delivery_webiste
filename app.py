@@ -975,7 +975,7 @@ def cancel_unpaid_orders():
 @app.before_request
 def cleanup_orders():
     # RUCHIGO_HOME_IMAGE_V1: public thumbnails never run order maintenance.
-    if request.endpoint == "rg_home_thumbnail_v1":
+    if request.endpoint in {"rg_home_thumbnail_v1", "rg_home_category_feed_v1"}:
         return
 
     cancel_unpaid_orders()
@@ -5246,6 +5246,17 @@ def load_home_offer_badges(restaurant_ids):
 from home_image_thumbnails import register_home_image_thumbnails
 register_home_image_thumbnails(app)
 # RUCHIGO_HOME_IMAGE_V1_END
+
+# RUCHIGO_CATEGORY_FEED_V1_START
+from home_category_feed import register_home_category_feed
+register_home_category_feed(
+    app, db=db, Restaurant=Restaurant, MenuItem=MenuItem,
+    Category=Category, CategoryLocation=CategoryLocation,
+    DeliveryLocationSettings=DeliveryLocationSettings,
+    RestaurantHomepageRanking=RestaurantHomepageRanking,
+    process_store=process_store, home_item_metadata=home_item_metadata,
+)
+# RUCHIGO_CATEGORY_FEED_V1_END
 
 @app.route("/api/app/home", methods=["GET"])
 def api_app_home():
