@@ -66,7 +66,7 @@ def encode_thumbnail(source, preset):
     with warnings.catch_warnings():
         warnings.simplefilter("error", Image.DecompressionBombWarning)
         with Image.open(source) as original:
-            if original.format not in {"JPEG", "PNG", "WEBP"}:
+            if original.format not in {"JPEG", "PNG", "WEBP", "AVIF"}:
                 raise UnsupportedImage("Unsupported raster format")
             if original.width * original.height > MAX_PIXELS or getattr(original, "is_animated", False):
                 raise UnsupportedImage("Large or animated source")
