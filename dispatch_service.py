@@ -40,6 +40,7 @@ BATCHABLE_RIDER_ORDER_STATUSES = [
 ]
 
 ACTIVE_RIDER_ORDER_STATUSES = [
+    "Assigned",
     "Assignment Pending",
     "Out for Delivery",
     "Picked Up",
@@ -507,7 +508,7 @@ def find_available_riders():
     return [r for r in riders if not active[r.id]]
 
 
-def _assign(order, rider, batch=False, *, manual_retry=False):
+def _assign(order, rider, batch=False, *, manual_retry=False, manual_selection=False):
     if not order or not rider:
         return False
     oid, rid = order.id, rider.id
@@ -520,7 +521,9 @@ def _assign(order, rider, batch=False, *, manual_retry=False):
             db.session.rollback(); return False
         rider = DeliveryPerson.query.filter_by(id=rid).populate_existing().with_for_update().first()
         settings = _settings()
-        if not settings or not settings.auto_assign_enabled or not rider or not _fresh(rider):
+        # An authorized employee may select a rider even when auto dispatch is off.
+        # Manual selection does not override retry, GPS, payment, or capacity checks.
+        if not settings or (not manual_selection and not settings.auto_assign_enabled) or not rider or not _fresh(rider):
             db.session.rollback(); return False
         _sync_legacy_terminal_outcome(order)
         if (not manual_retry and _terminal_attempt_for_rider(oid, rid)) or _distance(order, rider) > _radius(settings):
@@ -568,8 +571,8 @@ def _assign(order, rider, batch=False, *, manual_retry=False):
     return True
 
 
-def assign_delivery_to_order(order, rider):
-    return _assign(order, rider)
+def assign_delivery_to_order(order, rider, *, manual_selection=False):
+    return _assign(order, rider, manual_selection=manual_selection)
 
 
 def assign_batch_order_to_rider(order, rider):

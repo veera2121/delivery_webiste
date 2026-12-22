@@ -1866,6 +1866,8 @@ a {
             Ready
         </option>
 
+        <option value="Assigned">Assigned (website)</option>
+        <option value="Customer Not Available">Customer Not Available</option>
         <option value="Assignment Pending">
             Assignment Pending
         </option>
@@ -1932,7 +1934,7 @@ a {
 {% set pickup_state = order.pickup_status|default('', true)|trim|lower %}
 {% set pickup_confirmed = (
     order_state in ['ready', 'assignment pending', 'out for delivery', 'picked up', 'started', 'delivered', 'completed']
-    and pickup_state in ['qr_verified', 'restaurant_confirmed', 'picked_up']
+    and pickup_state in ['qr_verified', 'restaurant_confirmed', 'picked_up', 'web_manual_confirmed']
 ) %}
 {% set pickup_scan_at = order.pickup_qr_scanned_at|default(none, true) %}
 {% set pickup_time = (
@@ -1947,7 +1949,7 @@ a {
     ''
 ) %}
 {# These operational states belong to the rider/verified pickup workflow. #}
-{% set order_locked = order_state in ['delivered', 'completed', 'cancelled', 'canceled', 'picked up', 'started'] or pickup_confirmed %}
+{% set order_locked = order_state in ['assigned', 'delivered', 'completed', 'cancelled', 'canceled', 'picked up', 'started'] or pickup_confirmed %}
 
 <tr
     data-order-id="{{ order.id }}"
@@ -2494,6 +2496,7 @@ a {
         </option>
 
 
+        {% if order.status == "Assigned" %}<option value="Assigned" selected disabled>Assigned (website)</option>{% endif %}
         <option
             value="Out for Delivery"
             {% if order.status == 'Out for Delivery' %}
@@ -3857,6 +3860,7 @@ document.addEventListener("click", async event => {
         const form = new URLSearchParams();
         form.set(assigning ? "delivery_person_id" : "status", selected);
         form.set("expected_status", currentStatus);
+        form.set("web_manual_csrf", {{ manual_web_csrf_token()|tojson }});
         const response = await fetch("/employee/" + (assigning ? "assign-delivery/" : "update-status/") + encodeURIComponent(orderId), {
             method: "POST",
             headers: {"Content-Type":"application/x-www-form-urlencoded"},

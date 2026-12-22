@@ -12037,7 +12037,7 @@ def restaurant_update_status(order_id):
     # GET ORDER
     # ========================================================
 
-    order = Order.query.get_or_404(order_id)
+    order = Order.query.filter_by(id=order_id).populate_existing().with_for_update().first_or_404()
 
     new_status = (
         request.form.get("status") or ""
@@ -12096,6 +12096,7 @@ def restaurant_update_status(order_id):
     # ========================================================
 
     protected_states = [
+        "Assigned",
         "Assignment Pending",
         "Out for Delivery",
         "Picked Up",
@@ -12314,7 +12315,8 @@ def delivery_login():
 
         dp = DeliveryPerson.query.filter_by(phone=phone).first()
 
-        if dp and dp.check_password(password):
+        from manual_web_delivery import account_allowed
+        if account_allowed(dp) and dp.check_password(password):
             # ✅ Clear session
             session.clear()
             session.permanent = True  # 6-hour login
@@ -12339,6 +12341,9 @@ def delivery_login():
 
 @app.route("/delivery/dashboard", methods=["GET", "POST"])
 def delivery_dashboard():
+    from manual_web_delivery import enabled
+    if enabled():
+        return manual_website_dashboard()
 
     if request.method == "POST":
         flash("Use the current rider app to complete deliveries.", "danger")
@@ -20163,11 +20168,11 @@ def employee_dashboard():
 
     allowed_statuses = [
         "Pending Payment", "Assignment Pending", "Pending", "Accepted",
-        "Preparing", "Ready", "Out for Delivery", "Picked Up", "Started",
-        "Delivered", "Cancelled",
+        "Preparing", "Ready", "Assigned", "Out for Delivery", "Picked Up", "Started",
+        "Delivered", "Cancelled", "Customer Not Available",
     ]
     active_statuses = [
-        "Assignment Pending", "Accepted", "Preparing", "Ready",
+        "Assignment Pending", "Accepted", "Preparing", "Ready", "Assigned",
         "Out for Delivery", "Picked Up", "Started",
     ]
     order_options = [
@@ -20316,6 +20321,9 @@ def employee_update_status(order_id):
         return jsonify(success=False, error="Order not found or access denied."), 403
 
     old = (order.status or "").strip().lower()
+    if order.pickup_status in ('web_manual_waiting', 'web_manual_confirmed'):
+        db.session.rollback()
+        return jsonify(success=False, error="Website delivery is rider-controlled. Contact support for corrections."), 409
 
     # Prevent overwriting a status changed by another employee or rider after
     # the dashboard loaded. The updated template always supplies expected_status.
@@ -20593,6 +20601,12 @@ def employee_auto_accepted(order):
 # ============================================================
 
 
+@app.template_global()
+def manual_web_csrf_token():
+    from manual_web_delivery import csrf_token
+    return csrf_token()
+
+
 @app.route(
     "/employee/assign-delivery/<int:order_id>",
     methods=["POST"]
@@ -20600,27 +20614,80 @@ def employee_auto_accepted(order):
 def employee_assign_delivery(order_id):
     employee_id = session.get("employee_id")
     emp = db.session.get(Employee, employee_id) if employee_id else None
+
     if not emp or not emp.is_active or not emp.is_logged_in:
-        return jsonify(success=False, error="Not logged in"), 401
-    order = (Order.query.join(Order.restaurant)
-             .join(DeliveryLocationSettings, Restaurant.delivery_location_id == DeliveryLocationSettings.id)
-             .filter(Order.id == order_id, employee_order_access_filter(emp.id)).first())
+        return jsonify(
+            success=False,
+            error="Not logged in"
+        ), 401
+
+    order = (
+        Order.query
+        .join(Order.restaurant)
+        .join(
+            DeliveryLocationSettings,
+            Restaurant.delivery_location_id == DeliveryLocationSettings.id
+        )
+        .filter(
+            Order.id == order_id,
+            employee_order_access_filter(emp.id)
+        )
+        .first()
+    )
+
     if not order:
-        return jsonify(success=False, error="Order not found or access denied."), 403
+        return jsonify(
+            success=False,
+            error="Order not found or access denied."
+        ), 403
+
     try:
         dp_id = int(request.form.get("delivery_person_id"))
     except (ValueError, TypeError):
-        return jsonify(success=False, error="Invalid delivery person ID"), 400
-    rider = db.session.get(DeliveryPerson, dp_id)
-    from dispatch_service import assign_delivery_to_order
-    # Manual selection now creates an ordinary pending offer with the same
-    # order/rider locks, GPS, payment, retry, radius and availability checks.
-    if not rider or not assign_delivery_to_order(order, rider):
-        db.session.rollback()
-        return jsonify(success=False, error="Order or rider unavailable for an offer. Refresh and check dispatch settings."), 409
-    return jsonify(success=True, delivery_person_name=rider.name, new_status=order.status,
-                   whatsapp_sent=False, otp_sent=False, offer_created=True)
+        return jsonify(
+            success=False,
+            error="Invalid delivery person ID"
+        ), 400
 
+    from manual_web_delivery import enabled, csrf_valid, direct_assign
+    if enabled():
+        if not csrf_valid(request.form.get('web_manual_csrf')):
+            db.session.rollback()
+            return jsonify(success=False, error="Refresh the dashboard to renew your session."), 403
+        scoped_query = (Order.query.join(Order.restaurant)
+                        .join(DeliveryLocationSettings, Restaurant.delivery_location_id == DeliveryLocationSettings.id)
+                        .filter(Order.id == order_id, employee_order_access_filter(emp.id)))
+        ok, message = direct_assign(order_id, dp_id, scoped_query, request.form.get('expected_status'))
+        if not ok:
+            return jsonify(success=False, error=message), 409
+        rider_name = db.session.get(DeliveryPerson, dp_id).name
+        return jsonify(success=True, delivery_person_name=rider_name, new_status="Assigned",
+                       whatsapp_sent=False, otp_sent=False, offer_created=False)
+
+    rider = db.session.get(DeliveryPerson, dp_id)
+
+    from dispatch_service import assign_delivery_to_order
+
+    if not rider or not assign_delivery_to_order(
+        order,
+        rider,
+        manual_selection=True
+    ):
+        db.session.rollback()
+
+        return jsonify(
+            success=False,
+            error="Order or rider unavailable for a manual offer. Check order status, rider availability and GPS."
+        ), 409
+
+    return jsonify(
+        success=True,
+        delivery_person_name=rider.name,
+        new_status=order.status,
+        whatsapp_sent=False,
+        otp_sent=False,
+        offer_created=True
+    )
 
 
 @app.route("/employee/verify-otp", methods=["POST"])
@@ -33586,7 +33653,7 @@ def api_delivery_start_order(order_id):
     methods=["POST"]
 )
 @csrf.exempt
-def api_complete_delivery(order_id):
+def api_complete_delivery(order_id, *, _web_manual=False):
 
     from dispatch_service import rider_has_active_order, _fresh
     from rider_earnings_service import (
@@ -33595,7 +33662,13 @@ def api_complete_delivery(order_id):
         payload as earning_payload
     )
 
-    data = request.get_json(silent=True) or {}
+    if _web_manual:
+        from manual_web_delivery import web_rider_id, csrf_valid, enabled
+        if not enabled() or not csrf_valid(request.form.get('web_manual_csrf')):
+            return jsonify(success=False, message="Invalid website session."), 403
+        data = {'rider_id': web_rider_id(), 'otp': request.form.get('otp')}
+    else:
+        data = request.get_json(silent=True) or {}
 
     if not isinstance(data, dict):
         return jsonify({
@@ -33656,7 +33729,12 @@ def api_complete_delivery(order_id):
             return fail("Delivery partner not found.", 404)
 
         from rider_control_center import locked_session_matches
-        if not locked_session_matches(rider):
+        if _web_manual:
+            from manual_web_delivery import owns_web_order
+            session_allowed = owns_web_order(order, rider)
+        else:
+            session_allowed = locked_session_matches(rider)
+        if not session_allowed:
             return fail("Rider session unavailable.", 403)
 
         # ====================================================
@@ -33696,11 +33774,10 @@ def api_complete_delivery(order_id):
         # RESTAURANT PICKUP VERIFICATION
         # ====================================================
 
-        if order.pickup_status not in (
-            "qr_verified",
-            "restaurant_confirmed",
-            "picked_up"
-        ):
+        allowed_pickups = ('web_manual_confirmed',) if _web_manual else (
+            "qr_verified", "restaurant_confirmed", "picked_up"
+        )
+        if order.pickup_status not in allowed_pickups:
             return fail(
                 "Please verify restaurant pickup first.",
                 409
@@ -43029,6 +43106,81 @@ def _ruchigo_monitor_ml_call(label, mode, fn, /, *args, **kwargs):
         pass
     return monitored(*args, **kwargs)
 # RUCHIGO_SERVER_MONITOR_V1_END
+
+
+
+def _manual_website_notify(order_id, rider_id, delivered=False):
+    from manual_web_delivery import CONFIRMED
+    with app.app_context():
+        try:
+            order = db.session.get(Order, order_id)
+            if not order or order.delivery_person_id != rider_id or order.pickup_status != CONFIRMED:
+                return
+            if delivered and order.status == 'Delivered':
+                send_whatsapp_order_update(order=order, status_text='Delivered')
+            elif not delivered and order.status == 'Started' and order.otp:
+                sent = send_whatsapp_order_update(order=order, status_text='Out for Delivery')
+                db.session.remove()
+                if sent:
+                    socketio.sleep(5)
+                order = db.session.get(Order, order_id)
+                if order and order.delivery_person_id == rider_id and order.status == 'Started' and order.pickup_status == CONFIRMED and order.otp:
+                    send_delivery_otp_whatsapp(order)
+        except Exception:
+            app.logger.exception('Manual website notification failed order=%s', order_id)
+        finally:
+            db.session.remove()
+
+
+def manual_website_dashboard():
+    from manual_web_delivery import (web_rider_id, account_allowed, csrf_token,
+                                     csrf_valid, start, not_available, WAITING, CONFIRMED)
+    rider_id = web_rider_id()
+    rider = db.session.get(DeliveryPerson, rider_id) if rider_id else None
+    if not account_allowed(rider):
+        session.clear()
+        return redirect(url_for('delivery_login'))
+    if request.method == 'POST':
+        if not csrf_valid(request.form.get('web_manual_csrf')):
+            flash('Refresh the delivery dashboard and try again.', 'danger')
+            return redirect(url_for('delivery_dashboard'))
+        try:
+            oid = int(request.form.get('order_id'))
+        except (TypeError, ValueError):
+            flash('Invalid order.', 'danger')
+            return redirect(url_for('delivery_dashboard'))
+        action = request.form.get('action')
+        if action == 'start':
+            (ok, msg), notify_rider = start(oid, request.form.get('confirm_pickup') == 'yes')
+            if ok and notify_rider is not None:
+                try:
+                    socketio.start_background_task(_manual_website_notify, oid, notify_rider)
+                except Exception:
+                    app.logger.exception('Manual website notification scheduling failed')
+        elif action == 'complete':
+            response, status = api_complete_delivery(oid, _web_manual=True)
+            data = response.get_json() or {}
+            ok, msg = bool(data.get('success')), data.get('message', 'Delivery failed.')
+            if ok and not data.get('already_delivered'):
+                try:
+                    socketio.start_background_task(_manual_website_notify, oid, rider_id, True)
+                except Exception:
+                    app.logger.exception('Manual website delivered notification scheduling failed')
+        elif action == 'unavailable':
+            ok, msg = not_available(oid, request.form.get('reason'))
+        else:
+            ok, msg = False, 'Invalid delivery action.'
+        flash(msg, 'success' if ok else 'danger')
+        return redirect(url_for('delivery_dashboard'))
+    orders = Order.query.filter(Order.delivery_person_id == rider_id,
+                    Order.pickup_status.in_([WAITING, CONFIRMED]),
+                    Order.status.in_(['Assigned', 'Started'])).order_by(Order.created_at.asc(), Order.id.asc()).all()
+    history = Order.query.filter(Order.delivery_person_id == rider_id,
+                    Order.pickup_status.in_([WAITING, CONFIRMED]),
+                    Order.status.in_(['Delivered', 'Customer Not Available'])).order_by(Order.created_at.desc()).limit(50).all()
+    return render_template('manual_web_delivery.html', rider=rider, orders=orders,
+                           history=history, web_manual_csrf=csrf_token())
+
 
 if __name__ == "__main__":
 
