@@ -28,28 +28,52 @@ def words(value):
                  for t in tokens)
 
 
+# RUCHIGO_CATEGORY_SPACING_V2: match complete normalized words/phrases
+# with or without separators, never arbitrary substrings of a word.
+def compact_words(tokens):
+    return "".join(tokens)
+
+
 def category_matches(raw, labels, *, grocery=False):
     for segment in [str(raw or ""), *str(raw or "").split(",")]:
         candidate = words(segment)
         if not candidate:
             continue
         for label in labels:
-            target = words(label)
+            target = compact_words(words(label))
             if not target:
                 continue
-            if candidate == target:
+            # Friedrice / Fried Rice / Fried-Rice all compare identically.
+            if compact_words(candidate) == target:
                 return True
-            if not grocery and len(target) <= len(candidate) and any(
-                candidate[i:i+len(target)] == target
-                for i in range(len(candidate)-len(target)+1)
-            ):
-                return True
+            if grocery:
+                # Grocery continues to match the full category (or one
+                # comma-separated category), not a broader product phrase.
+                continue
+            # Food/bakery can match a complete contiguous word span, as before.
+            # "Egg Fried Rice" matches Friedrice; "Price" cannot match Rice.
+            for start in range(len(candidate)):
+                phrase = ""
+                for token in candidate[start:]:
+                    phrase += token
+                    if len(phrase) > len(target):
+                        break
+                    if phrase == target:
+                        return True
     return False
 
 
 def category_labels(rows, selected):
     """Selected active location category plus its active assigned descendants."""
-    roots = {r.id for r in rows if words(r.name) == words(selected)}
+    selected_tokens = words(selected)
+    if not selected_tokens:
+        return set()
+    roots = {r.id for r in rows if words(r.name) == selected_tokens}
+    if not roots:
+        # Prefer the exact master-category label if present. Permit spelling
+        # variations only inside the active, service/location-scoped rows.
+        compact = compact_words(selected_tokens)
+        roots = {r.id for r in rows if compact_words(words(r.name)) == compact}
     if not roots:
         return set()
     selected_ids = set(roots)
@@ -84,7 +108,8 @@ def valid_coordinates(lat, lng):
 
 
 def scope_signature(location, service, category, open_only, ordered_ids, can_order, lat=None, lng=None):
-    data = [norm(location), service, norm(category), bool(open_only), lat, lng,
+    # Invalidate outstanding cursors after the matching-policy upgrade.
+    data = ["category_spacing_v2", norm(location), service, norm(category), bool(open_only), lat, lng,
             [[rid, bool(can_order[rid])] for rid in ordered_ids]]
     return hashlib.sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
 
