@@ -59,7 +59,7 @@ def get_restaurant_commission_percent(RestaurantSettlementTerms, restaurant_id):
 
 def create_settlement_line(db, SettlementLine, order, order_item,
                            restaurant_unit_price, customer_unit_price,
-                           commission_percent=DEFAULT_COMMISSION_PERCENT):
+                           commission_percent=None):
     """Create immutable price/commission snapshot inside the order transaction."""
     if order_item.id is None:
         db.session.flush()
@@ -67,6 +67,13 @@ def create_settlement_line(db, SettlementLine, order, order_item,
     existing = SettlementLine.query.filter_by(order_item_id=order_item.id).first()
     if existing:
         return existing
+
+    # Explicit zero is valid. Resolve current terms only when no rate was supplied.
+    if commission_percent is None:
+        from models import RestaurantSettlementTerms
+        commission_percent = get_restaurant_commission_percent(
+            RestaurantSettlementTerms, order.restaurant_id
+        )
 
     values = calculate_line(
         restaurant_unit_price=restaurant_unit_price,

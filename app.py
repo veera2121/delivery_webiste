@@ -10130,12 +10130,7 @@ def place_order():
                 order_item,
                 restaurant_unit_price=original_unit_price,
                 customer_unit_price=item_price,
-                commission_percent=(
-                    db.session.query(RestaurantSettlementTerms.commission_percent)
-                    .filter_by(restaurant_id=restaurant_id)
-                    .scalar()
-                    or DEFAULT_COMMISSION_PERCENT
-                ),
+                commission_percent=None,  # Resolve restaurant terms in settlement_service.
             )
         db.session.commit()
     except CouponError as e:
