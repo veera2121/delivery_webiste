@@ -50,12 +50,13 @@ _REPORT_GENERIC_CATEGORIES = {"", "other", "others", "uncategorized", "uncategor
 _REPORT_AMOUNT_KEYS = (
     "original", "selling", "delivery", "selling_with_delivery",
     "commission", "after_commission", "beverage_selling", "customer_bill",
-    "cod_bill", "online_bill", "other_bill", "food_markup",
+    "cod_bill", "online_bill", "other_bill", "food_markup", "food_gross",
 )
 _REPORT_COUNT_KEYS = (
     "orders", "food_orders", "beverage_lines", "beverage_qty", "unknown_categories",
     "missing_original", "missing_selling", "missing_qty", "estimated_rate_lines",
     "missing_delivery", "missing_beverage_selling", "missing_bill", "food_qty",
+    "rate_mismatch_lines", "default_rate_lines",
 )
 
 
@@ -254,6 +255,7 @@ def _report_order(row):
         "recorded_delivery": _report_decimal(row.delivery_charge),
         "items": [],
         "rates": set(),
+        "configured_rates": set(),
     }
 
 
@@ -266,16 +268,30 @@ def _report_item(report, row, category_map):
     if original is None:
         original = _report_decimal(row.snapshot_original)
     selling = _report_decimal(row.selling_price)
-    rate = _report_decimal(row.snapshot_rate)
-    estimated_rate = rate is None or rate > 100
-    if estimated_rate:
-        rate = _report_decimal(row.current_rate)
-    if rate is None or rate > 100:
-        rate = _REPORT_DEFAULT_RATE
+    # Zero is a valid explicit rate, whether saved or currently configured.
+    # Never replace a valid historical settlement rate with today's rate.
+    saved_rate = _report_decimal(row.snapshot_rate)
+    if saved_rate is not None and saved_rate > 100:
+        saved_rate = None
+    current_rate = _report_decimal(row.current_rate)
+    if current_rate is not None and current_rate > 100:
+        current_rate = None
+
+    if saved_rate is not None:
+        rate, rate_source = saved_rate, "saved"
+    elif current_rate is not None:
+        rate, rate_source = current_rate, "current"
+    else:
+        rate, rate_source = _REPORT_DEFAULT_RATE, "default"
+    estimated_rate = rate_source != "saved"
+    rate_mismatch = (saved_rate is not None and current_rate is not None
+                     and saved_rate != current_rate)
     original_line = _report_money(original * qty) if original is not None and qty is not None else None
     selling_line = _report_money(selling * qty) if selling is not None and qty is not None else None
     commission = None
     net = None
+    markup = None
+    gross = None
     if beverage:
         report["beverage_lines"] += 1
         report["beverage_qty"] += qty or 0
@@ -291,7 +307,11 @@ def _report_item(report, row, category_map):
         report["missing_original"] += int(original_line is None)
         report["missing_selling"] += int(selling_line is None)
         report["estimated_rate_lines"] += int(estimated_rate)
+        report["rate_mismatch_lines"] += int(rate_mismatch)
+        report["default_rate_lines"] += int(rate_source == "default")
         report["rates"].add(rate)
+        if current_rate is not None:
+            report["configured_rates"].add(current_rate)
         if original_line is not None:
             # Requested report commission = original price × qty × rate.
             # It is deliberately not the existing ledger's commission amount.
@@ -303,7 +323,10 @@ def _report_item(report, row, category_map):
         if selling_line is not None:
             report["selling"] += selling_line
         if original_line is not None and selling_line is not None:
-            report["food_markup"] += selling_line - original_line
+            markup = selling_line - original_line
+            gross = markup + commission
+            report["food_markup"] += markup
+            report["food_gross"] += gross
     report["items"].append({
         "id": row.item_pk,
         "name": row.item_name or "Unnamed item",
@@ -318,6 +341,11 @@ def _report_item(report, row, category_map):
         "selling_line": selling_line,
         "rate": rate if not beverage else None,
         "estimated_rate": estimated_rate and not beverage,
+        "rate_source": rate_source if not beverage else None,
+        "configured_rate": current_rate if not beverage else None,
+        "rate_mismatch": rate_mismatch and not beverage,
+        "food_markup": markup,
+        "food_gross": gross,
         "commission": commission,
         "after_commission": net,
     })
@@ -333,6 +361,7 @@ def _report_finish(report):
             report["delivery"] = _report_money(report["recorded_delivery"])
     report["selling_with_delivery"] = report["selling"] + report["delivery"]
     report["rates"] = sorted(report["rates"])
+    report["configured_rates"] = sorted(report["configured_rates"])
     return report
 
 
