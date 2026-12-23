@@ -301,6 +301,10 @@
 <div class="page">
 
     <h1>Category Management</h1>
+    {% if rg_mapping_visible %}
+        {% include "home_category_mapping_panel.html" %}
+    {% endif %}
+
 
 
     <!-- ======================================================
@@ -555,6 +559,15 @@
                                 <h3>
                                     {{ cat.name }}
                                 </h3>
+                                {% if rg_mapping_visible and cat.is_active and cat.location_assignments and cat.section|lower in ('food','snacks','bakery','beverage','beverages','dessert','desserts') %}
+                                    {% set rg_service = 'restaurant' if cat.section|lower == 'food' else 'bakery' %}
+                                    {% set rg_location = cat.location_assignments|map(attribute='location')|sort|first %}
+                                    <a class="btn btn-add" style="display:inline-block;text-decoration:none;margin:0 0 8px"
+                                       href="{{ url_for('manage_categories',mapping_open='1',service=rg_service,location=rg_location,category=cat.name,_anchor='rg-home-category-mapping') }}">
+                                        Map menu items
+                                    </a>
+                                {% endif %}
+
 
 
                                 <div class="badges">

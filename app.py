@@ -6084,25 +6084,28 @@ def api_app_home():
         == "food"
     ]
 
+    # RUCHIGO_PERSISTENT_CATEGORY_MAPPING_V4: the existing Flutter Bakery
+    # tab reads snacks_categories. Include all active Bakery sections only
+    # for that service, preserving the other service responses.
+    from home_category_mapping import SECTION_MAP as _category_sections
     snacks_categories = [
         c
         for c in category_data
-        if c["section"].strip().lower()
-        == "snacks"
+        if c["section"].strip().lower() in (
+            _category_sections["bakery"] if selected_service == "bakery" else {"snacks"}
+        )
     ]
 
     beverage_categories = [
         c
         for c in category_data
-        if c["section"].strip().lower()
-        == "beverages"
+        if c["section"].strip().lower() in {"beverage", "beverages"}
     ]
 
     dessert_categories = [
         c
         for c in category_data
-        if c["section"].strip().lower()
-        == "desserts"
+        if c["section"].strip().lower() in {"dessert", "desserts"}
     ]
 
     bakery_categories = [

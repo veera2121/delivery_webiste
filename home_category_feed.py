@@ -12,7 +12,7 @@ PAGE_SIZE = 5
 ENDPOINT = "rg_home_category_feed_v1"
 ROUTE = "/api/app/home/category-items/v1"
 SERVICES = {"restaurant", "bakery", "grocery"}
-SECTIONS = {"restaurant": {"food"}, "bakery": {"snacks", "bakery", "beverages", "desserts"}}
+from home_category_mapping import SECTION_MAP as SECTIONS, register_category_mapping
 
 
 def norm(value):
@@ -63,8 +63,8 @@ def category_matches(raw, labels, *, grocery=False):
     return False
 
 
-def category_labels(rows, selected):
-    """Selected active location category plus its active assigned descendants."""
+def category_roots(rows, selected):
+    """Resolve active master category IDs, preferring the exact label."""
     selected_tokens = words(selected)
     if not selected_tokens:
         return set()
@@ -74,6 +74,12 @@ def category_labels(rows, selected):
         # variations only inside the active, service/location-scoped rows.
         compact = compact_words(selected_tokens)
         roots = {r.id for r in rows if compact_words(words(r.name)) == compact}
+    return roots
+
+
+def category_labels(rows, selected):
+    """Selected active location category plus its active assigned descendants."""
+    roots = category_roots(rows, selected)
     if not roots:
         return set()
     selected_ids = set(roots)
@@ -85,6 +91,42 @@ def category_labels(rows, selected):
             break
         selected_ids.update(new)
     return {r.name for r in rows if r.id in selected_ids}
+
+
+# RUCHIGO_CATEGORY_CATALOG_MAPPING_V3: these two Home labels do not
+# correspond to one common menu category. Keep the mapping restaurant-only.
+INDIAN_BREAD_NAMES = (
+    "roti", "plainroti", "butterroti", "tandooriroti", "buttertandooriroti",
+    "naan", "plainnaan", "butternaan", "garlicnaan", "cheesenaan",
+    "paneerpudinanaan", "kulcha", "pulka", "pulaka", "phulka",
+    "chapati", "chapathi", "chappati", "chappathi",
+    "parota", "parotta", "paratha",
+)
+TANDOORI_CHICKEN_NAMES = (
+    "tandoorichicken", "tandoorichickenhalf", "tandoorichickenfull",
+    "halftandoorichicken", "fulltandoorichicken",
+    "chickentandoori", "chickentandoorihalf", "chickentandoorifull",
+    "halfchickentandoori", "fullchickentandoori",
+)
+
+
+def catalog_policy(service, category):
+    if service != "restaurant":
+        return None
+    key = compact_words(words(category))
+    if key == "indianbread":
+        return "indian_breads"
+    if key == "tandoorichicken":
+        return "tandoori_chicken"
+    return None
+
+
+def compact_dish_name_sql(sql_func, column):
+    """Exact dish-name comparison after case, separator and size spacing cleanup."""
+    value = sql_func.lower(sql_func.trim(column))
+    for separator in (" ", "-", "_", "(", ")", "/", "\t", "\u00a0"):
+        value = sql_func.replace(value, separator, "")
+    return value
 
 
 def finite_price(value):
@@ -107,9 +149,9 @@ def valid_coordinates(lat, lng):
     return lat, lng
 
 
-def scope_signature(location, service, category, open_only, ordered_ids, can_order, lat=None, lng=None):
+def scope_signature(location, service, category, open_only, ordered_ids, can_order, lat=None, lng=None, mapping_revision=""):
     # Invalidate outstanding cursors after the matching-policy upgrade.
-    data = ["category_spacing_v2", norm(location), service, norm(category), bool(open_only), lat, lng,
+    data = ["category_admin_mapping_v4", norm(location), service, norm(category), bool(open_only), lat, lng, mapping_revision,
             [[rid, bool(can_order[rid])] for rid in ordered_ids]]
     return hashlib.sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
 
@@ -137,6 +179,12 @@ def register_home_category_feed(app, *, db, Restaurant, MenuItem, Category,
     from sqlalchemy import func, case, and_, or_
     from sqlalchemy.orm import noload
     from itsdangerous import URLSafeTimedSerializer, BadData
+    from sqlalchemy.exc import SQLAlchemyError
+
+    load_mapping, mapping_predicate = register_category_mapping(
+        app, db=db, Restaurant=Restaurant, MenuItem=MenuItem, Category=Category,
+        CategoryLocation=CategoryLocation, DeliveryLocationSettings=DeliveryLocationSettings,
+        category_roots=category_roots)
 
     def respond(payload, status=200):
         response = jsonify(payload)
@@ -183,6 +231,7 @@ def register_home_category_feed(app, *, db, Restaurant, MenuItem, Category,
             store_query = store_query.filter(func.lower(func.trim(Restaurant.location)) == norm(location))
         stores = {r.id: r for r in store_query.all()}
 
+        roots = set()
         if service == "grocery":
             labels = {category}  # Grocery Home exposes actual MenuItem categories.
         else:
@@ -191,6 +240,7 @@ def register_home_category_feed(app, *, db, Restaurant, MenuItem, Category,
                               func.lower(func.trim(Category.section)).in_(sorted(SECTIONS[service])),
                               func.lower(func.trim(CategoryLocation.location)) == norm(location))
                       .distinct().all())
+            roots = category_roots(master, category)
             labels = category_labels(master, category)
             if not labels:
                 return error("This category is no longer available in this area.", 404, "category_unavailable")
@@ -212,11 +262,46 @@ def register_home_category_feed(app, *, db, Restaurant, MenuItem, Category,
             MenuItem.category.isnot(None),
             MenuItem.item_type == "grocery" if service == "grocery" else MenuItem.item_type != "grocery",
         ]
-        # Fetch only distinct category metadata, not the full menu or photos.
-        category_rows = db.session.query(MenuItem.restaurant_id, MenuItem.category).filter(*item_filters).distinct().all()
-        matches = [(rid, raw) for rid, raw in category_rows
-                   if category_matches(raw, labels, grocery=service == "grocery")]
-        matching_ids = {rid for rid, _ in matches}
+        # RUCHIGO_PERSISTENT_CATEGORY_MAPPING_V4: exact, scoped, approved rules.
+        try:
+            config, mapping_revision = load_mapping(roots, location, service)
+        except (SQLAlchemyError, ValueError):
+            db.session.rollback()
+            app.logger.exception("Home category mapping unavailable")
+            return error("Category service temporarily unavailable.", 503, "mapping_unavailable")
+
+        policy = catalog_policy(service, category)
+        if config and config["mode"] == "replace":
+            item_category_filter = mapping_predicate(config)
+            matching_ids = {rid for (rid,) in db.session.query(MenuItem.restaurant_id)
+                            .filter(*item_filters, item_category_filter).distinct().all()}
+        elif policy == "tandoori_chicken":
+            # A Tandoori menu group can contain paneer/fish/tikka. Match only
+            # actual Tandoori Chicken dishes, including the half/full forms.
+            item_category_filter = compact_dish_name_sql(func, MenuItem.name).in_(TANDOORI_CHICKEN_NAMES)
+            matching_ids = {rid for (rid,) in db.session.query(MenuItem.restaurant_id)
+                            .filter(*item_filters, item_category_filter).distinct().all()}
+        else:
+            # Fetch only distinct category metadata, not the full menu or photos.
+            category_rows = db.session.query(MenuItem.restaurant_id, MenuItem.category).filter(*item_filters).distinct().all()
+            matches = [(rid, raw) for rid, raw in category_rows
+                       if category_matches(raw, labels, grocery=service == "grocery")
+                       or (policy == "indian_breads" and category_matches(raw, {"Breads"}, grocery=True))]
+            raw_categories = {raw for _, raw in matches}
+            item_category_filter = MenuItem.category.in_(raw_categories)
+            if policy == "indian_breads":
+                # Tiffins and other mixed groups may contain Chapati/Parota.
+                # Match those exact bread names, not the whole mixed group.
+                item_category_filter = or_(item_category_filter,
+                    compact_dish_name_sql(func, MenuItem.name).in_(INDIAN_BREAD_NAMES))
+                matching_ids = {rid for (rid,) in db.session.query(MenuItem.restaurant_id)
+                                .filter(*item_filters, item_category_filter).distinct().all()}
+            else:
+                matching_ids = {rid for rid, _ in matches}
+        if config and config["mode"] == "extend":
+            item_category_filter = or_(item_category_filter, mapping_predicate(config))
+            matching_ids = {rid for (rid,) in db.session.query(MenuItem.restaurant_id)
+                            .filter(*item_filters, item_category_filter).distinct().all()}
         if not matching_ids:
             return empty()
 
@@ -245,7 +330,7 @@ def register_home_category_feed(app, *, db, Restaurant, MenuItem, Category,
         ordered_ids = sorted(matching_ids, key=lambda rid: (
             not can_order[rid], rankings.get(rid, 999), rid))
         ranks = {rid: index for index, rid in enumerate(ordered_ids)}
-        signature = scope_signature(location, service, category, open_only, ordered_ids, can_order, lat, lng)
+        signature = scope_signature(location, service, category, open_only, ordered_ids, can_order, lat, lng, mapping_revision)
         if not app.secret_key:
             return error("Category service unavailable.", 503, "not_configured")
         signer = URLSafeTimedSerializer(app.secret_key, salt="rg-home-category-feed-v1")
@@ -259,11 +344,10 @@ def register_home_category_feed(app, *, db, Restaurant, MenuItem, Category,
                 return error("Category page expired. Refresh the results.", 409, "refresh_category")
 
         # SQL bounded keyset: rank then unique menu-item ID. Never downloads
-        # all matching rows. Category values come from the scoped metadata.
-        raw_categories = {raw for rid, raw in matches if rid in matching_ids}
+        # all matching rows. Use the same item predicate as store discovery.
         rank_expr = case(ranks, value=MenuItem.restaurant_id, else_=len(ranks))
         query = MenuItem.query.filter(*item_filters, MenuItem.restaurant_id.in_(ordered_ids),
-                                     MenuItem.category.in_(raw_categories))
+                                     item_category_filter)
         if last is not None:
             rank, iid = last
             query = query.filter(or_(rank_expr > rank, and_(rank_expr == rank, MenuItem.id > iid)))

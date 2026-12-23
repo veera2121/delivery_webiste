@@ -1,0 +1,101 @@
+{# RUCHIGO_INTEGRATED_CATEGORY_MAPPING_V5: panel inside existing admin page #}
+<style>
+#rg-home-category-mapping {scroll-margin-top:14px}
+#rg-home-category-mapping .rg-map-panel {border-top:1px solid #eee;padding:18px 0;margin:8px 0}
+#rg-home-category-mapping .filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;align-items:end}
+#rg-home-category-mapping .filters label {display:block;font-size:13px;font-weight:700}
+#rg-home-category-mapping .filters select {margin-top:6px}
+#rg-home-category-mapping .filters .btn {margin-top:0}
+#rg-home-category-mapping .modes {display:flex;flex-wrap:wrap;gap:18px}
+#rg-home-category-mapping input[type=radio],#rg-home-category-mapping input[type=checkbox] {width:auto;accent-color:#5b5ce2}
+#rg-home-category-mapping .list {max-height:340px;overflow:auto;border:1px solid #e3e5e9;border-radius:10px;margin-top:12px}
+#rg-home-category-mapping .choice {display:flex;gap:12px;align-items:flex-start;padding:10px 14px;border-bottom:1px solid #eee;cursor:pointer}
+#rg-home-category-mapping .choice>.detail {flex:1}
+#rg-home-category-mapping .choice input {flex:none;margin:4px 0}
+#rg-home-category-mapping .small {color:#555;font-size:13px}
+#rg-home-category-mapping .count {white-space:nowrap;font-size:12px;color:#166534}
+#rg-home-category-mapping .notice {padding:12px;border-radius:10px;background:#eff6ff;color:#1e40af}
+#rg-home-category-mapping .error {padding:12px;border-radius:10px;background:#fee2e2;color:#991b1b}
+#rg-home-category-mapping [hidden] {display:none!important}
+</style>
+<div class="card" id="rg-home-category-mapping">
+<h2>Map menu items</h2>
+{% if not rg_mapping %}
+<p>Choose a Food or Bakery category below and open its menu mappings.</p>
+<a class="btn btn-add" style="display:inline-block;text-decoration:none;margin-top:0" href="{{ url_for('manage_categories',mapping_open='1',_anchor='rg-home-category-mapping') }}">Open mapping controls</a>
+{% else %}
+{% with locations=rg_mapping.locations, location=rg_mapping.location, categories=rg_mapping.categories, category=rg_mapping.category, service=rg_mapping.service, groups=rg_mapping.groups, names=rg_mapping.names, config=rg_mapping.config, revision=rg_mapping.revision, ready=rg_mapping.ready, problem=rg_mapping.problem, csrf=rg_mapping.csrf %}
+{% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
+{% if locations is defined %}
+{% if not ready %}<p class="notice">Mapping is disabled or not initialized. Existing automatic matching remains available.</p>{% endif %}
+<form class="rg-map-panel" id="rg-map-filters" method="get" action="{{ url_for('manage_categories') }}#rg-home-category-mapping">
+  <input type="hidden" name="mapping_open" value="1">
+  <div class="filters">
+  <label>Location<select name="location">{% for x in locations %}<option {% if x.lower()==location.lower() %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
+  <label>Service<select name="service"><option value="restaurant" {% if service=='restaurant' %}selected{% endif %}>Food</option><option value="bakery" {% if service=='bakery' %}selected{% endif %}>Bakery</option></select></label>
+  <label>Home category<select name="category"><option value="">Select first category for service</option>{% for x in categories %}<option {% if x==category %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
+  <button class="btn btn-add" type="submit">Load categories &amp; items</button>
+  </div>
+  <p class="small">When changing location or service, select the first option in Home category, then load again.</p>
+</form>
+{% if ready and category %}
+<form id="rg-map-save" method="post" action="{{ url_for('rg_category_mapping_admin') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="location" value="{{ location }}">
+<input type="hidden" name="service" value="{{ service }}">
+<input type="hidden" name="category" value="{{ category }}">
+<input type="hidden" name="revision" value="{{ revision }}">
+<section class="rg-map-panel">
+  <h2>{{ category }} · {{ location }}</h2>
+  <div class="modes">
+    <label><input type="radio" name="mode" value="automatic" {% if config.mode=='automatic' %}checked{% endif %}> Automatic only (reset)</label>
+    <label><input type="radio" name="mode" value="extend" {% if config.mode=='extend' %}checked{% endif %}> Automatic + selected</label>
+    <label><input type="radio" name="mode" value="replace" {% if config.mode=='replace' %}checked{% endif %}> Only selected</label>
+  </div>
+  <p class="small">Choose a whole menu group only when every item in that group belongs here. For mixed groups such as Snacks, select individual names below. Closed stores and unavailable products stay subject to existing app rules.</p>
+  <a id="test-link" href="/api/app/home/category-items/v1?service={{ service|urlencode }}&amp;location={{ location|urlencode }}&amp;category={{ category|urlencode }}" target="_blank" rel="noopener">View current customer results (saved settings)</a> <button class="btn btn-add" type="button" id="test-category">Test saved mapping</button><p id="test-summary" role="status" class="small"></p>
+</section>
+<section class="rg-map-panel">
+<h2>Menu groups</h2>
+<p>Selected groups include future items added to the same menu category in this location and service.</p>
+<label>Search menu groups<input type="search" data-filter="menu-group" placeholder="e.g. Breads, Rolls, Cakes"></label>
+<div class="list" id="menu-group">
+{% for row in groups %}<label class="choice"><input type="checkbox" name="menu_category" value="{{ row.key }}" {% if row.key in config.groups %}checked{% endif %}><span class="detail">{{ row.label }}</span><span class="count">{{ row.available }} available / {{ row.total }}</span></label>{% else %}<p>No menu groups found.</p>{% endfor %}
+</div>
+</section>
+<section class="rg-map-panel">
+<h2>Individual item names</h2>
+<p>Matches this exact item name across eligible stores. Choose only the dishes you want to include.</p>
+<label>Search items<input type="search" data-filter="item-names" placeholder="e.g. French Fry, Chicken Roll"></label>
+<div class="list" id="item-names">
+{% for row in names %}<label class="choice"><input type="checkbox" name="item_name" value="{{ row.key }}" {% if row.key in config.names %}checked{% endif %}><span class="detail">{{ row.label }}{% if row.groups %}<span class="small"> · {{ row.groups|sort|join(', ') }}</span>{% endif %}</span><span class="count">{{ row.available }} available / {{ row.total }}</span></label>{% else %}<p>No item names found.</p>{% endfor %}
+</div>
+</section>
+<div class="rg-map-panel actions"><button class="btn btn-save" type="submit">Save category mapping</button><span class="small" id="selected-count"></span></div>
+</form>
+{% endif %}
+
+{% else %}
+<a href="{{ url_for('manage_categories',mapping_open='1',_anchor='rg-home-category-mapping') }}">Choose location and category again</a>
+{% endif %}
+{% endwith %}
+<script>
+(function(){
+var root=document.getElementById('rg-home-category-mapping');if(!root)return;
+root.querySelectorAll('#rg-map-filters select[name=service],#rg-map-filters select[name=location]').forEach(function(el){el.addEventListener('change',function(){root.querySelector('#rg-map-filters select[name=category]').value='';});});
+var test=document.getElementById('test-category');
+if(test)test.addEventListener('click',async function(){
+var summary=document.getElementById('test-summary');summary.textContent='Checking...';test.disabled=true;
+try{var response=await fetch(document.getElementById('test-link').href,{credentials:'same-origin',cache:'no-store'});var body=await response.json();if(!response.ok||body.success!==true)throw Error(body.message||'API failed');summary.textContent=body.restaurants.length+' stores · '+body.items.length+' items on first page'+(body.has_more?' · More available':'')+(body.items.length?' — '+body.items.map(function(i){return i.name;}).join(', '):' — No matching available items');}
+catch(e){summary.textContent='Test failed: '+e.message;}
+finally{test.disabled=false;}
+});
+root.querySelectorAll('[data-filter]').forEach(function(input){
+input.addEventListener('input',function(){var q=input.value.toLowerCase().trim();document.getElementById(input.dataset.filter).querySelectorAll('.choice').forEach(function(row){row.hidden=q!==''&&!row.textContent.toLowerCase().includes(q);});});
+});
+function count(){var node=document.getElementById('selected-count');if(node)node.textContent=root.querySelectorAll('input[name=menu_category]:checked').length+' groups, '+root.querySelectorAll('input[name=item_name]:checked').length+' item names selected';}
+root.querySelectorAll('#rg-map-save input[type=checkbox]').forEach(function(input){input.addEventListener('change',count);});count();
+})();
+</script>
+{% endif %}
+</div>
