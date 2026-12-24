@@ -3098,6 +3098,27 @@ body{
     }
 }
 
+/* RucHiGo: keep fallback hidden until the real image is missing or fails. */
+.menu-image > .menu-placeholder:not(.placeholder-active) {
+    display: none !important;
+    opacity: 0 !important;
+    pointer-events: none;
+}
+
+.menu-image > .menu-img-real {
+    z-index: 1;
+}
+
+.menu-image > .menu-placeholder.placeholder-active {
+    display: flex !important;
+    opacity: 1 !important;
+    z-index: 2;
+}
+
+.menu-image > .menu-img-real.img-failed {
+    visibility: hidden;
+}
+
 </style>
 
 
