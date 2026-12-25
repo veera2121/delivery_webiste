@@ -18809,6 +18809,57 @@ from uuid import uuid4
 # ============================================================
 # ADMIN CATEGORY MANAGEMENT
 # ============================================================
+"""
+RucHiGo: Cloudinary-backed category uploads.
+
+Integration:
+1. Add cloudinary to requirements.txt and install it.
+2. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and
+   CLOUDINARY_API_SECRET on the hosting service (or CLOUDINARY_URL).
+3. Merge these imports, helper, and complete manage_categories route
+   into your existing app.py, replacing the old manage_categories route.
+   Keep your existing app, db, Category and CategoryLocation definitions.
+4. Replace templates/admin_categories.html with the companion HTML.
+5. For edit_category, use the same upload_category_image helper
+   whenever a replacement image is submitted (see note at the end).
+"""
+
+import os
+
+import cloudinary
+import cloudinary.uploader
+from cloudinary.exceptions import Error as CloudinaryError
+from flask import current_app, flash, redirect, render_template, request, url_for
+
+
+# Cloudinary also reads CLOUDINARY_URL automatically, if configured.
+# The following settings support the three separate environment variables.
+if all(
+    os.environ.get(key)
+    for key in (
+        "CLOUDINARY_CLOUD_NAME",
+        "CLOUDINARY_API_KEY",
+        "CLOUDINARY_API_SECRET",
+    )
+):
+    cloudinary.config(
+        cloud_name=os.environ["CLOUDINARY_CLOUD_NAME"],
+        api_key=os.environ["CLOUDINARY_API_KEY"],
+        api_secret=os.environ["CLOUDINARY_API_SECRET"],
+        secure=True,
+    )
+
+
+def upload_category_image(image):
+    """Upload a submitted image and return its permanent HTTPS URL."""
+    result = cloudinary.uploader.upload(
+        image.stream,
+        folder="ruchigo/categories",
+        resource_type="image",
+        overwrite=False,
+    )
+    return result["secure_url"]
+
 
 @app.route("/admin/categories", methods=["GET", "POST"])
 def manage_categories():
@@ -18824,9 +18875,7 @@ def manage_categories():
         # Selected existing locations
         selected_locations = request.form.getlist("locations")
 
-        # Optional custom locations:
-        # Admin can type:
-        # Malikipuram, Sakhinetipalli
+        # Optional comma-separated custom locations
         custom_locations_raw = request.form.get(
             "custom_locations", ""
         ).strip()
@@ -18876,7 +18925,6 @@ def manage_categories():
             except (TypeError, ValueError):
                 parent_category_id = None
 
-        # Prevent invalid self-parent
         if parent_category_id is not None:
             parent_category = Category.query.get(parent_category_id)
 
@@ -18896,38 +18944,22 @@ def manage_categories():
             return redirect(url_for("manage_categories"))
 
         # --------------------------------------------------------
-        # IMAGE UPLOAD
+        # PERMANENT CLOUD IMAGE UPLOAD
         # --------------------------------------------------------
 
         category_image = None
 
-        upload_folder = os.path.join(
-            "static",
-            "images",
-            "categories"
-        )
-
-        os.makedirs(upload_folder, exist_ok=True)
-
         if image and image.filename:
-            original_filename = secure_filename(image.filename)
-
-            if original_filename:
-
-                unique_filename = (
-                    f"{uuid4().hex}_{original_filename}"
+            try:
+                category_image = upload_category_image(image)
+            except (CloudinaryError, OSError, ValueError, KeyError):
+                current_app.logger.exception("Category image upload failed")
+                flash(
+                    "Image upload failed. Please check image storage settings "
+                    "and try again.",
+                    "error",
                 )
-
-                save_path = os.path.join(
-                    upload_folder,
-                    unique_filename
-                )
-
-                image.save(save_path)
-
-                category_image = (
-                    f"images/categories/{unique_filename}"
-                )
+                return redirect(url_for("manage_categories"))
 
         # --------------------------------------------------------
         # CREATE CATEGORY
@@ -19006,6 +19038,24 @@ def manage_categories():
         categories=categories,
         locations=locations,
     )
+
+
+# IMPORTANT: Your existing edit_category endpoint was not supplied.
+# In that endpoint, replace its local image.save(...) block with the
+# following pattern (using your actual category object variable):
+#
+# image = request.files.get("image")
+# if image and image.filename:
+#     try:
+#         cat.image = upload_category_image(image)
+#     except (CloudinaryError, OSError, ValueError, KeyError):
+#         db.session.rollback()
+#         current_app.logger.exception("Category image replacement failed")
+#         flash("Image replacement failed. Please try again.", "error")
+#         return redirect(url_for("manage_categories"))
+#
+# Keep all other existing edit logic and the existing commit.
+# Do not clear cat.image if no file has been chosen.
 
 
 # ============================================================

@@ -545,12 +545,10 @@
 
                             <img
                                 class="category-image"
-                                src="{{ url_for(
-                                    'static',
-                                    filename=cat.image or
-                                    'images/categories/default.png'
-                                ) }}"
+                                src="{{ cat.image if cat.image and cat.image.startswith('https://') else url_for('static', filename=cat.image or 'images/categories/default.png') }}"
                                 alt="{{ cat.name }}"
+                                data-fallback="{{ url_for('static', filename='images/categories/default.png') }}"
+                                onerror="this.onerror=null;this.src=this.dataset.fallback;"
                             >
 
 
