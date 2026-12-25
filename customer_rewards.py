@@ -4,7 +4,37 @@ from extensions import db
 from models import Customer
 from rewards_models import ReferralCampaign, CustomerReferral, WalletTransaction, CustomerWallet, WalletCreditLot, WalletReservation
 from datetime import datetime
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.exc import SQLAlchemyError
+from flask_wtf.csrf import CSRFError, validate_csrf
+from wtforms.validators import ValidationError
 bp = Blueprint('customer_rewards', __name__)
+
+def _admin_post_csrf_error():
+    # Never accept an expired/missing CSRF token. Give an authenticated admin
+    # useful feedback rather than silently failing or bypassing protection.
+    if session.get('admin_logged_in'):
+        flash(
+            'Not saved: your security token expired or was invalid. '
+            'Reload the page and try again.',
+            'error',
+        )
+        return redirect(url_for('.dashboard', _anchor='feedback'), code=303)
+    abort(403)
+
+
+@bp.errorhandler(CSRFError)
+def _handle_rewards_csrf_error(error):
+    # Also handle Flask-WTF's app-wide CSRF protection, if it rejects
+    # the request before the blueprint before_request hook runs.
+    if request.method == 'POST' and request.endpoint in {
+        'customer_rewards.dashboard',
+        'customer_rewards.activation',
+        'customer_rewards.cash_refund',
+    }:
+        return _admin_post_csrf_error()
+    return 'Invalid or expired security token. Reload the page and try again.', 400
+
 
 @bp.before_request
 def admin_only():
@@ -19,12 +49,11 @@ def admin_only():
     if not session.get('admin_logged_in'):
         abort(403)
     if request.method == 'POST':
-        from flask_wtf.csrf import validate_csrf
-        from wtforms.validators import ValidationError
         try:
             validate_csrf(request.form.get('csrf_token'))
         except ValidationError:
-            abort(400)
+            return _admin_post_csrf_error()
+
 
 def campaign():
     row = db.session.get(ReferralCampaign, 1)
@@ -43,39 +72,176 @@ def money(name, minimum=0):
     except InvalidOperation:
         raise ValueError('Invalid amount')
 
-@bp.route('/admin/referral-management', methods=['GET','POST'])
-def dashboard():
-    c = campaign()
-    if request.method == 'POST':
+class DraftValidationError(ValueError):
+    def __init__(self, messages):
+        self.messages = messages
+        super().__init__('; '.join(messages))
+
+
+def _parse_draft_settings():
+    """Validate every field before changing any persistent campaign setting."""
+    values = {}
+    errors = []
+
+    amounts = (
+        ('referrer', 'referrer_paise', 'Referrer reward', 0),
+        ('friend', 'friend_paise', 'Friend reward', 0),
+        ('minimum', 'minimum_paise', 'Minimum order', 1),
+        ('budget', 'budget_paise', 'Campaign budget', 1),
+        ('redemption_max', 'redemption_max_paise', 'Maximum redemption amount', 0),
+        ('redemption_min', 'redemption_min_paise', 'Minimum redemption order', 0),
+    )
+    for field, key, label, minimum in amounts:
         try:
-            values = dict(referrer_paise=money('referrer'), friend_paise=money('friend'), minimum_paise=money('minimum',1), budget_paise=money('budget',1), validity_days=int(request.form.get('validity','')))
-            if not 1 <= values['validity_days'] <= 365 or not 0 < values['referrer_paise']+values['friend_paise'] <= values['budget_paise']:
-                raise ValueError('Check validity, rewards and budget.')
-            for key, low, high in [('monthly_limit',1,10000),('redemption_percent',0,100)]:
-                value = int(request.form.get(key,''))
-                if not low <= value <= high: raise ValueError('Invalid limit: '+key)
-                values[key] = value
-            values['redemption_max_paise'] = money('redemption_max')
-            values['redemption_min_paise'] = money('redemption_min')
-            for key in ['allow_food', 'allow_grocery', 'allow_bakery', 'allow_cod', 'allow_online', 'allow_coupons', 'allow_coins', 'referral_requested', 'redemption_requested']:
-                values[key] = request.form.get(key) == '1'
-            for key in ('starts_at','ends_at'):
-                raw = request.form.get(key,'')
-                values[key] = datetime.fromisoformat(raw) if raw else None
-                if values[key] and values[key].tzinfo is not None: raise ValueError('Use UTC without offset')
-            if values['starts_at'] and values['ends_at'] and values['starts_at'] >= values['ends_at']:
-                raise ValueError('End must follow start')
-            c = ReferralCampaign.query.filter_by(id=1).populate_existing().with_for_update().one()
-            if c.enabled:
-                db.session.rollback(); abort(409, description='Pause live campaign before editing.')
-            for key,value in values.items(): setattr(c,key,value)
-            db.session.commit()
-            current_app.logger.info('Rewards draft settings updated by admin %s', session.get('admin_id','unknown'))
-            flash('Draft settings saved. Campaign remains disabled.','success')
-        except ValueError as exc:
-            db.session.rollback(); flash(str(exc),'error')
-        return redirect(url_for('.dashboard'))
-    return render_template('admin_rewards_phase2.html', view='dashboard', c=c, referrals=CustomerReferral.query.count(), wallets=CustomerWallet.query.count(), transactions=WalletTransaction.query.count())
+            values[key] = money(field, minimum)
+        except ValueError:
+            errors.append(
+                f'{label}: enter a valid amount from ₹{minimum:,} to '
+                '₹10,00,000, with at most two decimal places.'
+            )
+
+    integers = (
+        ('validity', 'validity_days', 'Validity days', 1, 365),
+        ('monthly_limit', 'monthly_limit', 'Monthly referrals', 1, 10000),
+        ('redemption_percent', 'redemption_percent', 'Maximum redemption percentage', 0, 100),
+    )
+    for field, key, label, minimum, maximum in integers:
+        raw = request.form.get(field, '').strip()
+        try:
+            if not raw or len(raw) > 20:
+                raise ValueError()
+            value = Decimal(raw)
+            if (
+                not value.is_finite()
+                or not minimum <= value <= maximum
+                or value != value.to_integral_value()
+            ):
+                raise ValueError()
+            values[key] = int(value)
+        except (InvalidOperation, ValueError):
+            errors.append(f'{label}: enter a whole number from {minimum} to {maximum}.')
+
+    # Unchecked browser checkboxes are intentionally absent from POST.
+    for key in (
+        'allow_food', 'allow_grocery', 'allow_bakery', 'allow_cod',
+        'allow_online', 'allow_coupons', 'allow_coins',
+        'referral_requested', 'redemption_requested',
+    ):
+        raw = request.form.get(key)
+        if raw not in (None, '1'):
+            errors.append(f'Invalid value for {key.replace("_", " ")}.')
+        values[key] = raw == '1'
+
+    for key, label in (('starts_at', 'Start UTC'), ('ends_at', 'End UTC')):
+        raw = request.form.get(key, '').strip()
+        try:
+            if len(raw) > 40:
+                raise ValueError()
+            value = datetime.fromisoformat(raw) if raw else None
+            if value is not None and value.tzinfo is not None:
+                raise ValueError()
+            values[key] = value
+        except ValueError:
+            errors.append(f'{label}: enter a valid UTC date and time without a time-zone offset.')
+
+    if all(key in values for key in ('referrer_paise', 'friend_paise', 'budget_paise')):
+        combined = values['referrer_paise'] + values['friend_paise']
+        if combined <= 0:
+            errors.append('Referrer reward and friend reward cannot both be zero.')
+        elif combined > values['budget_paise']:
+            errors.append('The combined referral rewards cannot exceed the campaign budget.')
+
+    if (
+        values.get('starts_at') is not None
+        and values.get('ends_at') is not None
+        and values['starts_at'] >= values['ends_at']
+    ):
+        errors.append('End UTC must be later than Start UTC.')
+
+    if errors:
+        raise DraftValidationError(errors)
+    return values
+
+
+def _render_dashboard(c, form_data=None, status=200):
+    return render_template(
+        'admin_rewards_phase2.html',
+        view='dashboard',
+        c=c,
+        form_data=form_data,
+        referrals=CustomerReferral.query.count(),
+        wallets=CustomerWallet.query.count(),
+        transactions=WalletTransaction.query.count(),
+    ), status
+
+
+@bp.route('/admin/referral-management', methods=['GET', 'POST'])
+def dashboard():
+    if request.method != 'POST':
+        return _render_dashboard(campaign())
+
+    try:
+        values = _parse_draft_settings()
+    except DraftValidationError as exc:
+        flash('No draft settings were saved. Please correct the following:', 'error')
+        for message in exc.messages:
+            flash(message, 'error')
+        # Preserve the submitted values, including unchecked boxes, for correction.
+        return _render_dashboard(campaign(), form_data=request.form, status=422)
+
+    try:
+        # SQLAlchemy will otherwise accept setattr() on an unmapped name as
+        # a transient Python attribute, which appears to work but is not stored.
+        mapped = set(sa_inspect(ReferralCampaign).column_attrs.keys())
+        missing = sorted(set(values) - mapped)
+        if missing:
+            current_app.logger.error('Rewards campaign fields not mapped: %s', ', '.join(missing))
+            flash(
+                'Not saved: the rewards model does not map these settings: '
+                + ', '.join(missing)
+                + '. Update the model and apply the matching database migration.',
+                'error',
+            )
+            db.session.rollback()
+            return redirect(url_for('.dashboard', _anchor='feedback'), code=303)
+
+        # Preserve the existing lock and deployment safeguards.
+        c = ReferralCampaign.query.filter_by(id=1).populate_existing().with_for_update().one()
+        if c.enabled:
+            db.session.rollback()
+            flash('Not saved: pause the live campaign before editing draft settings.', 'error')
+            return redirect(url_for('.dashboard', _anchor='feedback'), code=303)
+
+        for key, value in values.items():
+            setattr(c, key, value)
+
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception('Rewards draft database save failed')
+        flash(
+            'Save could not be confirmed because of a database error. '
+            'Reload to check the stored settings before retrying. '
+            'Check the rewards model, pending migrations and server logs.',
+            'error',
+        )
+        return redirect(url_for('.dashboard', _anchor='feedback'), code=303)
+    except ValueError as exc:
+        db.session.rollback()
+        current_app.logger.warning('Rewards draft rejected by model validation: %s', exc)
+        flash('Not saved: ' + str(exc), 'error')
+        return redirect(url_for('.dashboard', _anchor='feedback'), code=303)
+
+    current_app.logger.info(
+        'Rewards draft settings updated by admin %s', session.get('admin_id', 'unknown')
+    )
+    flash(
+        'Draft settings saved successfully. Referral/redemption requests are draft '
+        'preferences only; live activation is controlled separately.',
+        'success',
+    )
+    return redirect(url_for('.dashboard', _anchor='feedback'), code=303)
+
 
 @bp.get('/admin/referral-management/referrals')
 def referrals():
@@ -195,8 +361,13 @@ def activation():
         current_app.logger.warning('Rewards activation action=%s admin=%s',request.form.get('action'),session.get('admin_id'))
         flash('Activation settings updated','success')
     except ValueError as exc:
-        db.session.rollback(); flash(str(exc),'error')
-    return redirect(url_for('.dashboard'))
+        db.session.rollback()
+        flash('Activation not changed: ' + str(exc), 'error')
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception('Rewards activation database error')
+        flash('Activation not changed: a database error occurred. Check server logs.', 'error')
+    return redirect(url_for('.dashboard', _anchor='feedback'), code=303)
 
 @bp.post('/admin/referral-management/cash-refund')
 def cash_refund():

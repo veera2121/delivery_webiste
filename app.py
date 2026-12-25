@@ -404,6 +404,18 @@ register_settlement_routes(
 )
 
 
+
+
+import cloudinary
+import cloudinary.uploader
+import os
+
+cloudinary.config(
+    cloud_name=os.environ["CLOUDINARY_CLOUD_NAME"],
+    api_key=os.environ["CLOUDINARY_API_KEY"],
+    api_secret=os.environ["CLOUDINARY_API_SECRET"],
+    secure=True
+)
 import os
 import json
 import firebase_admin
@@ -8955,6 +8967,19 @@ def cart_page(restaurant_id):
         "cart",
         []
     )
+    from addon_dependency import prune_session_cart, positive_quantity_total
+    cart_items, _removed_addons = prune_session_cart(
+        cart_items, restaurant_id, MenuItem, _server_cart_variant
+    )
+    if _removed_addons:
+        session["cart"] = cart_items
+        session["cart_count"] = positive_quantity_total(cart_items)
+        session.modified = True
+        flash(
+            "Removed add-ons that require a matching main item: "
+            + ", ".join(dict.fromkeys(item.name for item in _removed_addons)),
+            "warning",
+        )
 
 
     print("========== CART PAGE OPENED ==========")
@@ -9602,6 +9627,12 @@ def place_order():
         verified_menu_items[i] = menu_item
     if not verified_menu_items:
         return invalid_cart("Cart is empty.")
+    from addon_dependency import web_order_missing, missing_message
+    _rejected_addons = web_order_missing(
+        verified_menu_items, weights, restaurant_id, _server_cart_variant
+    )
+    if _rejected_addons:
+        return invalid_cart(missing_message(_rejected_addons))
     # ========================================================
     # ITEMS TOTAL
     # ========================================================
@@ -13367,21 +13398,8 @@ def menu(restaurant_id):
     # REMOVE ADD-ON ONLY ITEMS FROM NORMAL MENU
     # ========================================================
 
-    menu_items = [
-
-        item
-
-        for item in menu_items
-
-        if str(
-            (item.extra_data or {}).get(
-                "is_addon",
-                "No"
-            )
-        ).strip().lower()
-        != "yes"
-
-    ]
+    from addon_dependency import addon_only
+    menu_items = [item for item in menu_items if not addon_only(item)]
 
 
     print(
@@ -14859,6 +14877,10 @@ def add_to_cart(restaurant_id, item_id):
     # SAVE RESTAURANT ID
     # ========================================================
 
+    from addon_dependency import session_allows_addon, missing_message
+    if not session_allows_addon(item, cart, restaurant_id, MenuItem, _server_cart_variant):
+        flash(missing_message([item]), "warning")
+        return redirect(url_for("cart_page", restaurant_id=restaurant_id))
     session["cart_restaurant_id"] = (
         restaurant_id
     )
@@ -18064,22 +18086,8 @@ def bakery_menu(restaurant_id):
     # REMOVE ADDON-ONLY ITEMS
     # ========================================================
 
-    menu_items = [
-
-        item
-
-        for item in menu_items
-
-        if str(
-
-            (item.extra_data or {}).get(
-                "is_addon",
-                "No"
-            )
-
-        ).strip().lower() != "yes"
-
-    ]
+    from addon_dependency import addon_only
+    menu_items = [item for item in menu_items if not addon_only(item)]
 
 
     print(
@@ -21389,6 +21397,10 @@ def fetch_grocery_items(sheet_url):
                 # ✅ STOCK FIX
                 "in_stock": str(row.get("in_stock", "yes")).lower() in ["yes", "true", "1"]
             })
+            items[-1].update({
+                key: row[key] for key in ("addon_only", "is_addon", "recommend_for", "addon_priority")
+                if key in row
+            })
 
     except Exception as e:
         print("SHEET ERROR:", e)
@@ -21481,6 +21493,8 @@ def import_grocery_sheet_to_db(store_id):
                         ""
                     )
             }
+            from addon_dependency import grocery_rule_fields
+            extra_data.update(grocery_rule_fields(row, item))
 
 
             # =============================================
@@ -23796,31 +23810,33 @@ from flask import request, jsonify
 
 @app.route("/api/recommendations", methods=["POST"])
 def api_recommendations():
+    from cart_addon_optimization import legacy_item, compact_cart_addons
 
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(success=False, message="Invalid recommendation request."), 400
 
-    restaurant_id = int(data.get("restaurant_id"))
+    try:
+        restaurant_id = int(str(data.get("restaurant_id")).strip())
+    except (TypeError, ValueError):
+        return jsonify(success=False, message="Invalid restaurant."), 400
+    if restaurant_id <= 0:
+        return jsonify(success=False, message="Invalid restaurant."), 400
+
     cart = data.get("cart", [])
+    if not isinstance(cart, list):
+        return jsonify(success=False, message="Invalid cart."), 400
 
-    recommendations = get_recommendations(
-        cart,
-        restaurant_id
-    )
+    recommendations = get_recommendations(cart, restaurant_id)
 
-    result = []
+    # New Flutter opt-in; the existing website still receives the original array.
+    if data.get("response_format") == "cart_addons_v1":
+        return jsonify(compact_cart_addons(
+            recommendations, restaurant_id,
+            _parse_grocery_weight_options, _server_cart_variant,
+        ))
 
-    for item in recommendations:
-
-        result.append({
-            "id": item.id,
-            "name": item.name,
-            "price": float(item.price),
-            "category": item.category,
-            "image_url": item.image_url,
-            "description": item.description
-        })
-
-    return jsonify(result)
+    return jsonify([legacy_item(item) for item in recommendations])
 
 @app.route("/api/get_cart", methods=["POST"])
 def get_cart():
@@ -24924,19 +24940,8 @@ def global_menu_search():
         # REMOVE ADD-ONS
         # =====================================================
 
-        is_addon = str(
-
-            extra_data.get(
-                "is_addon",
-                "no"
-            )
-
-        ).strip().lower() in (
-
-            "yes",
-            "true",
-            "1"
-        )
+        from addon_dependency import addon_only
+        is_addon = addon_only(item)
 
 
         if is_addon:
@@ -28030,6 +28035,17 @@ def api_validate_cart():
             "quantity": quantity,
         })
 
+    from addon_dependency import missing_dependencies, rejection
+    _rejected_addons = missing_dependencies(
+        (candidate["item"] for candidate in candidates), restaurant_id
+    )
+    if _rejected_addons:
+        _rejected_ids = {item.id for item in _rejected_addons}
+        return jsonify(rejection(
+            _rejected_addons, restaurant_id,
+            [candidate["request"]["cart_key"] for candidate in candidates
+             if candidate["item"].id in _rejected_ids],
+        )), 409
     original_subtotal = round(original_subtotal, 2)
 
     # PASS 2: Apply offers against the ORIGINAL full-cart subtotal.
@@ -28803,6 +28819,12 @@ def api_place_order():
             "mrp": float(variant["mrp"]),
         })
 
+    from addon_dependency import missing_dependencies, rejection
+    _rejected_addons = missing_dependencies(
+        (candidate["menu_item"] for candidate in candidates), restaurant_id
+    )
+    if _rejected_addons:
+        return jsonify(rejection(_rejected_addons, restaurant_id)), 409
     original_subtotal = round(original_subtotal, 2)
 
     # PASS 2: Recalculate eligible offers server-side before order creation.

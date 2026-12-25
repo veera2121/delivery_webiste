@@ -1,4 +1,304 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RucHiGo Rewards</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f4f7f5;color:#18392b;font:15px system-ui}main{max-width:1100px;margin:auto;padding:20px}header{background:#075b35;color:white;padding:24px;border-radius:18px}h1{margin:0}nav{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}a{color:#087341}nav a,button{padding:12px;border-radius:9px;background:#fff;border:1px solid #cddbd2;text-decoration:none}section{background:white;border:1px solid #dce5df;border-radius:14px;padding:20px;margin:16px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.metric{background:#f2f7f3;padding:16px;border-radius:10px}.metric strong{display:block;font-size:26px}label{display:block}input{width:100%;padding:12px;border:1px solid #bccdc2;border-radius:8px;margin:7px 0 15px}button{background:#168447;color:white;cursor:pointer}.scroll{overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;border-bottom:1px solid #e3ebe5;white-space:nowrap}.notice{background:#fff4da;padding:12px;border-radius:8px}.pager{display:flex;gap:16px;margin-top:16px}</style></head><body><main><header><h1>Customer Rewards Center</h1><p>RucHiGo Admin · Refer & Earn / Cash Wallet</p></header><nav>{% for endpoint,label in [('dashboard','Campaign'),('referrals','Referrals'),('wallets','Customer wallets'),('transactions','Transactions')] %}<a href="{{ url_for('customer_rewards.'+endpoint) }}">{{ label }}</a>{% endfor %}</nav><p class="notice">Advanced draft settings — live rewards and checkout remain disabled. New controls are saved for future integration; wallets are read-only.</p>{% for category,message in get_flashed_messages(with_categories=true) %}<p role="status">{{ message }}</p>{% endfor %}
-{% if view=='dashboard' %}<section><h2>Activation controls</h2><form method="post" action="{{ url_for('customer_rewards.activation') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="referral">Enable referrals</button> <button name="action" value="redemption">Enable redemption</button> <button name="action" value="pause">Emergency pause</button></form><p>Activation requires deployment readiness gates. Pause does not stop existing refund obligations.</p></section><section><h2>Confirm completed physical cash refund</h2><form method="post" action="{{ url_for('customer_rewards.cash_refund') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Internal order ID<input name="order_id" type="number" min="1" required></label><label>Cash already returned (₹)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Unique receipt reference<input name="reference" maxlength="120" required></label><label>Reason<input name="reason" maxlength="250" required></label><label><input style="width:auto" type="checkbox" name="confirmed" value="1" required> I confirm the customer already received this cash.</label><button>Record refund</button></form></section><section class="grid"><div class="metric">Referrals<strong>{{ referrals }}</strong></div><div class="metric">Wallet accounts<strong>{{ wallets }}</strong></div><div class="metric">Ledger entries<strong>{{ transactions }}</strong></div></section><section><h2>Campaign draft</h2><p>Status: {{ 'Enabled (unexpected — editing locked)' if c.enabled else 'Disabled' }}</p><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="grid">{% for name,label,value in [('referrer','Referrer reward (₹)',c.referrer_paise/100),('friend','Friend reward (₹)',c.friend_paise/100),('minimum','Minimum order (₹)',c.minimum_paise/100),('budget','Campaign budget (₹)',c.budget_paise/100),('validity','Validity days',c.validity_days)] %}<label>{{ label }}<input required type="number" name="{{ name }}" min="{{ 1 if name in ['minimum','budget','validity'] else 0 }}" step="{{ 1 if name=='validity' else '0.01' }}" max="{{ 365 if name=='validity' else 1000000 }}" value="{{ value }}"></label>{% endfor %}</div><h2>Redemption and referral limits</h2><div class="grid">{% for name,label,value,max in [('monthly_limit','Monthly referrals',c.monthly_limit,10000),('redemption_percent','Maximum redemption (%)',c.redemption_percent,100),('redemption_max','Maximum redemption (₹)',c.redemption_max_paise/100,1000000),('redemption_min','Minimum redemption order (₹)',c.redemption_min_paise/100,1000000)] %}<label>{{ label }}<input required type="number" name="{{ name }}" min="{{ 1 if name=='monthly_limit' else 0 }}" max="{{ max }}" step="{{ 1 if name in ['monthly_limit','redemption_percent'] else '0.01' }}" value="{{ value }}"></label>{% endfor %}</div><h2>Eligibility and planned switches</h2><div class="grid"><label><input style="width:auto" type="checkbox" name="allow_food" value="1" {% if c.allow_food %}checked{% endif %}> Food</label><label><input style="width:auto" type="checkbox" name="allow_grocery" value="1" {% if c.allow_grocery %}checked{% endif %}> Grocery</label><label><input style="width:auto" type="checkbox" name="allow_bakery" value="1" {% if c.allow_bakery %}checked{% endif %}> Bakery</label><label><input style="width:auto" type="checkbox" name="allow_cod" value="1" {% if c.allow_cod %}checked{% endif %}> Verified COD</label><label><input style="width:auto" type="checkbox" name="allow_online" value="1" {% if c.allow_online %}checked{% endif %}> Online</label><label><input style="width:auto" type="checkbox" name="allow_coupons" value="1" {% if c.allow_coupons %}checked{% endif %}> Combine with coupons</label><label><input style="width:auto" type="checkbox" name="allow_coins" value="1" {% if c.allow_coins %}checked{% endif %}> Combine with coins</label><label><input style="width:auto" type="checkbox" name="referral_requested" value="1" {% if c.referral_requested %}checked{% endif %}> Request referral activation (draft only)</label><label><input style="width:auto" type="checkbox" name="redemption_requested" value="1" {% if c.redemption_requested %}checked{% endif %}> Request redemption activation (draft only)</label></div><h2>Schedule (UTC)</h2><div class="grid">{% for key,label,value in [("starts_at","Start UTC",c.starts_at),("ends_at","End UTC",c.ends_at)] %}<label>{{ label }}<input type="datetime-local" name="{{ key }}" value="{{ value.strftime('%Y-%m-%dT%H:%M') if value else '' }}"></label>{% endfor %}</div><button {% if c.enabled %}disabled{% endif %}>Save draft settings</button></form></section>
-{% else %}<section>{% if view=='wallets' %}<h2>Customer wallets</h2><form method="get"><label>Search name or exact stored mobile<input name="q" value="{{ search }}"></label><button>Search</button></form>{% elif view=='wallet' %}<h2>{{ customer.name }} · Customer #{{ customer.id }}</h2><div class="grid"><div class="metric">Available<strong>₹{{ '%.2f'|format(available/100) }}</strong></div><div class="metric">Reserved<strong>₹{{ '%.2f'|format(reserved/100) }}</strong></div></div><h3>Ledger</h3>{% else %}<h2>{{ 'Referral history' if view=='referrals' else 'Wallet transactions' }}</h2>{% endif %}<div class="scroll"><table><thead><tr>{% for h in ({'wallets':['Customer ID','Name','Mobile (masked)','Wallet'],'referrals':['ID','Referrer ID','Referred ID','Campaign','Status','Created UTC']}.get(view,['ID','Customer','Type','Amount','Reference','Created UTC'])) %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for r in rows.items %}<tr>{% if view=='wallets' %}<td>{{ r.id }}</td><td>{{ r.name }}</td><td>••••{{ r.mobile[-4:] }}</td><td><a href="{{ url_for('customer_rewards.wallet',customer_id=r.id) }}">View wallet</a></td>{% elif view=='referrals' %}<td>{{ r.id }}</td><td>{{ r.referrer_id }}</td><td>{{ r.referred_id }}</td><td>{{ r.campaign_id }}</td><td>{{ r.status }}</td><td>{{ r.created_at }}</td>{% else %}<td>{{ r.id }}</td><td>{{ r.customer_id }}</td><td>{{ r.kind }}</td><td>₹{{ '%.2f'|format(r.amount_paise/100) }}</td><td>{{ r.reference }}</td><td>{{ r.created_at }}</td>{% endif %}</tr>{% else %}<tr><td colspan="6">No records found.</td></tr>{% endfor %}</tbody></table></div><div class="pager">{% if rows.has_prev %}<a href="?page={{ rows.prev_num }}{% if view=='wallets' %}&amp;q={{ search|urlencode }}{% endif %}">Previous</a>{% endif %}<span>Page {{ rows.page }} of {{ rows.pages or 1 }}</span>{% if rows.has_next %}<a href="?page={{ rows.next_num }}{% if view=='wallets' %}&amp;q={{ search|urlencode }}{% endif %}">Next</a>{% endif %}</div></section>{% endif %}</main></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>RucHiGo Rewards</title>
+  <style>
+    [hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:#f4f7f5;color:#18392b;font:15px/1.5 system-ui}
+    main{max-width:1100px;margin:auto;padding:20px}header{background:#075b35;color:white;padding:24px;border-radius:18px}
+    h1,h2,h3{line-height:1.2}h1{margin:0}header p{margin-bottom:0}nav{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}
+    a{color:#087341}nav a,button{font:inherit;padding:11px 15px;border-radius:9px;background:#fff;border:1px solid #cddbd2;text-decoration:none}
+    nav a[aria-current=page]{color:white;background:#075b35;border-color:#075b35}
+    section{background:white;border:1px solid #dce5df;border-radius:14px;padding:20px;margin:16px 0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+    .metric{background:#f2f7f3;padding:16px;border-radius:10px}.metric strong{display:block;font-size:26px}
+    label{display:block;min-width:0;font-weight:600}input{font:inherit;width:100%;padding:12px;border:1px solid #bccdc2;border-radius:8px;margin:7px 0 12px}
+    .check{display:flex;gap:9px;align-items:flex-start;font-weight:500}.check input{flex:none;width:18px;height:18px;margin:3px 0 0;accent-color:#168447}
+    fieldset{border:0;padding:0;margin:0;min-width:0}button{background:#168447;border-color:#168447;color:white;cursor:pointer;font-weight:650}
+    button:hover:not(:disabled){background:#09673a}button:disabled{background:#dce5df;border-color:#dce5df;color:#62736a;cursor:not-allowed}
+    .secondary{background:white;color:#075b35}.danger{background:#9c262b;border-color:#9c262b}
+    .button-row{display:flex;gap:8px;flex-wrap:wrap}
+    .scroll{overflow:auto}table{width:100%;border-collapse:collapse}
+    td,th{text-align:left;padding:12px;border-bottom:1px solid #e3ebe5;white-space:nowrap}
+    .notice,.feedback,.client-error{padding:13px 15px;border-radius:8px;margin:12px 0;overflow-wrap:anywhere}
+    .notice{background:#fff4da;color:#66440b}.success{background:#e6f7eb;color:#11532e;border:1px solid #a8dcb9}
+    .error,.danger-message,.client-error{background:#fff0ef;color:#8a2328;border:1px solid #eab4b5}
+    .feedback-list{display:grid;gap:6px;scroll-margin-top:16px}.feedback{margin:0}
+    .feedback-list:focus,.client-error:focus{outline:2px solid #075b35;outline-offset:2px}
+    input[aria-invalid=true]{border-color:#b52430;background:#fffafa;outline-color:#b52430}
+    .muted{color:#5a7064;font-size:13px}.field-help{font-weight:400}
+    .form-footer{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid #dce5df}
+    .pager{display:flex;gap:16px;margin-top:16px}.status{font-weight:650}
+    @media(max-width:480px){main{padding:12px}section{padding:15px}header{padding:18px}.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>Customer Rewards Center</h1><p>RucHiGo Admin · Refer &amp; Earn / Cash Wallet</p></header>
+  <nav aria-label="Rewards navigation">
+    {% for endpoint,label in [('dashboard','Campaign'),('referrals','Referrals'),('wallets','Customer wallets'),('transactions','Transactions')] %}
+    <a href="{{ url_for('customer_rewards.'+endpoint) }}" {% if view==endpoint or (view=='wallet' and endpoint=='wallets') %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <p class="notice">Campaign draft settings do not activate live rewards or checkout redemption. Deployment readiness and activation are controlled separately. Wallet balances are read-only.</p>
+
+  {% set messages = get_flashed_messages(with_categories=true) %}
+  <div id="feedback" class="feedback-list" tabindex="-1" {% if not messages %}hidden{% endif %}>
+    {% for category,message in messages %}
+    <div class="feedback {{ 'success' if category=='success' else 'error' if category in ['error','danger'] else 'notice' }}"
+         role="{{ 'alert' if category in ['error','danger'] else 'status' }}">{{ message }}</div>
+    {% endfor %}
+  </div>
+
+  {% if view=='dashboard' %}
+    <section>
+      <h2>Activation controls</h2>
+      <form method="post" action="{{ url_for('customer_rewards.activation') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="button-row">
+          <button type="submit" name="action" value="referral">Enable referrals</button>
+          <button type="submit" name="action" value="redemption">Enable redemption</button>
+          <button type="submit" class="danger" name="action" value="pause">Emergency pause</button>
+        </div>
+      </form>
+      <p class="muted">Activation requires deployment readiness gates. Pause does not stop existing refund obligations.</p>
+    </section>
+
+    <section>
+      <h2>Confirm completed physical cash refund</h2>
+      <form method="post" action="{{ url_for('customer_rewards.cash_refund') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="grid">
+          <label>Internal order ID<input name="order_id" type="number" min="1" required></label>
+          <label>Cash already returned (₹)<input name="amount" type="number" min="0.01" step="0.01" required></label>
+          <label>Unique receipt reference<input name="reference" maxlength="120" required></label>
+          <label>Reason<input name="reason" maxlength="250" required></label>
+        </div>
+        <label class="check"><input type="checkbox" name="confirmed" value="1" required> I confirm the customer already received this cash.</label>
+        <div class="form-footer"><button type="submit">Record refund</button></div>
+      </form>
+    </section>
+
+    <section class="grid">
+      <div class="metric">Referrals<strong>{{ referrals }}</strong></div>
+      <div class="metric">Wallet accounts<strong>{{ wallets }}</strong></div>
+      <div class="metric">Ledger entries<strong>{{ transactions }}</strong></div>
+    </section>
+
+    {% macro amount_value(raw) -%}
+      {{- '%.2f'|format(raw/100) if raw is defined and raw is not none else '' -}}
+    {%- endmacro %}
+    {% macro actual_value(name, saved) -%}
+      {{- form_data.get(name,'') if form_data is defined and form_data is not none else (saved if saved is defined and saved is not none else '') -}}
+    {%- endmacro %}
+    {% macro numeric_field(name,label,value,min_value,max_value,step) -%}
+      <label><span data-field-label>{{ label }}</span>
+        <input required type="number" name="{{ name }}" min="{{ min_value }}" max="{{ max_value }}" step="{{ step }}"
+               value="{{ actual_value(name,value) }}" inputmode="{{ 'numeric' if step==1 else 'decimal' }}">
+      </label>
+    {%- endmacro %}
+    {% macro check_field(name,label,saved) -%}
+      {% set checked = form_data.get(name)=='1' if form_data is defined and form_data is not none else saved %}
+      <label class="check">
+        <input type="checkbox" name="{{ name }}" value="1" {% if checked %}checked{% endif %}>{{ label }}
+      </label>
+    {%- endmacro %}
+
+    <section id="campaign-draft">
+      <h2>Campaign draft</h2>
+      {% if c.enabled %}
+        <p class="notice status">Live campaign — draft editing is locked. Use the existing pause controls before editing.</p>
+      {% else %}
+        <p class="status">Draft only · Live activation is separate</p>
+      {% endif %}
+      {% if form_data is defined and form_data is not none %}
+        <p class="notice">Your submitted draft values are shown below so you can correct them. They have not been saved.</p>
+      {% endif %}
+      <div id="draft-client-errors" class="client-error" role="alert" tabindex="-1" hidden>
+        <strong>No settings were submitted.</strong> Please correct:
+        <ul id="draft-error-list"></ul>
+      </div>
+      <form id="campaign-form" method="post" action="{{ url_for('customer_rewards.dashboard') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <fieldset {% if c.enabled %}disabled{% endif %}>
+          <div class="grid">
+            {{ numeric_field('referrer','Referrer reward (₹)',amount_value(c.referrer_paise),0,1000000,'0.01') }}
+            {{ numeric_field('friend','Friend reward (₹)',amount_value(c.friend_paise),0,1000000,'0.01') }}
+            {{ numeric_field('minimum','Minimum order (₹)',amount_value(c.minimum_paise),1,1000000,'0.01') }}
+            {{ numeric_field('budget','Campaign budget (₹)',amount_value(c.budget_paise),1,1000000,'0.01') }}
+            {{ numeric_field('validity','Validity days',c.validity_days,1,365,1) }}
+          </div>
+          <p class="muted">The combined referrer and friend rewards must be greater than zero and must not exceed the campaign budget.</p>
+
+          <h2>Redemption and referral limits</h2>
+          <div class="grid">
+            {{ numeric_field('monthly_limit','Monthly referrals',c.monthly_limit,1,10000,1) }}
+            {{ numeric_field('redemption_percent','Maximum redemption (%)',c.redemption_percent,0,100,1) }}
+            {{ numeric_field('redemption_max','Maximum redemption (₹)',amount_value(c.redemption_max_paise),0,1000000,'0.01') }}
+            {{ numeric_field('redemption_min','Minimum redemption order (₹)',amount_value(c.redemption_min_paise),0,1000000,'0.01') }}
+          </div>
+
+          <h2>Eligibility and planned switches</h2>
+          <div class="grid">
+            {{ check_field('allow_food','Food',c.allow_food) }}
+            {{ check_field('allow_grocery','Grocery',c.allow_grocery) }}
+            {{ check_field('allow_bakery','Bakery',c.allow_bakery) }}
+            {{ check_field('allow_cod','Verified COD',c.allow_cod) }}
+            {{ check_field('allow_online','Online',c.allow_online) }}
+            {{ check_field('allow_coupons','Combine with coupons',c.allow_coupons) }}
+            {{ check_field('allow_coins','Combine with coins',c.allow_coins) }}
+            {{ check_field('referral_requested','Request referral activation (draft only)',c.referral_requested) }}
+            {{ check_field('redemption_requested','Request redemption activation (draft only)',c.redemption_requested) }}
+          </div>
+
+          <h2>Schedule (UTC)</h2>
+          <div class="grid">
+            {% for key,label,value in [('starts_at','Start UTC',c.starts_at),('ends_at','End UTC',c.ends_at)] %}
+              <label><span data-field-label>{{ label }}</span>
+                <input type="datetime-local" name="{{ key }}" value="{{ actual_value(key, value.strftime('%Y-%m-%dT%H:%M') if value is defined and value else '') }}">
+              </label>
+            {% endfor %}
+          </div>
+          <p class="muted">These dates are optional. When both dates are provided, End UTC must be after Start UTC.</p>
+          <div class="form-footer">
+            <button id="draft-save" type="submit" {% if c.enabled %}disabled{% endif %}>Save draft settings</button>
+            <span id="draft-saving-message" role="status" class="muted">All fields are validated and committed together. Saving a draft does not activate rewards.</span>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+  {% else %}
+    <section>
+      {% if view=='wallets' %}
+        <h2>Customer wallets</h2>
+        <form method="get">
+          <label>Search name or exact stored mobile<input name="q" value="{{ search }}"></label>
+          <button type="submit">Search</button>
+        </form>
+      {% elif view=='wallet' %}
+        <h2>{{ customer.name }} · Customer #{{ customer.id }}</h2>
+        <div class="grid">
+          <div class="metric">Available<strong>₹{{ '%.2f'|format(available/100) }}</strong></div>
+          <div class="metric">Reserved<strong>₹{{ '%.2f'|format(reserved/100) }}</strong></div>
+        </div>
+        <h3>Ledger</h3>
+      {% else %}
+        <h2>{{ 'Referral history' if view=='referrals' else 'Wallet transactions' }}</h2>
+      {% endif %}
+      <div class="scroll"><table>
+        <thead><tr>
+        {% for h in ({'wallets':['Customer ID','Name','Mobile (masked)','Wallet'],'referrals':['ID','Referrer ID','Referred ID','Campaign','Status','Created UTC']}.get(view,['ID','Customer','Type','Amount','Reference','Created UTC'])) %}
+          <th scope="col">{{ h }}</th>
+        {% endfor %}
+        </tr></thead>
+        <tbody>
+        {% for r in rows.items %}
+          <tr>
+          {% if view=='wallets' %}
+            <td>{{ r.id }}</td><td>{{ r.name }}</td><td>••••{{ r.mobile[-4:] if r.mobile else '' }}</td>
+            <td><a href="{{ url_for('customer_rewards.wallet',customer_id=r.id) }}">View wallet</a></td>
+          {% elif view=='referrals' %}
+            <td>{{ r.id }}</td><td>{{ r.referrer_id }}</td><td>{{ r.referred_id }}</td>
+            <td>{{ r.campaign_id }}</td><td>{{ r.status }}</td><td>{{ r.created_at }}</td>
+          {% else %}
+            <td>{{ r.id }}</td><td>{{ r.customer_id }}</td><td>{{ r.kind }}</td>
+            <td>₹{{ '%.2f'|format(r.amount_paise/100) }}</td><td>{{ r.reference }}</td><td>{{ r.created_at }}</td>
+          {% endif %}
+          </tr>
+        {% else %}
+          <tr><td colspan="{{ 4 if view=='wallets' else 6 }}">No records found.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      <div class="pager">
+        {% if rows.has_prev %}<a href="?page={{ rows.prev_num }}{% if view=='wallets' %}&amp;q={{ search|urlencode }}{% endif %}">Previous</a>{% endif %}
+        <span>Page {{ rows.page }} of {{ rows.pages or 1 }}</span>
+        {% if rows.has_next %}<a href="?page={{ rows.next_num }}{% if view=='wallets' %}&amp;q={{ search|urlencode }}{% endif %}">Next</a>{% endif %}
+      </div>
+    </section>
+  {% endif %}
+</main>
+<script>
+(function () {
+  const feedback = document.getElementById('feedback');
+  if (feedback && !feedback.hidden) {
+    feedback.focus({preventScroll:true});
+    feedback.scrollIntoView({block:'start'});
+  }
+  const form = document.getElementById('campaign-form');
+  if (!form) return;
+
+  const submit = document.getElementById('draft-save');
+  const summary = document.getElementById('draft-client-errors');
+  const errorList = document.getElementById('draft-error-list');
+  const status = document.getElementById('draft-saving-message');
+
+  function showErrors(errors) {
+    errorList.textContent = '';
+    errors.forEach(function (message) {
+      const entry = document.createElement('li');
+      entry.textContent = message;
+      errorList.appendChild(entry);
+    });
+    summary.hidden = false;
+    summary.focus({preventScroll:true});
+    summary.scrollIntoView({block:'start', behavior:'smooth'});
+  }
+
+  form.addEventListener('input', function (event) {
+    if (event.target.matches('input')) event.target.removeAttribute('aria-invalid');
+  });
+
+  form.addEventListener('submit', function (event) {
+    if (submit.disabled) {
+      event.preventDefault();
+      return;
+    }
+
+    const errors = [];
+    const fields = Array.from(form.querySelectorAll('input'));
+    fields.forEach(function (field) {
+      field.removeAttribute('aria-invalid');
+      if (field.willValidate && !field.validity.valid) {
+        const label = field.closest('label');
+        const name = label && label.querySelector('[data-field-label]');
+        errors.push((name ? name.textContent.trim() : field.name) + ': ' + field.validationMessage);
+        field.setAttribute('aria-invalid','true');
+      }
+    });
+
+    if (errors.length === 0) {
+      const reward = Number(form.elements.referrer.value);
+      const friend = Number(form.elements.friend.value);
+      const budget = Number(form.elements.budget.value);
+      // Use integer paise for the cross-field comparison to avoid binary float rounding.
+      const combined = Math.round(reward * 100) + Math.round(friend * 100);
+      if (combined <= 0) errors.push('Referrer reward and friend reward cannot both be zero.');
+      else if (combined > Math.round(budget * 100)) errors.push('Combined referral rewards cannot exceed the campaign budget.');
+      const start = form.elements.starts_at.value;
+      const end = form.elements.ends_at.value;
+      if (start && end && start >= end) errors.push('End UTC must be later than Start UTC.');
+    }
+
+    if (errors.length) {
+      event.preventDefault();
+      showErrors(errors);
+      return;
+    }
+    summary.hidden = true;
+    status.textContent = 'Submitting draft settings…';
+    submit.disabled = true;
+  });
+
+  // If the browser restores the page via Back, allow a fresh submission.
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted && !form.querySelector('fieldset').disabled) {
+      submit.disabled = false;
+      status.textContent = 'All fields are validated and committed together.';
+    }
+  });
+})();
+</script>
+</body>
+</html>
