@@ -50,17 +50,23 @@ def process_order(order_id, commit=False):
 def run_batch(cursor=0, limit=50, commit=False):
     if commit and os.environ.get('RUCHIGO_LIFECYCLE_COMMIT') != '1':
         raise RuntimeError('Commit switch disabled')
-    # Separate cursors avoid starvation when early rows remain pending.
     cursor = cursor if isinstance(cursor, dict) else {}
+    # Store query factories, never Query objects bound to a session which
+    # may be removed during processing of an earlier task.
     tasks = [
-        ('award', CustomerReferral.query.filter_by(status='registered'), CustomerReferral.id, award),
-        ('reverse', CustomerReferral.query.filter(CustomerReferral.status=='rewarded', db.or_(CustomerReferral.qualifying_order_id.in_(db.session.query(OrderRefund.order_pk).filter_by(status='processed')), CustomerReferral.qualifying_order_id.in_(db.session.query(CashRefundConfirmation.order_id)))), CustomerReferral.id, reverse_referral),
-        ('order', Order.query.filter(Order.wallet_reservation_id.isnot(None)), Order.id, lambda ident: process_order(ident, commit=commit)),
+        ('award', lambda: CustomerReferral.query.filter_by(status='registered'), CustomerReferral.id, award),
+        ('reverse', lambda: CustomerReferral.query.filter(CustomerReferral.status=='rewarded', db.or_(CustomerReferral.qualifying_order_id.in_(db.session.query(OrderRefund.order_pk).filter_by(status='processed')), CustomerReferral.qualifying_order_id.in_(db.session.query(CashRefundConfirmation.order_id)))), CustomerReferral.id, reverse_referral),
+        ('order', lambda: Order.query.filter(Order.wallet_reservation_id.isnot(None)), Order.id, lambda ident: process_order(ident, commit=commit)),
     ]
     next_cursor = {}
-    for name, query, key, fn in tasks:
-        ids = [x[0] for x in query.with_entities(key).filter(key > cursor.get(name,0)).order_by(key).limit(limit).all()]
-        db.session.rollback()
+    for name, make_query, key, fn in tasks:
+        # Each ID scan starts on the currently scoped session. Keep only
+        # scalar IDs, and release that session even when the scan fails.
+        try:
+            ids = [x[0] for x in make_query().with_entities(key).filter(key > cursor.get(name,0)).order_by(key).limit(limit).all()]
+            db.session.rollback()
+        finally:
+            db.session.remove()
         for ident in ids:
             try:
                 result = fn(ident)
