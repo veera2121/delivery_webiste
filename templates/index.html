@@ -10428,7 +10428,7 @@ body.grocery-mode {
 
 
 
-<!-- 🔥 FOOD / GROCERY SWITCH
+<!-- 🔥 FOOD / GROCERY SWITCH -->
 <div class="home-switch">
     <div class="slider"></div>
 
@@ -10439,7 +10439,7 @@ body.grocery-mode {
     <button id="groceryTab" class="switch-btn">
         🛒 Grocery
     </button>
-</div> -->
+</div> 
 
 <!-- =========================================================
      RUCHIGO HOME ANNOUNCEMENTS
@@ -10470,11 +10470,12 @@ body.grocery-mode {
 <div class="fc-mini-card" data-category-id="{{ cat.id }}">
 
     {% if cat.image and cat.image|string|trim %}
-        <img
-            src="{{ url_for('static', filename=cat.image|string|trim) }}"
-            alt="{{ cat.name }}"
-            loading="lazy"
-        >
+<img
+    src="{{ (cat.image|string|trim) if (cat.image|string|trim).startswith('https://') else url_for('static', filename=cat.image|string|trim) }}"
+    alt="{{ cat.name }}"
+    loading="lazy"
+    onerror="this.onerror=null;this.src='{{ url_for('static', filename='images/categories/default.png') }}';"
+>
     {% else %}
         <img
             src="{{ url_for('static', filename='images/default-category.jpg') }}"

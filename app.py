@@ -416,6 +416,21 @@ cloudinary.config(
     api_secret=os.environ["CLOUDINARY_API_SECRET"],
     secure=True
 )
+
+@app.context_processor
+def restaurant_image_helper():
+
+    def restaurant_image_url(restaurant_id):
+        return (
+            "https://res.cloudinary.com/j2rneznk/"
+            "image/upload/c_limit,w_600,q_auto,f_webp/"
+            f"ruchigo/restaurants/{restaurant_id}"
+        )
+
+    return dict(
+        restaurant_image_url=restaurant_image_url
+    )
+
 import os
 import json
 import firebase_admin
@@ -19085,6 +19100,10 @@ def restaurants_by_category(category_id):
 # EDIT CATEGORY
 # ============================================================
 
+import cloudinary.uploader
+from flask import flash, current_app
+
+
 @app.route(
     "/admin/category/<int:category_id>/edit",
     methods=["POST"]
@@ -19202,43 +19221,39 @@ def edit_category(category_id):
     cat.is_active = is_active
 
     # --------------------------------------------------------
-    # UPDATE IMAGE
+    # UPDATE IMAGE - CLOUDINARY
     # --------------------------------------------------------
 
     image = request.files.get("image")
 
     if image and image.filename:
 
-        upload_folder = os.path.join(
-            "static",
-            "images",
-            "categories"
-        )
+        try:
 
-        os.makedirs(
-            upload_folder,
-            exist_ok=True
-        )
-
-        original_filename = secure_filename(
-            image.filename
-        )
-
-        if original_filename:
-
-            unique_filename = (
-                f"{uuid4().hex}_{original_filename}"
+            result = cloudinary.uploader.upload(
+                image.stream,
+                folder="ruchigo/categories",
+                resource_type="image",
+                overwrite=False
             )
 
-            save_path = os.path.join(
-                upload_folder,
-                unique_filename
+            cat.image = result["secure_url"]
+
+        except Exception:
+
+            db.session.rollback()
+
+            current_app.logger.exception(
+                "Category image upload failed"
             )
 
-            image.save(save_path)
+            flash(
+                "Category image upload failed. Please try again.",
+                "error"
+            )
 
-            cat.image = (
-                f"images/categories/{unique_filename}"
+            return redirect(
+                url_for("manage_categories")
             )
 
     # --------------------------------------------------------
