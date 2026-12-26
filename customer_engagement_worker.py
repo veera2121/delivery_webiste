@@ -83,7 +83,10 @@ def cycle():
             db.session.rollback()
             return
 
-    q = Message.query.filter_by(state='queued').filter(Message.platform.in_(['android', 'both'])).filter(
+    # RUCHIGO_BROWSER_DEVICE_DISPATCH_V1
+    web_enabled = os.getenv('CUSTOMER_WEB_ENABLE_PUSH', '').strip().lower() in ('1','true','yes','on')
+    queued_platforms = ['android', 'both', 'web'] if web_enabled else ['android', 'both']
+    q = Message.query.filter_by(state='queued').filter(Message.platform.in_(queued_platforms)).filter(
         or_(Message.scheduled_at.is_(None), Message.scheduled_at <= now)
     )
     if allowed is not None:
@@ -127,7 +130,7 @@ def cycle():
         db.session.commit()
         return
 
-    q = Device.query.filter_by(customer_id=m.customer_id, platform='android').filter(Device.updated_at >= now - timedelta(days=30))
+    q = Device.query.filter_by(customer_id=m.customer_id).filter(Device.platform.in_(['android','web'] if web_enabled else ['android']), Device.updated_at >= now - timedelta(days=30))
     if m.platform != 'both':
         q = q.filter_by(platform=m.platform)
     d = q.order_by(Device.updated_at.desc()).first()

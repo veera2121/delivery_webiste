@@ -43286,6 +43286,11 @@ def manual_website_dashboard():
                            history=history, web_manual_csrf=csrf_token())
 
 
+
+# RUCHIGO_CUSTOMER_WEB_RELEASE_V1
+from customer_web_release import register_customer_web
+register_customer_web(app)
+
 if __name__ == "__main__":
 
     port = int(
