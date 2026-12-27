@@ -13,11 +13,17 @@
   <title>RucHiGo | Customer app</title>
   <!-- RG_WEB_MAPS_SCRIPT -->
   <style>html,body{margin:0;width:100%;height:100%;background:white}html{background:#074B97;color-scheme:light}#rg-loading{position:fixed;inset:0;display:grid;place-items:center;color:#172033;font:500 15px system-ui;z-index:-1}</style>
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="RucHiGo">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/RucHiGo-Apple-Touch-180.png">
 </head>
 <body>
   <div id="rg-loading" role="status">Loading RucHiGo…</div>
   <script src="rg_web_payments.js"></script>
   <script src="rg_web_push.js"></script>
+  <!-- RUCHIGO_MOBILE_WEB_INSTALL_V1 -->
+  <script src="rg_web_install.js"></script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
