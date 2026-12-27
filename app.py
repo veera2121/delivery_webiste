@@ -29407,6 +29407,10 @@ def api_place_order():
 
             ]
 
+            # Keep the restaurant base separate from customer offer pricing.
+            from restaurant_order_prices import restaurant_original_unit_price
+            restaurant_base_price = restaurant_original_unit_price(menu_item, regular_price=verified["original_price"], weight=verified["weight"])
+
             order_item = OrderItem(
 
                 order_id=
@@ -29538,8 +29542,10 @@ def api_place_order():
 
             # Keep the verified original variant price for audits and edits.
             if hasattr(OrderItem, "original_unit_price"):
-                order_item.original_unit_price = verified["original_price"]
+                order_item.original_unit_price = restaurant_base_price
 
+            # Save regular customer price separately from restaurant base and final selling.
+            order_item.regular_customer_unit_price = verified["original_price"]
             db.session.add(order_item)
             db.session.flush()
 
@@ -29551,7 +29557,7 @@ def api_place_order():
                 SettlementLine=SettlementLine,
                 order=new_order,
                 order_item=order_item,
-                restaurant_unit_price=verified["original_price"],
+                restaurant_unit_price=restaurant_base_price,
                 customer_unit_price=verified["price"],
                 commission_percent=commission_percent,
             )

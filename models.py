@@ -285,9 +285,7 @@ class MenuItem(db.Model):
     # =========================
     # IMAGE
     # =========================
-    image_url = db.Column(
-        db.String(500)
-    )
+    image_url = db.Column(db.Text, nullable=True)
 
     # =========================
     # STOCK / AVAILABILITY
@@ -1054,6 +1052,8 @@ class OrderItem(db.Model):
     original_unit_price = db.Column(db.Float, nullable=True)
 
     # Future-proof fields
+    # Verified customer menu price before an item offer (new API orders).
+    regular_customer_unit_price = db.Column(db.Numeric(12, 2), nullable=True)
     weight = db.Column(db.String(50), nullable=True)
     category = db.Column(db.String(100), nullable=True)
     is_special = db.Column(

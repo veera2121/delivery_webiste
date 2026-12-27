@@ -51,12 +51,14 @@ _REPORT_AMOUNT_KEYS = (
     "original", "selling", "delivery", "selling_with_delivery",
     "commission", "after_commission", "beverage_selling", "customer_bill",
     "cod_bill", "online_bill", "other_bill", "food_markup", "food_gross",
+    "saved_settlement_commission", "saved_settlement_payable", "saved_item_margin",
 )
 _REPORT_COUNT_KEYS = (
     "orders", "food_orders", "beverage_lines", "beverage_qty", "unknown_categories",
     "missing_original", "missing_selling", "missing_qty", "estimated_rate_lines",
     "missing_delivery", "missing_beverage_selling", "missing_bill", "food_qty",
     "rate_mismatch_lines", "default_rate_lines",
+    "missing_settlement_lines", "settlement_conflict_lines", "matched_settlement_lines",
 )
 
 
@@ -288,6 +290,43 @@ def _report_item(report, row, category_map):
                      and saved_rate != current_rate)
     original_line = _report_money(original * qty) if original is not None and qty is not None else None
     selling_line = _report_money(selling * qty) if selling is not None and qty is not None else None
+    # The saved original price is the restaurant base, not a customer's
+    # pre-offer menu price. Old rows have no separate regular price snapshot.
+    regular = _report_decimal(getattr(row, "regular_customer_unit_price", None))
+    offer_unit = None
+    offer_line = None
+    offer_percent = None
+    if regular is not None and selling is not None and regular >= selling:
+        offer_unit = _report_money(regular - selling)
+        if qty is not None:
+            offer_line = _report_money(offer_unit * qty)
+        if regular > 0:
+            offer_percent = _report_money(offer_unit / regular * 100)
+
+    # Ledger fields are snapshots, not an estimate of actual cash payouts.
+    # Never substitute today's menu price or today's commission terms.
+    snapshot_base = _report_decimal(row.snapshot_original)
+    snapshot_selling = _report_decimal(getattr(row, "snapshot_selling", None))
+    snapshot_qty = getattr(row, "snapshot_qty", None)
+    snapshot_commission = _report_decimal(getattr(row, "snapshot_commission", None))
+    snapshot_payable = _report_decimal(getattr(row, "snapshot_payable", None))
+    snapshot_gross = _report_decimal(getattr(row, "snapshot_gross", None))
+    snapshot_exists = getattr(row, "snapshot_id", None) is not None
+    snapshot_complete = (
+        snapshot_exists and snapshot_qty is not None and snapshot_base is not None
+        and snapshot_selling is not None and snapshot_commission is not None
+        and snapshot_payable is not None and snapshot_gross is not None
+        and saved_rate is not None
+    )
+    snapshot_matches = False
+    if snapshot_complete and qty is not None and original is not None and selling is not None:
+        snapshot_matches = (
+            snapshot_qty == qty and _report_money(snapshot_base) == _report_money(original)
+            and _report_money(snapshot_selling) == _report_money(selling)
+            and _report_money(snapshot_base * qty * saved_rate / Decimal("100")) == _report_money(snapshot_commission)
+            and _report_money(min(snapshot_base, snapshot_selling) * qty) == _report_money(snapshot_gross)
+            and _report_money(snapshot_gross - snapshot_commission) == _report_money(snapshot_payable)
+        )
     commission = None
     net = None
     markup = None
@@ -301,6 +340,17 @@ def _report_item(report, row, category_map):
             report["beverage_selling"] += selling_line
     else:
         report["food_orders"] = 1
+        # Keep the existing base-less-commission report metrics unchanged.
+        # Add only verified, matching ledger snapshots to saved totals.
+        if snapshot_matches:
+            report["matched_settlement_lines"] += 1
+            report["saved_settlement_commission"] += _report_money(snapshot_commission)
+            report["saved_settlement_payable"] += _report_money(snapshot_payable)
+            report["saved_item_margin"] += _report_money(snapshot_selling * qty - snapshot_payable)
+        else:
+            report["missing_settlement_lines"] += 1
+            if snapshot_exists:
+                report["settlement_conflict_lines"] += 1
         report["food_qty"] += qty or 0
         report["unknown_categories"] += int(not classified)
         report["missing_qty"] += int(qty is None)
@@ -336,6 +386,19 @@ def _report_item(report, row, category_map):
         "beverage": beverage,
         "classified": classified,
         "original_unit": original,
+        "regular_unit": regular,
+        "offer_unit": offer_unit,
+        "offer_line": offer_line,
+        "offer_percent": offer_percent,
+        "snapshot_base": snapshot_base,
+        "snapshot_selling": snapshot_selling,
+        "snapshot_qty": snapshot_qty,
+        "snapshot_rate": saved_rate,
+        "snapshot_commission": snapshot_commission,
+        "snapshot_payable": snapshot_payable,
+        "snapshot_gross": snapshot_gross,
+        "snapshot_exists": snapshot_exists,
+        "snapshot_matches": snapshot_matches,
         "selling_unit": selling,
         "original_line": original_line,
         "selling_line": selling_line,
@@ -387,7 +450,14 @@ def _report_rows(query, category_map):
             OrderItem.id.label("item_pk"), OrderItem.item_name, OrderItem.weight,
             OrderItem.quantity, OrderItem.category.label("saved_category"),
             OrderItem.original_unit_price, OrderItem.price.label("selling_price"),
+            OrderItem.regular_customer_unit_price,
+            SettlementLine.id.label("snapshot_id"),
             SettlementLine.restaurant_unit_price.label("snapshot_original"),
+            SettlementLine.customer_unit_price.label("snapshot_selling"),
+            SettlementLine.quantity.label("snapshot_qty"),
+            SettlementLine.commission_amount.label("snapshot_commission"),
+            SettlementLine.restaurant_payable.label("snapshot_payable"),
+            SettlementLine.restaurant_gross.label("snapshot_gross"),
             SettlementLine.commission_percent.label("snapshot_rate"),
             RestaurantSettlementTerms.commission_percent.label("current_rate"),
             MenuItem.category.label("menu_category"),
